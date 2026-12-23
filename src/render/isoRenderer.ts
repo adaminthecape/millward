@@ -11,6 +11,7 @@ import type { GameEngine } from '../sim/gameEngine';
 import { CURRENCY_BY_ID } from '../sim/items/itemData';
 import { BOSS_FRAGMENTS } from '../sim/items/waystones';
 import type {
+  BuildingDef,
   ChestState,
   ClassId,
   EnemyState,
@@ -106,6 +107,7 @@ export class IsoRenderer {
   private floorLayer: Container;
   private overlayLayer: Container;
   private entityLayer: Container;
+  private roofLayer: Container;
   private vfxLayer: Container;
   private textLayer: Container;
 
@@ -121,6 +123,7 @@ export class IsoRenderer {
 
   private braziers: Array<{ x: number; y: number; phase: number; lightSprite: Sprite }> = [];
   private mapChunks: MapChunk[] = [];
+  private roofNodes: Array<{ building: BuildingDef; container: Container }> = [];
   private stationVisuals: Array<{ station: SanctuaryStation; iso: Vec2 }> = [];
   private overworldBeacons: Array<{ iso: Vec2; color: number; radius: number }> = [];
   private stationLabels: Container[] = [];
@@ -152,6 +155,7 @@ export class IsoRenderer {
     this.overlayLayer = new Container();
     this.entityLayer = new Container();
     this.entityLayer.sortableChildren = true;
+    this.roofLayer = new Container();
     this.vfxLayer = new Container();
     this.textLayer = new Container();
 
@@ -205,6 +209,7 @@ export class IsoRenderer {
     this.worldContainer.addChild(this.floorLayer);
     this.worldContainer.addChild(this.overlayLayer);
     this.worldContainer.addChild(this.entityLayer);
+    this.worldContainer.addChild(this.roofLayer);
     this.worldContainer.addChild(this.vfxLayer);
     this.worldContainer.addChild(this.textLayer);
 
@@ -283,6 +288,11 @@ export class IsoRenderer {
       chunk.floorContainer.destroy({ children: true });
     }
     this.mapChunks = [];
+    for (const rn of this.roofNodes) {
+      this.roofLayer.removeChild(rn.container);
+      rn.container.destroy({ children: true });
+    }
+    this.roofNodes = [];
     this.floorLayer.removeChildren();
     for (const child of [...this.entityLayer.children]) {
       if (child !== this.playerContainer) {
@@ -614,6 +624,54 @@ export class IsoRenderer {
         g.position.set(iso.x, iso.y);
         g.zIndex = isoDepth(prop.x, prop.y, 7);
         propChunk.staticEntities.push(g);
+      } else if (prop.kind === 'rug') {
+        const g = new Graphics();
+        const rugCol = prop.variant % 2 === 0 ? 0x7f1d1d : 0x1e3a5f;
+        const trimCol = prop.variant % 2 === 0 ? 0xd97706 : 0x60a5fa;
+        g.poly([0, -18, 36, 0, 0, 18, -36, 0])
+          .fill({ color: rugCol, alpha: 0.85 })
+          .stroke({ color: trimCol, width: 1.6 });
+        g.poly([0, -12, 24, 0, 0, 12, -24, 0]).stroke({ color: trimCol, width: 1, alpha: 0.65 });
+        g.position.set(iso.x, iso.y);
+        propChunk.floorContainer.addChild(g);
+      } else if (prop.kind === 'table') {
+        const g = new Graphics();
+        g.ellipse(0, 3, 20, 10).fill({ color: 0x000000, alpha: 0.4 });
+        g.rect(-13, -10, 4, 12).fill(0x4a2e17);
+        g.rect(9, -10, 4, 12).fill(0x4a2e17);
+        g.poly([0, -20, 20, -10, 0, 0, -20, -10])
+          .fill(0x784824)
+          .stroke({ color: 0x1c1108, width: 1.5 });
+        g.circle(-4, -12, 2.5).fill(0xfbbf24);
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(prop.x, prop.y, 6);
+        propChunk.staticEntities.push(g);
+      } else if (prop.kind === 'bookshelf') {
+        const g = new Graphics();
+        g.ellipse(0, 3, 18, 9).fill({ color: 0x000000, alpha: 0.4 });
+        g.poly([-14, 0, 14, 0, 14, -34, -14, -34])
+          .fill(0x59381e)
+          .stroke({ color: 0x0b0c10, width: 1.6 });
+        g.rect(-11, -30, 6, 7).fill(0x991b1b);
+        g.rect(-4, -30, 5, 7).fill(0x1d4ed8);
+        g.rect(2, -30, 8, 7).fill(0x15803d);
+        g.rect(-11, -19, 9, 7).fill(0xb45309);
+        g.rect(0, -19, 10, 7).fill(0x6b21a8);
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(prop.x, prop.y, 7);
+        propChunk.staticEntities.push(g);
+      } else if (prop.kind === 'crate') {
+        const g = new Graphics();
+        g.ellipse(0, 3, 14, 7).fill({ color: 0x000000, alpha: 0.4 });
+        g.poly([-12, -4, 0, 2, 12, -4, 12, -16, 0, -10, -12, -16])
+          .fill(0x6e4726)
+          .stroke({ color: 0x1c1108, width: 1.4 });
+        g.poly([-12, -16, 0, -22, 12, -16, 0, -10])
+          .fill(0x8a5a32)
+          .stroke({ color: 0x1c1108, width: 1.3 });
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(prop.x, prop.y, 6);
+        propChunk.staticEntities.push(g);
       } else {
         const decalAtlas = atlasFor(Math.floor(prop.x), Math.floor(prop.y));
         const list = decalAtlas.decals[prop.kind as keyof typeof decalAtlas.decals];
@@ -894,6 +952,77 @@ export class IsoRenderer {
       container.position.set(iso.x, iso.y - 54);
       this.textLayer.addChild(container);
       this.stationLabels.push(container);
+    }
+
+    // Pass 8: Walkable Building Cutaway Roofs (smoothly fade when player steps inside)
+    for (const building of map.buildings ?? []) {
+      const { minX, minY, maxX, maxY } = building.bounds;
+      const top = tileToIso(minX, minY);
+      const right = tileToIso(maxX + 1, minY);
+      const bottom = tileToIso(maxX + 1, maxY + 1);
+      const left = tileToIso(minX, maxY + 1);
+      const cx = (top.x + bottom.x) * 0.5;
+      const cy = (top.y + bottom.y) * 0.5;
+      const wallLift = 48;
+      const peakLift = 92;
+
+      const roofColorA =
+        building.roofStyle === 'slate'
+          ? 0x3b4454
+          : building.roofStyle === 'thatch'
+            ? 0x8a6d3b
+            : 0x614231;
+      const roofColorB =
+        building.roofStyle === 'slate'
+          ? 0x262d3a
+          : building.roofStyle === 'thatch'
+            ? 0x6b532b
+            : 0x452d20;
+      const trimColor =
+        building.roofStyle === 'slate'
+          ? 0x94a3b8
+          : building.roofStyle === 'thatch'
+            ? 0xd4b475
+            : 0xc59f63;
+
+      const container = new Container();
+      const g = new Graphics();
+      // 4 pitched roof slopes meeting at central peak
+      g.poly([left.x, left.y - wallLift, top.x, top.y - wallLift, cx, cy - peakLift])
+        .fill(roofColorA)
+        .stroke({ color: 0x0b0c10, width: 2 });
+      g.poly([top.x, top.y - wallLift, right.x, right.y - wallLift, cx, cy - peakLift])
+        .fill(roofColorB)
+        .stroke({ color: 0x0b0c10, width: 2 });
+      g.poly([left.x, left.y - wallLift, bottom.x, bottom.y - wallLift, cx, cy - peakLift])
+        .fill(roofColorA)
+        .stroke({ color: 0x0b0c10, width: 2 });
+      g.poly([right.x, right.y - wallLift, bottom.x, bottom.y - wallLift, cx, cy - peakLift])
+        .fill(roofColorB)
+        .stroke({ color: 0x0b0c10, width: 2 });
+      // Subtle eave trim highlight
+      g.moveTo(left.x, left.y - wallLift)
+        .lineTo(bottom.x, bottom.y - wallLift)
+        .lineTo(right.x, right.y - wallLift)
+        .stroke({ color: trimColor, width: 1.8, alpha: 0.75 });
+      container.addChild(g);
+
+      const lbl = new Text({
+        text: building.name.toUpperCase(),
+        style: {
+          fontFamily: 'Cinzel, Georgia, serif',
+          fontSize: 10.5,
+          fontWeight: '700',
+          fill: '#f5e6c8',
+          stroke: { color: 0x090b10, width: 3 },
+        },
+      });
+      lbl.anchor.set(0.5);
+      lbl.position.set(cx, cy - peakLift - 12);
+      container.addChild(lbl);
+
+      this.roofLayer.addChild(container);
+      this.roofNodes.push({ building, container });
     }
 
     this.builtMapId = map.id;
@@ -1247,6 +1376,21 @@ export class IsoRenderer {
         g.destroy();
         this.obeliskNodes.delete(id);
       }
+    }
+
+    // Smoothly fade walkable building cutaway roofs when player enters a building footprint
+    const roofLerp = 1 - Math.exp(-10 * Math.min(dt, 0.05));
+    const px = engine.player.pos.x;
+    const py = engine.player.pos.y;
+    for (const rn of this.roofNodes) {
+      const b = rn.building.bounds;
+      const isInside =
+        px >= b.minX - 0.6 &&
+        px <= b.maxX + 1.6 &&
+        py >= b.minY - 0.6 &&
+        py <= b.maxY + 1.6;
+      const targetAlpha = isInside ? 0.06 : 1.0;
+      rn.container.alpha += (targetAlpha - rn.container.alpha) * roofLerp;
     }
 
     // Sync Overworld Waypoint Pedestals (lit once discovered)

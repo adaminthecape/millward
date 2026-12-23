@@ -414,7 +414,20 @@ export type MapPropKind =
   | 'cottage'
   | 'stall'
   | 'campfire'
-  | 'monolith';
+  | 'monolith'
+  | 'table'
+  | 'bookshelf'
+  | 'rug'
+  | 'crate';
+
+export interface BuildingDef {
+  id: string;
+  name: string;
+  bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  doorTile: Vec2;
+  roofStyle: 'thatch' | 'slate' | 'timber';
+  interiorFloor: 'wood' | 'stone';
+}
 
 export interface MapProp {
   x: number;
@@ -501,6 +514,8 @@ export interface WorldMap {
   tileBiomes?: OverworldBiomeId[][];
   /** Named sub-regions inside the continuous overworld */
   worldRegions?: WorldRegionDef[];
+  /** Walkable buildings with interior rooms & cutaway roofs */
+  buildings?: BuildingDef[];
   /** Walkable zone border exits connecting Sanctuary & Overworld zones */
   zoneExits?: ZoneExit[];
   /** World-space dungeon entrances launching procedural runs */

@@ -1,5 +1,6 @@
 import { EMPTY_MAP_MOD_SUMMARY } from '../data/mapMods';
 import type {
+  BuildingDef,
   DungeonEntrance,
   MapProp,
   OverworldBiomeId,
@@ -209,6 +210,45 @@ function surroundWithWalls(tiles: TileKind[][]): void {
   }
 }
 
+function carveWalkableBuilding(tiles: TileKind[][], b: BuildingDef): void {
+  const { minX, minY, maxX, maxY } = b.bounds;
+  // Clear 1-tile perimeter apron around the building so approaches are always walkable
+  for (let y = minY - 1; y <= maxY + 1; y++) {
+    for (let x = minX - 1; x <= maxX + 1; x++) {
+      if (tiles[y]?.[x] === 'void' || tiles[y]?.[x] === 'hazard') {
+        tiles[y][x] = 'floor';
+      }
+    }
+  }
+  // Carve perimeter walls and interior walkable floor
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const isEdge = x === minX || x === maxX || y === minY || y === maxY;
+      tiles[y][x] = isEdge ? 'wall' : 'path';
+    }
+  }
+  // Carve generous 2-tile-wide doorway + short threshold path outside
+  const dx = Math.round(b.doorTile.x);
+  const dy = Math.round(b.doorTile.y);
+  if (dy === maxY || dy === minY) {
+    const outY = dy === maxY ? dy + 1 : dy - 1;
+    const inY = dy === maxY ? dy - 1 : dy + 1;
+    for (let ox = 0; ox <= 1; ox++) {
+      if (tiles[dy]?.[dx + ox]) tiles[dy][dx + ox] = 'path';
+      if (tiles[outY]?.[dx + ox]) tiles[outY][dx + ox] = 'path';
+      if (tiles[inY]?.[dx + ox]) tiles[inY][dx + ox] = 'path';
+    }
+  } else {
+    const outX = dx === maxX ? dx + 1 : dx - 1;
+    const inX = dx === maxX ? dx - 1 : dx + 1;
+    for (let oy = 0; oy <= 1; oy++) {
+      if (tiles[dy + oy]?.[dx]) tiles[dy + oy][dx] = 'path';
+      if (tiles[dy + oy]?.[outX]) tiles[dy + oy][outX] = 'path';
+      if (tiles[dy + oy]?.[inX]) tiles[dy + oy][inX] = 'path';
+    }
+  }
+}
+
 /**
  * Builds the unified 256x224 seamless Ashen Frontier open world:
  * - Zero loading screens between Havenbrook, Whispering Woods, Old Millwatch,
@@ -363,6 +403,59 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
 
   surroundWithWalls(tiles);
 
+  // Carve 5 walkable buildings with cutaway roofs & furnished interiors
+  const buildings: BuildingDef[] = [
+    {
+      id: 'havenbrook-inn',
+      name: 'Hearth & Hound Inn',
+      bounds: { minX: 87, minY: 90, maxX: 95, maxY: 97 },
+      doorTile: { x: 91, y: 97 },
+      roofStyle: 'timber',
+      interiorFloor: 'wood',
+    },
+    {
+      id: 'havenbrook-apothecary',
+      name: 'Apothecary',
+      bounds: { minX: 117, minY: 90, maxX: 124, maxY: 97 },
+      doorTile: { x: 120, y: 97 },
+      roofStyle: 'thatch',
+      interiorFloor: 'wood',
+    },
+    {
+      id: 'havenbrook-hall',
+      name: 'Havenbrook Hall',
+      bounds: { minX: 87, minY: 114, maxX: 95, maxY: 121 },
+      doorTile: { x: 91, y: 114 },
+      roofStyle: 'slate',
+      interiorFloor: 'stone',
+    },
+    {
+      id: 'millwatch-tower',
+      name: 'Millwatch Watchtower',
+      bounds: { minX: 218, minY: 89, maxX: 226, maxY: 96 },
+      doorTile: { x: 222, y: 96 },
+      roofStyle: 'slate',
+      interiorFloor: 'stone',
+    },
+    {
+      id: 'mistfen-hut',
+      name: "Sybil's Bog Hut",
+      bounds: { minX: 42, minY: 75, maxX: 49, maxY: 81 },
+      doorTile: { x: 45, y: 81 },
+      roofStyle: 'thatch',
+      interiorFloor: 'wood',
+    },
+  ];
+  for (const b of buildings) {
+    carveWalkableBuilding(tiles, b);
+  }
+  // Connect building doors cleanly to nearby town/frontier roads
+  paintRoad(tiles, 91, 98, 98, 102, 1.5);
+  paintRoad(tiles, 120, 98, 114, 102, 1.5);
+  paintRoad(tiles, 91, 113, 98, 110, 1.5);
+  paintRoad(tiles, 222, 97, 222, 105, 1.6);
+  paintRoad(tiles, 45, 82, 46, 85, 1.5);
+
   // Ruined arena & keep pillars
   const pillars: Array<[number, number]> = [
     [214, 98], [214, 114], [228, 98], [228, 114],
@@ -412,13 +505,26 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
       id: 'npc-maren-healer',
       name: 'Sister Maren',
       title: 'Apothecary',
-      pos: { x: 111.5, y: 101.0 },
+      pos: { x: 120.5, y: 93.5 },
       role: 'healer',
       accentColor: 0x34d399,
       robeColor: '#1f5446',
       dialogue: [
-        'The frontier roads stretch unbroken from Mistfen Bog to Old Millwatch—rest a moment by the town hearth whenever you need.',
+        'Welcome inside the Apothecary! The frontier roads stretch unbroken from Mistfen Bog to Old Millwatch.',
         'Speak the word and I will mend your wounds before you venture back out.',
+      ],
+    },
+    {
+      id: 'npc-mara-innkeeper',
+      name: 'Innkeeper Mara',
+      title: 'Hearth & Hound',
+      pos: { x: 91.5, y: 93.0 },
+      role: 'healer',
+      accentColor: 0xf59e0b,
+      robeColor: '#5c2d24',
+      dialogue: [
+        'Pull up a stool by the hearth! Travelers from Mistfen and Cragspire swap plenty of tales in here.',
+        'Rest a spell and I will pour you a hot stew to restore your strength.',
       ],
     },
     {
@@ -477,12 +583,12 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
       id: 'npc-sybil-hermit',
       name: 'Old Sybil',
       title: 'Bog Hermit',
-      pos: { x: 46.0, y: 81.0 },
+      pos: { x: 45.5, y: 78.0 },
       role: 'healer',
       accentColor: 0x2dd4bf,
       robeColor: '#254a47',
       dialogue: [
-        'Heh—few folk brave Mistfen Bog without losing a boot to the peat. Mind the Crypt Spiders on the southern boardwalk.',
+        'Heh—step inside out of the bog mist! Few folk brave Mistfen without losing a boot to the peat.',
         'Drink this fen-tonic; it will knit your bones right up before you challenge Broodmother Vex.',
       ],
     },
@@ -603,6 +709,7 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
     { pos: { x: 144.0, y: 80.0 }, tier: 'standard' },
     { pos: { x: 187.0, y: 134.0 }, tier: 'ornate' },
     { pos: { x: 207.0, y: 80.0 }, tier: 'standard' },
+    { pos: { x: 224.0, y: 91.5 }, tier: 'standard' },
     { pos: { x: 240.0, y: 133.0 }, tier: 'ornate' },
     { pos: { x: 49.0, y: 80.0 }, tier: 'standard' },
     { pos: { x: 16.0, y: 133.0 }, tier: 'ornate' },
@@ -638,9 +745,6 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
     // Havenbrook settlement props
     { x: 106.0, y: 106.0, kind: 'campfire', variant: 0 },
     { x: 106.0, y: 90.0, kind: 'monolith', variant: 0 },
-    { x: 91.0, y: 95.0, kind: 'cottage', variant: 0 },
-    { x: 120.0, y: 95.0, kind: 'cottage', variant: 1 },
-    { x: 91.0, y: 118.0, kind: 'cottage', variant: 2 },
     { x: 120.0, y: 118.0, kind: 'cottage', variant: 0 },
     { x: 97.0, y: 106.0, kind: 'stall', variant: 0 },
     { x: 115.0, y: 106.0, kind: 'stall', variant: 1 },
@@ -649,15 +753,44 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
     { x: 130.0, y: 103.0, kind: 'brazier', variant: 2 },
     { x: 130.0, y: 109.0, kind: 'brazier', variant: 0 },
 
+    // Walkable Building Interiors: Hearth & Hound Inn
+    { x: 91.0, y: 94.0, kind: 'rug', variant: 0 },
+    { x: 89.0, y: 92.0, kind: 'campfire', variant: 0 },
+    { x: 93.5, y: 92.0, kind: 'bookshelf', variant: 0 },
+    { x: 89.0, y: 95.0, kind: 'table', variant: 0 },
+    { x: 93.5, y: 95.0, kind: 'table', variant: 1 },
+
+    // Apothecary Interior
+    { x: 120.5, y: 94.0, kind: 'rug', variant: 1 },
+    { x: 118.5, y: 92.0, kind: 'bookshelf', variant: 0 },
+    { x: 122.5, y: 92.0, kind: 'table', variant: 0 },
+    { x: 118.5, y: 95.5, kind: 'crate', variant: 0 },
+
+    // Havenbrook Hall Interior
+    { x: 91.0, y: 118.0, kind: 'rug', variant: 0 },
+    { x: 89.0, y: 119.5, kind: 'bookshelf', variant: 0 },
+    { x: 93.5, y: 119.5, kind: 'bookshelf', variant: 1 },
+    { x: 89.0, y: 116.5, kind: 'crate', variant: 0 },
+    { x: 93.5, y: 116.5, kind: 'table', variant: 0 },
+
+    // Millwatch Watchtower Interior
+    { x: 220.0, y: 91.5, kind: 'table', variant: 0 },
+    { x: 220.0, y: 94.0, kind: 'crate', variant: 0 },
+    { x: 224.0, y: 94.0, kind: 'crate', variant: 1 },
+
+    // Old Sybil's Bog Hut Interior
+    { x: 45.5, y: 78.5, kind: 'rug', variant: 1 },
+    { x: 43.5, y: 77.0, kind: 'campfire', variant: 0 },
+    { x: 47.5, y: 77.0, kind: 'table', variant: 0 },
+    { x: 47.5, y: 79.5, kind: 'crate', variant: 0 },
+
     // Frontier campfires, braziers, monoliths
     { x: 145.0, y: 100.0, kind: 'campfire', variant: 0 },
     { x: 161.0, y: 79.0, kind: 'brazier', variant: 0 },
     { x: 167.0, y: 79.0, kind: 'brazier', variant: 1 },
     { x: 201.0, y: 100.0, kind: 'campfire', variant: 0 },
-    { x: 222.0, y: 94.0, kind: 'cottage', variant: 1 },
     { x: 235.0, y: 82.0, kind: 'brazier', variant: 0 },
     { x: 241.0, y: 82.0, kind: 'brazier', variant: 1 },
-    { x: 45.0, y: 83.0, kind: 'campfire', variant: 0 },
     { x: 42.0, y: 99.0, kind: 'monolith', variant: 0 },
     { x: 116.0, y: 173.0, kind: 'monolith', variant: 0 },
     { x: 110.0, y: 184.0, kind: 'brazier', variant: 0 },
@@ -667,14 +800,8 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
     { x: 134.0, y: 36.0, kind: 'campfire', variant: 0 },
   ];
 
-  // Mark Havenbrook cottage footprints as solid blockers (until Phase B walkable interiors)
-  const cottageSpots = [
-    { x: 91, y: 95 },
-    { x: 120, y: 95 },
-    { x: 91, y: 118 },
-    { x: 120, y: 118 },
-    { x: 222, y: 94 },
-  ];
+  // Remaining decorative cottage blocker
+  const cottageSpots = [{ x: 120, y: 118 }];
   for (const cs of cottageSpots) {
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
@@ -785,6 +912,7 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
     biomeId: initialRegion.biomeId,
     tileBiomes,
     worldRegions: CONTINUOUS_REGIONS,
+    buildings,
     regionId: `biome-${initialRegion.biomeId}`,
     regionName: initialRegion.regionName,
     regionIndex: initialRegion.regionIndex,
