@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
 import { Minimap } from './Minimap';
+import { NpcDialogModal } from './NpcDialogModal';
 import { RightDock } from './RightDock';
+import { StashModal } from './StashModal';
 import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from './store';
 import { WaygateModal } from './WaygateModal';
 
@@ -30,6 +32,12 @@ interface GameHudProps {
   onCompleteAndReturnToSanctuary: () => void;
   onOpenWaygate: (tab?: 'campaign' | 'descent' | 'waystone' | 'pinnacle') => void;
   onCloseWaygate: () => void;
+  onOpenStash: () => void;
+  onCloseStash: () => void;
+  onDepositToStash: (itemId: string, tabIndex: number) => void;
+  onWithdrawFromStash: (tabIndex: number, itemId: string) => void;
+  onCloseNpcDialog: () => void;
+  onTriggerNpcService: () => void;
   onLaunchCampaign: (stage: number) => void;
   onLaunchDescent: (depth: number) => void;
   onLaunchWaystone: (waystoneId: string) => void;
@@ -62,6 +70,12 @@ export function GameHud({
   onCompleteAndReturnToSanctuary,
   onOpenWaygate,
   onCloseWaygate,
+  onOpenStash,
+  onCloseStash,
+  onDepositToStash,
+  onWithdrawFromStash,
+  onCloseNpcDialog,
+  onTriggerNpcService,
   onLaunchCampaign,
   onLaunchDescent,
   onLaunchWaystone,
@@ -129,13 +143,18 @@ export function GameHud({
 
         <div className="hud-top-buttons">
           {snapshot.mapMode === 'sanctuary' ? (
-            <button
-              type="button"
-              className="hud-small-btn accent-btn"
-              onClick={() => onOpenWaygate('campaign')}
-            >
-              Waygate
-            </button>
+            <>
+              <button
+                type="button"
+                className="hud-small-btn accent-btn"
+                onClick={() => onOpenWaygate('campaign')}
+              >
+                Waygate
+              </button>
+              <button type="button" className="hud-small-btn" onClick={onOpenStash}>
+                Global Stash
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -252,12 +271,15 @@ export function GameHud({
         </div>
       </div>
 
-      {/* Interact Prompt (Sanctuary Station -> Overworld Dungeon Entrance -> Loot -> Chest -> NW Portal) */}
+      {/* Interact Prompt (Sanctuary Station -> NPC -> Overworld Dungeon Entrance -> Loot -> Chest -> NW Portal) */}
       {!snapshot.playerDead &&
         !snapshot.runVictory &&
         !snapshot.dockControllerFocused &&
         !snapshot.showWaygate &&
+        !snapshot.showStash &&
+        !snapshot.activeNpc &&
         (snapshot.nearStation ||
+          snapshot.nearNpc ||
           snapshot.nearDungeonEntrance ||
           snapshot.nearLootLabel ||
           snapshot.nearChest ||
@@ -267,17 +289,20 @@ export function GameHud({
             <span>
               {snapshot.nearStation
                 ? `Use ${snapshot.nearStation.name} (${snapshot.nearStation.subtitle})`
-                : snapshot.nearDungeonEntrance
-                  ? `Enter ${snapshot.nearDungeonEntrance.name} (${snapshot.nearDungeonEntrance.subtitle})`
-                  : snapshot.nearLootLabel
-                    ? `Pick up ${snapshot.nearLootLabel}`
-                    : snapshot.nearChest
-                      ? 'Open Treasure Cache (or click)'
-                      : snapshot.bossAlive
-                        ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
-                        : snapshot.portalLabel}
+                : snapshot.nearNpc
+                  ? `Talk to ${snapshot.nearNpc.name} (${snapshot.nearNpc.title})`
+                  : snapshot.nearDungeonEntrance
+                    ? `Enter ${snapshot.nearDungeonEntrance.name} (${snapshot.nearDungeonEntrance.subtitle})`
+                    : snapshot.nearLootLabel
+                      ? `Pick up ${snapshot.nearLootLabel}`
+                      : snapshot.nearChest
+                        ? 'Open Treasure Cache (or click)'
+                        : snapshot.bossAlive
+                          ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
+                          : snapshot.portalLabel}
             </span>
             {!snapshot.nearStation &&
+              !snapshot.nearNpc &&
               !snapshot.nearDungeonEntrance &&
               !snapshot.nearLootLabel &&
               !snapshot.nearChest &&
@@ -355,8 +380,12 @@ export function GameHud({
       </div>
 
       {/* Bottom-Right OSRS-Style Tabbed Backpack, Worn Gear & Currency Dock */}
-      {!snapshot.playerDead && !snapshot.runVictory && !snapshot.showWaygate && (
-        <RightDock
+      {!snapshot.playerDead &&
+        !snapshot.runVictory &&
+        !snapshot.showWaygate &&
+        !snapshot.showStash &&
+        !snapshot.activeNpc && (
+          <RightDock
           snapshot={snapshot}
           onToggleCollapse={onToggleDockCollapsed}
           onSetCollapsed={onSetDockCollapsed}
@@ -366,6 +395,26 @@ export function GameHud({
           onUnequip={onUnequip}
           onSalvage={onSalvage}
           onCraft={onCraft}
+        />
+      )}
+
+      {/* Global Stash Modal (Equipment-only shared vault) */}
+      {snapshot.showStash && !snapshot.playerDead && (
+        <StashModal
+          snapshot={snapshot}
+          onClose={onCloseStash}
+          onDeposit={onDepositToStash}
+          onWithdraw={onWithdrawFromStash}
+        />
+      )}
+
+      {/* NPC Dialogue Modal */}
+      {snapshot.activeNpc && !snapshot.playerDead && (
+        <NpcDialogModal
+          npc={snapshot.activeNpc}
+          isGamepad={isGamepad}
+          onService={onTriggerNpcService}
+          onClose={onCloseNpcDialog}
         />
       )}
 

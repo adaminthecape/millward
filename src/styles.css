@@ -2562,3 +2562,206 @@ kbd {
 .osrs-gear-icon {
   image-rendering: pixelated;
 }
+
+/* ---------- Global Stash & NPC Dialog Modals ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgba(5, 6, 10, 0.74);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.stash-modal {
+  width: min(760px, 94vw);
+  padding: 18px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.stash-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border-bottom: 1px solid rgba(197, 159, 99, 0.3);
+  padding-bottom: 10px;
+}
+
+.stash-header h2,
+.npc-dialog-header h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  letter-spacing: 0.12em;
+  color: #fde68a;
+}
+
+.stash-sub {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: #a89f91;
+}
+
+.stash-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.stash-tab-btn {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: rgba(16, 15, 19, 0.92);
+  border: 1px solid rgba(124, 96, 60, 0.45);
+  border-radius: 4px;
+  color: #a89f91;
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.stash-tab-btn.active {
+  background: linear-gradient(180deg, rgba(64, 48, 28, 0.9), rgba(30, 22, 14, 0.96));
+  border-color: #eab308;
+  color: #fde68a;
+}
+
+.stash-tab-count {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(8, 8, 12, 0.75);
+  color: #cbd5e1;
+}
+
+.stash-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.stash-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stash-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+}
+
+.stash-grid .bp-cell {
+  height: 46px;
+}
+
+.stash-preview {
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: rgba(9, 9, 13, 0.88);
+  border: 1px solid rgba(124, 96, 60, 0.35);
+  display: flex;
+  align-items: center;
+}
+
+.stash-preview-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stash-preview-name {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rarity-text-common { color: #f3f4f6; }
+.rarity-text-magic  { color: #93c5fd; }
+.rarity-text-rare   { color: #fde047; }
+.rarity-text-unique { color: #fdba74; }
+
+.stash-preview-base {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 400;
+  color: #94a3b8;
+}
+
+.stash-preview-mods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #e8dcc8;
+}
+
+.stash-mod-tag {
+  color: #93c5fd;
+}
+
+.stash-preview-empty {
+  width: 100%;
+  text-align: center;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.npc-dialog {
+  width: min(500px, 92vw);
+  padding: 20px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.npc-dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 1px solid rgba(197, 159, 99, 0.3);
+  padding-bottom: 10px;
+}
+
+.npc-dialog-title {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #a89f91;
+}
+
+.npc-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #e8dcc8;
+}
+
+.npc-dialog-body p {
+  margin: 0;
+}
+
+.npc-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 6px;
+}

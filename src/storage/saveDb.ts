@@ -34,11 +34,20 @@ export interface RunSaveData {
   overworldExplored?: Record<string, string>;
 }
 
+export interface GlobalStashData {
+  version: 1;
+  updatedAt: number;
+  /** Equipment-only global stash: 3 tabs x up to 24 items each */
+  tabs: EquipmentItem[][];
+}
+
 const DB_NAME = 'ashen-path-db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const SAVES_STORE = 'saves';
 const MAP_RUNS_STORE = 'map_runs';
+const STASH_STORE = 'stash';
 const ACTIVE_KEY = 'active-run';
+const GLOBAL_STASH_KEY = 'global-stash';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -57,6 +66,9 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(MAP_RUNS_STORE)) {
         const runs = db.createObjectStore(MAP_RUNS_STORE, { keyPath: 'id' });
         runs.createIndex('startedAt', 'startedAt', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(STASH_STORE)) {
+        db.createObjectStore(STASH_STORE);
       }
     };
 
@@ -161,5 +173,39 @@ export async function clearMapRunsFromDb(): Promise<void> {
     db.close();
   } catch {
     // Ignore
+  }
+}
+
+export async function saveGlobalStashToDb(data: GlobalStashData): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STASH_STORE, 'readwrite');
+      tx.objectStore(STASH_STORE).put(data, GLOBAL_STASH_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to write global stash.'));
+    });
+    db.close();
+  } catch {
+    // Gracefully ignore storage errors
+  }
+}
+
+export async function loadGlobalStashFromDb(): Promise<GlobalStashData | null> {
+  try {
+    const db = await openDb();
+    const data = await new Promise<GlobalStashData | null>((resolve, reject) => {
+      const tx = db.transaction(STASH_STORE, 'readonly');
+      const req = tx.objectStore(STASH_STORE).get(GLOBAL_STASH_KEY);
+      req.onsuccess = () => {
+        const val = req.result as GlobalStashData | undefined;
+        resolve(val && val.version === 1 && Array.isArray(val.tabs) ? val : null);
+      };
+      req.onerror = () => reject(req.error ?? new Error('Failed to read global stash.'));
+    });
+    db.close();
+    return data;
+  } catch {
+    return null;
   }
 }

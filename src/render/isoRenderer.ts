@@ -365,13 +365,23 @@ export class IsoRenderer {
       this.stationVisuals.push({ station, iso });
 
       const g = new Graphics();
-      if (station.id === 'waygate') {
-        // Ornate stone portal archway
+      if (station.id === 'waygate' || station.id === 'overworld_portal' || station.id === 'return_portal') {
+        // Ornate stone portal archway (Waygate, Overworld Portal, or Dynamic Return Portal)
         g.ellipse(0, 4, 28, 14).fill({ color: 0x000000, alpha: 0.45 });
         g.poly([-20, 0, -20, -44, -8, -56, 8, -56, 20, -44, 20, 0, 12, 0, 12, -38, 5, -46, -5, -46, -12, -38, -12, 0])
           .fill(0x3a404f)
-          .stroke({ color: 0x8b5cf6, width: 2 });
-        g.ellipse(0, -24, 11, 20).fill({ color: 0x8b5cf6, alpha: 0.42 });
+          .stroke({ color: station.color, width: 2 });
+        g.ellipse(0, -24, 11, 20).fill({ color: station.color, alpha: 0.44 });
+      } else if (station.id === 'stash') {
+        // Heavy iron-bound Global Stash Vault Chest
+        g.ellipse(0, 4, 24, 12).fill({ color: 0x000000, alpha: 0.45 });
+        g.poly([-18, 2, 18, 2, 18, -20, -18, -20])
+          .fill(0x4a311e)
+          .stroke({ color: 0x0b0a0d, width: 1.8 });
+        g.poly([-20, -18, 20, -18, 16, -30, -16, -30])
+          .fill(0x69462b)
+          .stroke({ color: 0xeab308, width: 1.8 });
+        g.rect(-4, -22, 8, 10).fill(0xfacc15).stroke({ color: 0x0b0a0d, width: 1.2 });
       } else if (station.id === 'forge') {
         // Heavy iron forge anvil & glowing ember base
         g.ellipse(0, 4, 24, 12).fill({ color: 0x000000, alpha: 0.45 });
@@ -414,7 +424,61 @@ export class IsoRenderer {
         .stroke({ color: station.color, width: 1.4, alpha: 0.9 });
       container.addChild(bg);
       container.addChild(title);
-      container.position.set(iso.x, iso.y - (station.id === 'forge' ? 42 : 68));
+      container.position.set(
+        iso.x,
+        iso.y - (station.id === 'forge' || station.id === 'stash' ? 42 : 68),
+      );
+      this.textLayer.addChild(container);
+      this.stationLabels.push(container);
+    }
+
+    // Pass 4b: Interactive Non-Combat NPCs (Settlements & Frontier)
+    for (const npc of map.npcs ?? []) {
+      const iso = tileToIso(npc.pos.x, npc.pos.y);
+      this.overworldBeacons.push({ iso, color: npc.accentColor, radius: 18 });
+
+      const g = new Graphics();
+      // Ground shadow
+      g.ellipse(0, 3, 15, 7.5).fill({ color: 0x000000, alpha: 0.45 });
+      // Faceted cloak/robes
+      g.poly([-11, -34, 11, -34, 14, 0, -14, 0])
+        .fill(npc.robeColor)
+        .stroke({ color: 0x0a0b0f, width: 1.8 });
+      // Shoulder mantle
+      g.poly([-14, -30, -8, -38, 8, -38, 14, -30, 8, -25, -8, -25])
+        .fill(npc.accentColor)
+        .stroke({ color: 0x0a0b0f, width: 1.5 });
+      // Faceted head & hood
+      g.poly([-7, -48, 0, -53, 7, -48, 6, -37, -6, -37])
+        .fill(0xd9b08c)
+        .stroke({ color: 0x0a0b0f, width: 1.6 });
+      g.poly([-8, -46, 0, -55, 8, -46, 6, -44, -6, -44])
+        .fill(npc.robeColor)
+        .stroke({ color: 0x0a0b0f, width: 1.4 });
+      g.position.set(iso.x, iso.y);
+      g.zIndex = isoDepth(npc.pos.x, npc.pos.y, 10);
+      this.entityLayer.addChild(g);
+
+      const container = new Container();
+      const bg = new Graphics();
+      const title = new Text({
+        text: `${npc.name.toUpperCase()} · ${npc.title.toUpperCase()}`,
+        style: {
+          fontFamily: 'Cinzel, Georgia, serif',
+          fontSize: 10,
+          fontWeight: '700',
+          fill: '#fef3c7',
+        },
+      });
+      title.anchor.set(0.5);
+      const bw = title.width + 16;
+      const bh = title.height + 6;
+      bg.roundRect(-bw / 2, -bh / 2, bw, bh, 4)
+        .fill({ color: 0x0b0a0d, alpha: 0.9 })
+        .stroke({ color: npc.accentColor, width: 1.3, alpha: 0.9 });
+      container.addChild(bg);
+      container.addChild(title);
+      container.position.set(iso.x, iso.y - 64);
       this.textLayer.addChild(container);
       this.stationLabels.push(container);
     }

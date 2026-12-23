@@ -205,7 +205,14 @@ export type BossFragmentId = 'emberCrown' | 'abyssalCore' | 'voidKey';
 
 export type BossFragmentPouch = Record<BossFragmentId, number>;
 
-export type MapMode = 'sanctuary' | 'overworld' | 'campaign' | 'descent' | 'waystone' | 'pinnacle';
+export type MapMode =
+  | 'sanctuary'
+  | 'overworld'
+  | 'side_dungeon'
+  | 'campaign'
+  | 'descent'
+  | 'waystone'
+  | 'pinnacle';
 
 export type OverworldDirection = 'north' | 'south' | 'east' | 'west';
 
@@ -230,6 +237,7 @@ export interface DungeonEntrance {
   pos: Vec2;
   color: number;
   launch:
+    | { kind: 'side_dungeon'; difficultyTier: number; regionIndex: number; name: string }
     | { kind: 'campaign'; stage: number }
     | { kind: 'descent'; depth: number }
     | { kind: 'waygate' };
@@ -244,7 +252,26 @@ export interface OverworldCampDef {
   respawnSeconds: number;
 }
 
-export type SanctuaryStationId = 'waygate' | 'forge' | 'altar';
+export type SanctuaryStationId =
+  | 'waygate'
+  | 'forge'
+  | 'altar'
+  | 'stash'
+  | 'overworld_portal'
+  | 'return_portal';
+
+export type NpcRole = 'stash' | 'healer' | 'scout' | 'smith' | 'waygate' | 'sanctuary' | 'lore';
+
+export interface WorldNpc {
+  id: string;
+  name: string;
+  title: string;
+  pos: Vec2;
+  role: NpcRole;
+  accentColor: number;
+  robeColor: string;
+  dialogue: string[];
+}
 
 export interface SanctuaryStation {
   id: SanctuaryStationId;
@@ -379,8 +406,10 @@ export interface WorldMap {
   noise: number[][];
   /** Non-blocking environmental props (braziers, rubble, moss, cracks, crystals) */
   props: MapProp[];
-  /** Interactive hub stations (present only in 'sanctuary' mode) */
+  /** Interactive hub stations (Sanctuary hideout & settlements) */
   stations: SanctuaryStation[];
+  /** Interactive non-combat NPCs (settlements & frontier) */
+  npcs?: WorldNpc[];
   /** Overworld zone ID when mode === 'overworld' */
   overworldZoneId?: OverworldZoneId;
   /** Walkable zone border exits connecting Sanctuary & Overworld zones */
@@ -635,9 +664,14 @@ export interface UiSnapshot {
   dockCollapsed: boolean;
   dockControllerFocused: boolean;
   showWaygate: boolean;
+  showStash: boolean;
+  activeNpc: WorldNpc | null;
   waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle';
   nearStation: SanctuaryStation | null;
+  nearNpc: WorldNpc | null;
   nearDungeonEntrance: DungeonEntrance | null;
+  hasOverworldReturnPortal: boolean;
+  overworldReturnZoneName: string | null;
   nearPortal: boolean;
   portalLabel: string;
   portalAllowsSanctuaryReturn: boolean;
@@ -659,6 +693,7 @@ export interface UiSnapshot {
   focusedEnemy: UiEnemyTarget | null;
   equipped: Record<EquipSlot, EquipmentItem | null>;
   backpack: EquipmentItem[];
+  stashTabs: EquipmentItem[][];
   currencies: CurrencyPouch;
   activeModifiers: CombatModifiers;
   craftFeedback: { text: string; success: boolean; seq: number } | null;

@@ -11,6 +11,7 @@ import type {
 import {
   clearMapRunsFromDb,
   clearRunFromDb,
+  loadGlobalStashFromDb,
   loadMapRunsFromDb,
   loadRunFromDb,
   type RunSaveData,
@@ -21,6 +22,8 @@ export const gameEngine = new GameEngine();
 type MenuNavHandler = (events: MenuNavEvents) => void;
 let activeMenuNavHandler: MenuNavHandler | null = null;
 let activeWaygateNavHandler: MenuNavHandler | null = null;
+let activeStashNavHandler: MenuNavHandler | null = null;
+let activeNpcNavHandler: MenuNavHandler | null = null;
 
 export function registerInventoryNavHandler(handler: MenuNavHandler | null): void {
   activeMenuNavHandler = handler;
@@ -36,6 +39,22 @@ export function registerWaygateNavHandler(handler: MenuNavHandler | null): void 
 
 export function dispatchWaygateNav(events: MenuNavEvents): void {
   activeWaygateNavHandler?.(events);
+}
+
+export function registerStashNavHandler(handler: MenuNavHandler | null): void {
+  activeStashNavHandler = handler;
+}
+
+export function dispatchStashNav(events: MenuNavEvents): void {
+  activeStashNavHandler?.(events);
+}
+
+export function registerNpcNavHandler(handler: MenuNavHandler | null): void {
+  activeNpcNavHandler = handler;
+}
+
+export function dispatchNpcNav(events: MenuNavEvents): void {
+  activeNpcNavHandler?.(events);
 }
 
 export const MIN_CAMERA_ZOOM = 0.6;
@@ -79,6 +98,12 @@ interface GameStore {
   completeAndReturnToSanctuary: () => void;
   openWaygate: (tab?: 'campaign' | 'descent' | 'waystone' | 'pinnacle') => void;
   closeWaygate: () => void;
+  openStash: () => void;
+  closeStash: () => void;
+  depositToStash: (itemId: string, tabIndex: number) => void;
+  withdrawFromStash: (tabIndex: number, itemId: string) => void;
+  closeNpcDialog: () => void;
+  triggerNpcService: () => void;
   launchCampaign: (stage: number) => void;
   launchDescent: (depth: number) => void;
   launchWaystone: (waystoneId: string) => void;
@@ -145,6 +170,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   completeAndReturnToSanctuary: () => gameEngine.completeAndReturnToSanctuary(),
   openWaygate: (tab) => gameEngine.openWaygate(tab),
   closeWaygate: () => gameEngine.closeWaygate(),
+  openStash: () => gameEngine.openStash(),
+  closeStash: () => gameEngine.closeStash(),
+  depositToStash: (itemId, tabIndex) => gameEngine.depositToStash(itemId, tabIndex),
+  withdrawFromStash: (tabIndex, itemId) => gameEngine.withdrawFromStash(tabIndex, itemId),
+  closeNpcDialog: () => gameEngine.closeNpcDialog(),
+  triggerNpcService: () => gameEngine.triggerNpcService(),
   launchCampaign: (stage) => gameEngine.launchCampaign(stage),
   launchDescent: (depth) => gameEngine.launchDescent(depth),
   launchWaystone: (waystoneId) => gameEngine.launchWaystone(waystoneId),
@@ -164,7 +195,13 @@ gameEngine.setOnMapRunUpdated((run) => {
   useGameStore.getState().upsertMapRun(run);
 });
 
-// Hydrate saved run & map run history from IndexedDB on startup
+// Hydrate saved run, global stash & map run history from IndexedDB on startup
+void loadGlobalStashFromDb().then((stash) => {
+  if (stash) {
+    gameEngine.hydrateGlobalStash(stash.tabs);
+  }
+});
+
 void loadRunFromDb().then((save) => {
   if (save) {
     useGameStore.getState().setSavedRun(save);

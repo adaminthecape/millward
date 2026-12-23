@@ -7,6 +7,8 @@ import { GameHud } from './ui/GameHud';
 import { MapStatsModal } from './ui/MapStatsModal';
 import {
   dispatchInventoryNav,
+  dispatchNpcNav,
+  dispatchStashNav,
   dispatchWaygateNav,
   gameEngine,
   useGameStore,
@@ -44,6 +46,12 @@ export function App() {
   const completeAndReturnToSanctuary = useGameStore((s) => s.completeAndReturnToSanctuary);
   const openWaygate = useGameStore((s) => s.openWaygate);
   const closeWaygate = useGameStore((s) => s.closeWaygate);
+  const openStash = useGameStore((s) => s.openStash);
+  const closeStash = useGameStore((s) => s.closeStash);
+  const depositToStash = useGameStore((s) => s.depositToStash);
+  const withdrawFromStash = useGameStore((s) => s.withdrawFromStash);
+  const closeNpcDialog = useGameStore((s) => s.closeNpcDialog);
+  const triggerNpcService = useGameStore((s) => s.triggerNpcService);
   const launchCampaign = useGameStore((s) => s.launchCampaign);
   const launchDescent = useGameStore((s) => s.launchDescent);
   const launchWaystone = useGameStore((s) => s.launchWaystone);
@@ -112,6 +120,27 @@ export function App() {
             gameEngine.continueEndless();
           } else if (nav.cancel) {
             gameEngine.returnToClassSelect();
+          }
+        } else if (gameEngine.isNpcDialogOpen()) {
+          const nav = input.pollMenuNav(dt);
+          if (nav.confirm || nav.cancel || nav.toggleInventory) {
+            dispatchNpcNav(nav);
+          }
+        } else if (gameEngine.isStashOpen()) {
+          const nav = input.pollMenuNav(dt);
+          if (
+            nav.left ||
+            nav.right ||
+            nav.up ||
+            nav.down ||
+            nav.confirm ||
+            nav.cancel ||
+            nav.actionY ||
+            nav.lb ||
+            nav.rb ||
+            nav.toggleInventory
+          ) {
+            dispatchStashNav(nav);
           }
         } else if (gameEngine.isWaygateOpen()) {
           // Pause gameplay movement/combat while Waygate Modal is open
@@ -222,6 +251,12 @@ export function App() {
           onCompleteAndReturnToSanctuary={completeAndReturnToSanctuary}
           onOpenWaygate={openWaygate}
           onCloseWaygate={closeWaygate}
+          onOpenStash={openStash}
+          onCloseStash={closeStash}
+          onDepositToStash={depositToStash}
+          onWithdrawFromStash={withdrawFromStash}
+          onCloseNpcDialog={closeNpcDialog}
+          onTriggerNpcService={triggerNpcService}
           onLaunchCampaign={launchCampaign}
           onLaunchDescent={launchDescent}
           onLaunchWaystone={launchWaystone}

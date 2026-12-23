@@ -7,6 +7,7 @@ import type {
   TileKind,
   Vec2,
   WorldMap,
+  WorldNpc,
   ZoneExit,
 } from '../types';
 
@@ -184,10 +185,32 @@ function buildAshwoodRoad(): WorldMap {
     {
       id: 'shattered-barrow',
       name: 'Shattered Barrow',
-      subtitle: 'Procedural Dungeon · Region I',
+      subtitle: '1-Floor Side Dungeon · Tier I',
       pos: { x: 16.5, y: 5.5 },
       color: 0x8b5cf6,
-      launch: { kind: 'campaign', stage: 1 },
+      launch: {
+        kind: 'side_dungeon',
+        difficultyTier: 1,
+        regionIndex: 0,
+        name: 'Shattered Barrow',
+      },
+    },
+  ];
+
+  const npcs: WorldNpc[] = [
+    {
+      id: 'npc-rowan-scout',
+      name: 'Rowan',
+      title: 'Frontier Scout',
+      pos: { x: 7.5, y: 13.0 },
+      role: 'healer',
+      accentColor: 0x34d399,
+      robeColor: '#1f5c43',
+      dialogue: [
+        'Watch your footing along Ashwood Road, traveler. Hounds and Barrow Skeletons have been prowling the timberline since dusk.',
+        'The Shattered Barrow to the north is a single-chamber tomb—clear its guardian and the exit portal will drop you right back out here.',
+        'If you need a breather, I can patch up your wounds right here, or you can recall to your Sanctuary any time.',
+      ],
     },
   ];
 
@@ -248,6 +271,7 @@ function buildAshwoodRoad(): WorldMap {
     noise,
     props,
     stations: [],
+    npcs,
     zoneExits,
     dungeonEntrances,
     overworldCamps,
@@ -318,11 +342,16 @@ function buildRuinedWatchpost(): WorldMap {
   const dungeonEntrances: DungeonEntrance[] = [
     {
       id: 'watchpost-descent-crypt',
-      name: 'Sunken Descent Crypt',
-      subtitle: 'Procedural Dungeon · Depth 1',
+      name: 'Sunken Crypt',
+      subtitle: '1-Floor Side Dungeon · Tier II',
       pos: { x: 24.5, y: 7.0 },
       color: 0x38bdf8,
-      launch: { kind: 'descent', depth: 1 },
+      launch: {
+        kind: 'side_dungeon',
+        difficultyTier: 2,
+        regionIndex: 1,
+        name: 'Sunken Crypt',
+      },
     },
   ];
 
@@ -382,6 +411,7 @@ function buildRuinedWatchpost(): WorldMap {
     noise,
     props,
     stations: [],
+    npcs: [],
     zoneExits,
     dungeonEntrances,
     overworldCamps,

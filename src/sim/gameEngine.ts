@@ -1,5 +1,6 @@
 import { sfx } from '../audio/sfx';
 import {
+  saveGlobalStashToDb,
   saveMapRunToDb,
   saveRunToDb,
   type RunSaveData,
@@ -60,6 +61,7 @@ import type {
   Vec2,
   WaystoneItem,
   WorldMap,
+  WorldNpc,
 } from './types';
 import { generateNorthwestMap, type MapGenOptions } from './world/mapGenerator';
 import {
@@ -111,6 +113,7 @@ export class GameEngine {
 
   equipped: Record<EquipSlot, EquipmentItem | null> = createEmptyEquipment();
   backpack: EquipmentItem[] = [];
+  stashTabs: EquipmentItem[][] = [[], [], []];
   currencies: CurrencyPouch = createStarterCurrencies();
   waystones: WaystoneItem[] = createStarterWaystones();
   bossFragments: BossFragmentPouch = createEmptyFragments();
@@ -122,6 +125,8 @@ export class GameEngine {
   private dockCollapsed = false;
   private dockControllerFocused = false;
   private showWaygate = false;
+  private showStash = false;
+  private activeNpc: WorldNpc | null = null;
   private waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle' = 'campaign';
   private runVictory = false;
   private craftFeedback: { text: string; success: boolean; seq: number } | null = null;
@@ -149,6 +154,8 @@ export class GameEngine {
   private zoneTransitionCooldown = 0;
   private overworldExplored = new Map<string, string>();
   private overworldReturnPoint: { zoneId: OverworldZoneId; pos: Vec2 } | null = null;
+  private sanctuaryReturnPoint: { zoneId: OverworldZoneId; zoneName: string; pos: Vec2 } | null =
+    null;
   private campRespawnTimers = new Map<string, number>();
   private saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private onSaveUpdated: ((save: RunSaveData) => void) | null = null;
@@ -425,6 +432,14 @@ export class GameEngine {
   }
 
   enterSanctuary(abandonActiveRun = true, spawnPos?: Vec2): void {
+    // Remember exact overworld spot so Sanctuary spawns a glowing Return Portal back out
+    if (this.map.mode === 'overworld' && this.map.overworldZoneId) {
+      this.sanctuaryReturnPoint = {
+        zoneId: this.map.overworldZoneId,
+        zoneName: this.map.name,
+        pos: { x: this.player.pos.x, y: this.player.pos.y },
+      };
+    }
     this.saveCurrentOverworldFog();
     if (abandonActiveRun) {
       this.finalizeCurrentMapRun('abandoned');
@@ -432,9 +447,11 @@ export class GameEngine {
     this.overworldReturnPoint = null;
     this.campRespawnTimers.clear();
     this.currentMapRun = null;
-    this.map = createSanctuaryMap();
+    this.map = createSanctuaryMap(this.sanctuaryReturnPoint?.zoneName ?? null);
     this.runVictory = false;
     this.showWaygate = false;
+    this.showStash = false;
+    this.activeNpc = null;
     this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
     if (spawnPos) {
       this.player.pos = { x: spawnPos.x, y: spawnPos.y };
@@ -476,6 +493,8 @@ export class GameEngine {
     this.map = def.buildMap();
     this.runVictory = false;
     this.showWaygate = false;
+    this.showStash = false;
+    this.activeNpc = null;
     this.dockControllerFocused = false;
     this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
     const targetSpawn = spawnPos ?? def.defaultSpawn;
@@ -601,6 +620,16 @@ export class GameEngine {
     this.launchExpedition(clamped, { mode: 'campaign' });
   }
 
+  launchSideDungeon(difficultyTier: number, regionIndex: number, name: string): void {
+    const tier = Math.max(1, Math.round(difficultyTier));
+    this.launchExpedition(tier, {
+      mode: 'side_dungeon',
+      regionIndexOverride: regionIndex,
+      isBossOverride: false,
+      customName: name,
+    });
+  }
+
   launchDescent(depth: number): void {
     const d = Math.max(1, Math.round(depth));
     this.launchExpedition(d, {
@@ -661,6 +690,8 @@ export class GameEngine {
   openWaygate(tab: 'campaign' | 'descent' | 'waystone' | 'pinnacle' = 'campaign'): void {
     this.waygateInitialTab = tab;
     this.showWaygate = true;
+    this.showStash = false;
+    this.activeNpc = null;
     this.dockControllerFocused = false;
     this.emitSnapshot();
   }
@@ -673,6 +704,136 @@ export class GameEngine {
 
   isWaygateOpen(): boolean {
     return this.showWaygate;
+  }
+
+  // ===== Global Stash (Equipment-Only, Shared Across Characters) =====
+  hydrateGlobalStash(tabs: EquipmentItem[][]): void {
+    this.stashTabs = [
+      structuredClone(tabs[0] ?? []),
+      structuredClone(tabs[1] ?? []),
+      structuredClone(tabs[2] ?? []),
+    ];
+    this.emitSnapshot();
+  }
+
+  private persistGlobalStash(): void {
+    void saveGlobalStashToDb({
+      version: 1,
+      updatedAt: Date.now(),
+      tabs: structuredClone(this.stashTabs),
+    });
+  }
+
+  openStash(): void {
+    this.showStash = true;
+    this.showWaygate = false;
+    this.activeNpc = null;
+    this.dockControllerFocused = false;
+    this.emitSnapshot();
+  }
+
+  closeStash(): void {
+    if (!this.showStash) return;
+    this.showStash = false;
+    this.emitSnapshot();
+  }
+
+  isStashOpen(): boolean {
+    return this.showStash;
+  }
+
+  depositToStash(itemId: string, tabIndex: number): void {
+    const tab = this.stashTabs[tabIndex];
+    if (!tab || tab.length >= 24) {
+      this.craftFeedback = { text: 'Stash tab is full (24/24).', success: false, seq: this.craftSeq++ };
+      this.emitSnapshot();
+      return;
+    }
+    const idx = this.backpack.findIndex((it) => it.id === itemId);
+    if (idx === -1) return;
+    const [item] = this.backpack.splice(idx, 1);
+    tab.push(item);
+    sfx.playPickup();
+    this.persistGlobalStash();
+    this.schedulePersist();
+    this.emitSnapshot();
+  }
+
+  withdrawFromStash(tabIndex: number, itemId: string): void {
+    const tab = this.stashTabs[tabIndex];
+    if (!tab) return;
+    if (this.backpack.length >= 24) {
+      this.craftFeedback = { text: 'Backpack is full (24/24).', success: false, seq: this.craftSeq++ };
+      this.emitSnapshot();
+      return;
+    }
+    const idx = tab.findIndex((it) => it.id === itemId);
+    if (idx === -1) return;
+    const [item] = tab.splice(idx, 1);
+    this.backpack.push(item);
+    sfx.playPickup();
+    this.persistGlobalStash();
+    this.schedulePersist();
+    this.emitSnapshot();
+  }
+
+  // ===== Data-Driven NPC Dialog & Services =====
+  openNpcDialog(npc: WorldNpc): void {
+    this.activeNpc = npc;
+    this.showWaygate = false;
+    this.showStash = false;
+    this.dockControllerFocused = false;
+    this.player.path = [];
+    this.player.clickTarget = null;
+    this.emitSnapshot();
+  }
+
+  closeNpcDialog(): void {
+    if (!this.activeNpc) return;
+    this.activeNpc = null;
+    this.emitSnapshot();
+  }
+
+  isNpcDialogOpen(): boolean {
+    return this.activeNpc !== null;
+  }
+
+  triggerNpcService(): void {
+    const npc = this.activeNpc;
+    if (!npc) return;
+    this.activeNpc = null;
+    switch (npc.role) {
+      case 'stash':
+        this.openStash();
+        return;
+      case 'waygate':
+        this.openWaygate('campaign');
+        return;
+      case 'smith':
+        this.dockCollapsed = false;
+        if (this.inputMode === 'gamepad') this.dockControllerFocused = true;
+        this.emitSnapshot();
+        return;
+      case 'sanctuary':
+        this.enterSanctuary(false);
+        return;
+      case 'healer':
+        this.player.hp = this.player.maxHp;
+        this.floatingTexts.push({
+          id: this.allocateId(),
+          pos: { x: this.player.pos.x, y: this.player.pos.y - 0.6 },
+          text: 'Wounds Restored!',
+          color: '#4ade80',
+          age: 0,
+          maxAge: 1.4,
+          scale: 1.2,
+        });
+        sfx.playPickup();
+        this.emitSnapshot();
+        return;
+      default:
+        this.emitSnapshot();
+    }
   }
 
   private isContinuousProgressionMap(): boolean {
@@ -1156,11 +1317,16 @@ export class GameEngine {
         return;
       }
 
-      // Interact: Sanctuary stations -> Overworld dungeon entrances -> ground loot -> chest -> NW portal
+      // Interact: Sanctuary stations -> NPCs -> Overworld dungeon entrances -> ground loot -> chest -> NW portal
       if (intent.interactPressed) {
         const station = this.findNearestStation(2.6);
         if (station) {
           this.activateStation(station);
+          return;
+        }
+        const npc = this.findNearestNpc(2.6);
+        if (npc) {
+          this.openNpcDialog(npc);
           return;
         }
         const entrance = this.findNearestDungeonEntrance(2.6);
@@ -1192,6 +1358,16 @@ export class GameEngine {
         );
         if (clickedStation) {
           this.activateStation(clickedStation);
+          return;
+        }
+        const clickedNpc = (this.map.npcs ?? []).find(
+          (n) =>
+            Math.hypot(n.pos.x - intent.clickMoveWorldPos!.x, n.pos.y - intent.clickMoveWorldPos!.y) <
+              1.6 &&
+            Math.hypot(n.pos.x - this.player.pos.x, n.pos.y - this.player.pos.y) < 3.6,
+        );
+        if (clickedNpc) {
+          this.openNpcDialog(clickedNpc);
           return;
         }
         const clickedEntrance = (this.map.dungeonEntrances ?? []).find(
@@ -2134,7 +2310,31 @@ export class GameEngine {
       this.emitSnapshot();
     } else if (station.id === 'altar') {
       this.openWaygate('pinnacle');
+    } else if (station.id === 'stash') {
+      this.openStash();
+    } else if (station.id === 'overworld_portal') {
+      sfx.playPortal();
+      this.enterOverworldZone('ashwood_road', undefined, false);
+    } else if (station.id === 'return_portal' && this.sanctuaryReturnPoint) {
+      const { zoneId, pos } = this.sanctuaryReturnPoint;
+      sfx.playPortal();
+      this.enterOverworldZone(zoneId, pos, false);
     }
+  }
+
+  private findNearestNpc(maxDist: number): WorldNpc | null {
+    const npcs = this.map.npcs;
+    if (!npcs || npcs.length === 0) return null;
+    let best: WorldNpc | null = null;
+    let bestDist = maxDist;
+    for (const n of npcs) {
+      const d = Math.hypot(n.pos.x - this.player.pos.x, n.pos.y - this.player.pos.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = n;
+      }
+    }
+    return best;
   }
 
   private findNearestDungeonEntrance(maxDist: number): DungeonEntrance | null {
@@ -2163,7 +2363,13 @@ export class GameEngine {
       };
     }
     sfx.playPortal();
-    if (entrance.launch.kind === 'campaign') {
+    if (entrance.launch.kind === 'side_dungeon') {
+      this.launchSideDungeon(
+        entrance.launch.difficultyTier,
+        entrance.launch.regionIndex,
+        entrance.launch.name,
+      );
+    } else if (entrance.launch.kind === 'campaign') {
       this.launchCampaign(entrance.launch.stage);
     } else if (entrance.launch.kind === 'descent') {
       this.launchDescent(entrance.launch.depth);
@@ -2275,6 +2481,10 @@ export class GameEngine {
       return { label: 'Complete Waystone & Return to Sanctuary', allowsSanctuaryReturn: false };
     }
 
+    if (this.map.mode === 'side_dungeon') {
+      return { label: 'Exit Side Dungeon → Return to Overworld', allowsSanctuaryReturn: false };
+    }
+
     return { label: '', allowsSanctuaryReturn: false };
   }
 
@@ -2346,9 +2556,14 @@ export class GameEngine {
       dockCollapsed: this.dockCollapsed,
       dockControllerFocused: this.dockControllerFocused,
       showWaygate: this.showWaygate,
+      showStash: this.showStash,
+      activeNpc: this.activeNpc,
       waygateInitialTab: this.waygateInitialTab,
       nearStation,
+      nearNpc: this.findNearestNpc(2.6),
       nearDungeonEntrance: this.findNearestDungeonEntrance(2.6),
+      hasOverworldReturnPortal: this.sanctuaryReturnPoint !== null,
+      overworldReturnZoneName: this.sanctuaryReturnPoint?.zoneName ?? null,
       nearPortal: this.isNearPortal(),
       portalLabel: portalInfo.label,
       portalAllowsSanctuaryReturn: portalInfo.allowsSanctuaryReturn,
@@ -2370,6 +2585,7 @@ export class GameEngine {
       focusedEnemy: this.getFocusedEnemy(),
       equipped: { ...this.equipped },
       backpack: [...this.backpack],
+      stashTabs: this.stashTabs.map((t) => [...t]),
       currencies: { ...this.currencies },
       activeModifiers: { ...this.modifiers },
       craftFeedback: this.craftFeedback ? { ...this.craftFeedback } : null,
