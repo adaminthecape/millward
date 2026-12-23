@@ -13,6 +13,8 @@ import type {
   CurrencyId,
   EquipmentItem,
   EquipSlot,
+  ItemModifier,
+  ModifierKind,
   UiSnapshot,
 } from '../sim/types';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -76,15 +78,24 @@ export function RightDock({
 }: RightDockProps) {
   const [activeTab, setActiveTab] = useState<DockTab>('backpack');
   const [armedCurrency, setArmedCurrency] = useState<CurrencyId | null>(null);
+  const [salvageMode, setSalvageMode] = useState(false);
+  const [confirmEnableSalvageMode, setConfirmEnableSalvageMode] = useState(false);
   const [salvagePending, setSalvagePending] = useState<EquipmentItem | null>(null);
   const [hoveredTarget, setHoveredTarget] = useState<FocusTarget | null>(null);
   const [padFocus, setPadFocus] = useState<FocusTarget>({ section: 'backpack', index: 0 });
 
-  // Sync destructive salvage confirmation modal state to pause simulation cleanly
+  // Sync destructive confirmation modal state to pause simulation cleanly
   useEffect(() => {
-    onSetConfirmDialogOpen(Boolean(salvagePending));
+    onSetConfirmDialogOpen(Boolean(salvagePending || confirmEnableSalvageMode));
     return () => onSetConfirmDialogOpen(false);
-  }, [salvagePending, onSetConfirmDialogOpen]);
+  }, [salvagePending, confirmEnableSalvageMode, onSetConfirmDialogOpen]);
+
+  // Auto-exit Salvage Mode when leaving Bag tab, collapsing dock, or arming a crafting stone
+  useEffect(() => {
+    if (activeTab !== 'backpack' || snapshot.dockCollapsed || armedCurrency) {
+      setSalvageMode(false);
+    }
+  }, [activeTab, snapshot.dockCollapsed, armedCurrency]);
 
   // Clear armed currency if count hits 0
   useEffect(() => {
@@ -108,6 +119,8 @@ export function RightDock({
     activeTab,
     padFocus,
     armedCurrency,
+    salvageMode,
+    confirmEnableSalvageMode,
     salvagePending,
     onSetControllerFocused,
     onEquip,
@@ -120,6 +133,8 @@ export function RightDock({
     activeTab,
     padFocus,
     armedCurrency,
+    salvageMode,
+    confirmEnableSalvageMode,
     salvagePending,
     onSetControllerFocused,
     onEquip,
@@ -135,6 +150,8 @@ export function RightDock({
         activeTab: tab,
         padFocus: cur,
         armedCurrency: armed,
+        salvageMode: isSalvageMode,
+        confirmEnableSalvageMode: confirmEnableSalvage,
         salvagePending: pending,
         onSetControllerFocused: setFocused,
         onEquip: equip,
@@ -142,6 +159,18 @@ export function RightDock({
         onSalvage: salvage,
         onCraft: craft,
       } = stateRef.current;
+
+      // When Salvage Mode opt-in confirmation dialog is open: B cancels, Y confirms
+      if (confirmEnableSalvage) {
+        if (ev.cancel || ev.toggleInventory) {
+          setConfirmEnableSalvageMode(false);
+        } else if (ev.actionY) {
+          setSalvageMode(true);
+          setArmedCurrency(null);
+          setConfirmEnableSalvageMode(false);
+        }
+        return;
+      }
 
       // When Salvage confirmation dialog is open: B cancels, Y confirms (never double-tap X/A)
       if (pending) {
@@ -158,6 +187,7 @@ export function RightDock({
 
       if (ev.toggleInventory) {
         setArmedCurrency(null);
+        setSalvageMode(false);
         setFocused(false);
         return;
       }
@@ -165,6 +195,8 @@ export function RightDock({
       if (ev.cancel) {
         if (armed) {
           setArmedCurrency(null);
+        } else if (isSalvageMode) {
+          setSalvageMode(false);
         } else {
           setFocused(false);
         }
@@ -221,8 +253,17 @@ export function RightDock({
         if (cur.section === 'backpack') {
           const item = snap.backpack[cur.index];
           if (!item) return;
-          if (armed) craft(armed, item.id);
-          else equip(item.id);
+          if (armed) {
+            craft(armed, item.id);
+          } else if (isSalvageMode) {
+            if (item.rarity === 'unique' || item.enhancementLevel > 0) {
+              setSalvagePending(item);
+            } else {
+              salvage(item.id);
+            }
+          } else {
+            equip(item.id);
+          }
           return;
         }
       }
@@ -293,6 +334,15 @@ export function RightDock({
       onCraft(armedCurrency, item.id);
       return;
     }
+    if (salvageMode) {
+      // Unique or enhanced (+1..+9) items always stay protected with confirmation
+      if (item.rarity === 'unique' || item.enhancementLevel > 0) {
+        setSalvagePending(item);
+      } else {
+        onSalvage(item.id);
+      }
+      return;
+    }
     onEquip(item.id);
   };
 
@@ -351,17 +401,31 @@ export function RightDock({
         onWheel={stopCanvasPropagation}
         onContextMenu={(e) => e.preventDefault()}
       >
-        {/* Left-Anchored PoE-Style Floating Item or Currency Tooltip */}
+        {/* Left-Anchored PoE-Style Floating Item (with Side-by-Side Equipped Comparison) or Currency Tooltip */}
         {!snapshot.dockCollapsed && (focusedItemInfo || focusedCurrency) && (
           <div className="right-dock-tooltip-slot">
             {focusedItemInfo ? (
-              <ItemTooltip
-                item={focusedItemInfo.item}
-                isEquipped={focusedItemInfo.isEquipped}
-                compareWith={equippedCompare}
-                armedCurrency={armedCurrency}
-                isGamepad={isGamepad}
-              />
+              <div className="tooltip-compare-pair">
+                {equippedCompare && (
+                  <ItemTooltip
+                    item={equippedCompare}
+                    isEquipped
+                    compareWith={focusedItemInfo.item}
+                    compareRole="equipped"
+                    armedCurrency={null}
+                    isGamepad={isGamepad}
+                  />
+                )}
+                <ItemTooltip
+                  item={focusedItemInfo.item}
+                  isEquipped={focusedItemInfo.isEquipped}
+                  compareWith={equippedCompare}
+                  compareRole={focusedItemInfo.isEquipped ? 'single' : 'candidate'}
+                  armedCurrency={armedCurrency}
+                  salvageMode={salvageMode && !focusedItemInfo.isEquipped}
+                  isGamepad={isGamepad}
+                />
+              </div>
             ) : focusedCurrency ? (
               <div className="poe-tooltip rarity-rare">
                 <div className="tt-banner">
@@ -477,9 +541,29 @@ export function RightDock({
                 </div>
               )}
 
-              {/* Tab Panel: Backpack (4x6 OSRS Grid) */}
+              {/* Tab Panel: Backpack (4x6 OSRS Grid + Quick Salvage Mode Toggle) */}
               {activeTab === 'backpack' ? (
                 <div className="dock-tab-panel" role="tabpanel" aria-label="Backpack">
+                  <div className="dock-bag-toolbar">
+                    <span className="dock-bag-status">
+                      {salvageMode ? 'Click items to salvage' : `${snapshot.backpack.length} / ${BACKPACK_SLOTS} slots`}
+                    </span>
+                    <button
+                      type="button"
+                      className={`dock-salvage-mode-btn ${salvageMode ? 'active' : ''}`}
+                      onClick={() => {
+                        releasePadFocusOnMouse();
+                        if (salvageMode) {
+                          setSalvageMode(false);
+                        } else {
+                          setConfirmEnableSalvageMode(true);
+                        }
+                      }}
+                    >
+                      {salvageMode ? '✕ Exit Salvage' : '⚒ Salvage Mode'}
+                    </button>
+                  </div>
+
                   <div className="dock-backpack-grid">
                     {Array.from({ length: BACKPACK_SLOTS }, (_, idx) => {
                       const item = snapshot.backpack[idx];
@@ -491,7 +575,9 @@ export function RightDock({
                           type="button"
                           className={`bp-cell ${item ? `has-item rarity-${item.rarity}` : ''} ${
                             armedCurrency && item ? 'craft-target' : ''
-                          } ${isFocused ? 'pad-focused' : ''}`}
+                          } ${salvageMode && item ? 'salvage-target' : ''} ${
+                            isFocused ? 'pad-focused' : ''
+                          }`}
                           style={item ? enhancementGlowStyle(item.enhancementLevel) : undefined}
                           onMouseEnter={() => setHoveredTarget({ section: 'backpack', index: idx })}
                           onMouseLeave={() => setHoveredTarget(null)}
@@ -501,6 +587,8 @@ export function RightDock({
                             releasePadFocusOnMouse();
                             if (armedCurrency) {
                               setArmedCurrency(null);
+                            } else if (salvageMode) {
+                              setSalvageMode(false);
                             } else if (item) {
                               setSalvagePending(item);
                             }
@@ -636,6 +724,22 @@ export function RightDock({
         </aside>
       </div>
 
+      {confirmEnableSalvageMode && (
+        <ConfirmDialog
+          title="Enable Salvage Mode?"
+          message="While Salvage Mode is active, clicking any unenhanced Common, Magic, or Rare item in your Bag will immediately destroy it for crafting currency. Unique and enhanced (+1 to +9) items will still ask for confirmation."
+          confirmLabel={isGamepad ? 'Enable (Y)' : 'Enable Salvage Mode'}
+          cancelLabel={isGamepad ? 'Cancel (B)' : 'Cancel (Esc)'}
+          danger
+          onConfirm={() => {
+            setArmedCurrency(null);
+            setSalvageMode(true);
+            setConfirmEnableSalvageMode(false);
+          }}
+          onCancel={() => setConfirmEnableSalvageMode(false)}
+        />
+      )}
+
       {salvagePending && (
         <ConfirmDialog
           title={`Salvage ${salvagePending.name}?`}
@@ -741,11 +845,99 @@ function moveDockFocus(prev: FocusTarget, activeTab: DockTab, ev: MenuNavEvents)
   return prev;
 }
 
+const BOOLEAN_MOD_KINDS = new Set<ModifierKind>([
+  'fork',
+  'applyBurn',
+  'applyChill',
+  'explodeOnDeath',
+  'dashFireTrail',
+  'novaOnHit',
+]);
+
+const PERCENT_MOD_KINDS = new Set<ModifierKind>([
+  'aoePercent',
+  'damagePercent',
+  'moveSpeedPercent',
+  'dashCooldownPercent',
+  'lootRarityPercent',
+]);
+
+function aggregateModsByKind(mods: ItemModifier[]): Map<ModifierKind, number> {
+  const map = new Map<ModifierKind, number>();
+  for (const m of mods) {
+    map.set(m.kind, (map.get(m.kind) ?? 0) + m.value);
+  }
+  return map;
+}
+
+/** Heuristic power score to surface an instant Upgrade / Downgrade / Sidegrade verdict */
+function computeItemScore(item: EquipmentItem): number {
+  const stats = getEnhancedBaseStats(item);
+  const mods = getEnhancedModifiers(item);
+  let score =
+    (stats.power ?? 0) * 4.5 +
+    (stats.maxHp ?? 0) * 0.7 +
+    (stats.armor ?? 0) * 1.4 +
+    (stats.moveSpeed ?? 0) * 35 +
+    (stats.attackSpeed ?? 0) * 140;
+
+  for (const m of mods) {
+    switch (m.kind) {
+      case 'flatPower':
+        score += m.value * 4.5;
+        break;
+      case 'damagePercent':
+        score += m.value * 2.2;
+        break;
+      case 'extraProjectile':
+        score += m.value * 26;
+        break;
+      case 'pierce':
+      case 'chain':
+        score += m.value * 16;
+        break;
+      case 'fork':
+      case 'explodeOnDeath':
+      case 'novaOnHit':
+        score += 24;
+        break;
+      case 'applyBurn':
+      case 'applyChill':
+      case 'dashFireTrail':
+        score += 18;
+        break;
+      case 'flatHp':
+        score += m.value * 0.7;
+        break;
+      case 'flatArmor':
+        score += m.value * 1.4;
+        break;
+      case 'lifeOnHit':
+        score += m.value * 1.2;
+        break;
+      case 'lifeOnKill':
+        score += m.value * 1.1;
+        break;
+      case 'aoePercent':
+      case 'moveSpeedPercent':
+      case 'dashCooldownPercent':
+        score += m.value * 1.3;
+        break;
+      case 'lootRarityPercent':
+        score += m.value * 0.6;
+        break;
+    }
+  }
+  return score;
+}
+
 interface ItemTooltipProps {
   item: EquipmentItem;
   isEquipped: boolean;
   compareWith: EquipmentItem | null;
+  compareRole: 'single' | 'candidate' | 'equipped';
   armedCurrency: CurrencyId | null;
+  salvageMode?: boolean;
   isGamepad: boolean;
 }
 
@@ -753,25 +945,46 @@ function ItemTooltip({
   item,
   isEquipped,
   compareWith,
+  compareRole,
   armedCurrency,
+  salvageMode = false,
   isGamepad,
 }: ItemTooltipProps) {
   const stats = getEnhancedBaseStats(item);
   const enhancedMods = getEnhancedModifiers(item);
   const cmpStats = compareWith ? getEnhancedBaseStats(compareWith) : null;
+  const cmpModTotals = compareWith ? aggregateModsByKind(getEnhancedModifiers(compareWith)) : null;
+
+  const verdict: { label: string; tone: 'up' | 'down' | 'side' } | null = (() => {
+    if (compareRole === 'candidate') {
+      if (!compareWith) return { label: '▲ EMPTY SLOT', tone: 'up' };
+      const diff = computeItemScore(item) - computeItemScore(compareWith);
+      const base = Math.max(1, computeItemScore(compareWith));
+      const pct = diff / base;
+      if (pct >= 0.04) return { label: '▲ UPGRADE', tone: 'up' };
+      if (pct <= -0.04) return { label: '▼ DOWNGRADE', tone: 'down' };
+      return { label: '◆ SIDEGRADE', tone: 'side' };
+    }
+    return null;
+  })();
 
   const renderStatLine = (label: string, val?: number, cmpVal?: number) => {
-    if (!val) return null;
-    const diff = cmpStats ? Number((val - (cmpVal ?? 0)).toFixed(2)) : 0;
+    const cur = val ?? 0;
+    const other = cmpVal ?? 0;
+    if (compareRole === 'candidate' && compareWith) {
+      if (cur === 0 && other === 0) return null;
+    } else if (cur === 0) {
+      return null;
+    }
+    const diff = compareRole === 'candidate' && cmpStats ? Number((cur - other).toFixed(2)) : 0;
     return (
       <div className="tt-stat-line">
         <span>{label}:</span>
         <strong>
-          {val}
-          {cmpStats && diff !== 0 && (
-            <em className={diff > 0 ? 'diff-pos' : 'diff-neg'}>
-              {' '}
-              ({diff > 0 ? `+${diff}` : diff})
+          {cur}
+          {compareRole === 'candidate' && cmpStats && diff !== 0 && (
+            <em className={`tt-delta-pill ${diff > 0 ? 'pos' : 'neg'}`}>
+              {diff > 0 ? `▲ +${diff}` : `▼ ${diff}`}
             </em>
           )}
         </strong>
@@ -779,11 +992,55 @@ function ItemTooltip({
     );
   };
 
+  const renderModDelta = (mod: ItemModifier) => {
+    if (!cmpModTotals) return null;
+    const otherVal = cmpModTotals.get(mod.kind) ?? 0;
+
+    if (compareRole === 'equipped') {
+      if (otherVal === 0) {
+        return <span className="tt-delta-pill neg">▼ LOST</span>;
+      }
+      return null;
+    }
+
+    if (compareRole === 'candidate') {
+      if (BOOLEAN_MOD_KINDS.has(mod.kind)) {
+        return otherVal === 0 ? (
+          <span className="tt-delta-pill pos">▲ NEW</span>
+        ) : (
+          <span className="tt-delta-pill eq">=</span>
+        );
+      }
+      const diff = Number((mod.value - otherVal).toFixed(2));
+      const unit = PERCENT_MOD_KINDS.has(mod.kind) ? '%' : '';
+      if (diff > 0) {
+        return <span className="tt-delta-pill pos">{`▲ +${diff}${unit}`}</span>;
+      }
+      if (diff < 0) {
+        return <span className="tt-delta-pill neg">{`▼ ${diff}${unit}`}</span>;
+      }
+      return <span className="tt-delta-pill eq">=</span>;
+    }
+
+    return null;
+  };
+
   const spiritRate =
     armedCurrency === 'spiritStone' ? getSpiritStoneRate(item.enhancementLevel) : null;
 
   return (
-    <div className={`poe-tooltip rarity-${item.rarity}`}>
+    <div
+      className={`poe-tooltip rarity-${item.rarity} ${
+        compareRole === 'equipped' ? 'is-compare-equipped' : ''
+      }`}
+    >
+      {compareRole === 'equipped' && (
+        <div className="tt-compare-ribbon equipped">CURRENTLY EQUIPPED</div>
+      )}
+      {compareRole === 'candidate' && verdict && (
+        <div className={`tt-compare-ribbon verdict-${verdict.tone}`}>{verdict.label}</div>
+      )}
+
       <div className="tt-banner">
         <div className="tt-name">
           {item.name}
@@ -821,6 +1078,7 @@ function ItemTooltip({
                   {item.isWeapon && mod.category === 'damage' && (
                     <span className="tt-dmg-tag">DMG</span>
                   )}
+                  {renderModDelta(mod)}
                 </div>
               ))}
             </div>
@@ -843,20 +1101,28 @@ function ItemTooltip({
           </>
         )}
 
-        <div className="tt-divider" />
-        <div className="tt-hint">
-          {armedCurrency
-            ? `${isGamepad ? 'Press A' : 'Click'} to apply ${CURRENCY_BY_ID[armedCurrency].name}`
-            : isEquipped
-              ? `${isGamepad ? 'A' : 'Click'} to Unequip`
-              : isGamepad
-                ? `A to Equip · X to Salvage (+${getSalvageYield(item).amount} ${
-                    CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
-                  })`
-                : `Click to Equip · Right-Click to Salvage (+${getSalvageYield(item).amount} ${
-                    CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
-                  })`}
-        </div>
+        {compareRole !== 'equipped' && (
+          <>
+            <div className="tt-divider" />
+            <div className="tt-hint">
+              {armedCurrency
+                ? `${isGamepad ? 'Press A' : 'Click'} to apply ${CURRENCY_BY_ID[armedCurrency].name}`
+                : salvageMode
+                  ? `${isGamepad ? 'Press A' : 'Click'} to Salvage (+${getSalvageYield(item).amount} ${
+                      CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
+                    })`
+                  : isEquipped
+                    ? `${isGamepad ? 'A' : 'Click'} to Unequip`
+                    : isGamepad
+                      ? `A to Equip · X to Salvage (+${getSalvageYield(item).amount} ${
+                          CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
+                        })`
+                      : `Click to Equip · Right-Click to Salvage (+${getSalvageYield(item).amount} ${
+                          CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
+                        })`}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
