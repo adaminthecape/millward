@@ -25,18 +25,18 @@ interface ArchetypeTemplate {
 
 const ARCHETYPES: Record<EnemyArchetype, ArchetypeTemplate> = {
   shambler: {
-    name: 'Ashen Shambler',
+    name: 'Barrow Skeleton',
     spriteId: 'enemy.shambler',
     hp: 20,
     moveSpeed: 2.1,
     damage: 6,
     radius: 0.27,
     aggroRange: 5.8,
-    attackRange: 1.0,
+    attackRange: 1.05,
     attackCooldown: 1.45,
   },
   archer: {
-    name: 'Cinder Archer',
+    name: 'Ashwood Marksman',
     spriteId: 'enemy.archer',
     hp: 16,
     moveSpeed: 1.9,
@@ -46,16 +46,60 @@ const ARCHETYPES: Record<EnemyArchetype, ArchetypeTemplate> = {
     attackRange: 5.6,
     attackCooldown: 2.1,
   },
+  skitter: {
+    name: 'Crypt Spider',
+    spriteId: 'enemy.skitter',
+    hp: 15,
+    moveSpeed: 2.95,
+    damage: 5,
+    radius: 0.26,
+    aggroRange: 6.4,
+    attackRange: 0.95,
+    attackCooldown: 1.15,
+  },
+  hound: {
+    name: 'Cinder Hound',
+    spriteId: 'enemy.hound',
+    hp: 24,
+    moveSpeed: 2.85,
+    damage: 8,
+    radius: 0.28,
+    aggroRange: 6.8,
+    attackRange: 1.1,
+    attackCooldown: 1.25,
+  },
+  cultist: {
+    name: 'Dusk Cultist',
+    spriteId: 'enemy.cultist',
+    hp: 22,
+    moveSpeed: 1.75,
+    damage: 9,
+    radius: 0.26,
+    aggroRange: 7.2,
+    attackRange: 6.2,
+    attackCooldown: 2.25,
+  },
+  golem: {
+    name: 'Runestone Golem',
+    spriteId: 'enemy.golem',
+    hp: 72,
+    moveSpeed: 1.5,
+    damage: 16,
+    radius: 0.39,
+    aggroRange: 6.0,
+    attackRange: 2.15,
+    attackCooldown: 2.75,
+  },
   brute: {
-    name: 'Stonebound Brute',
+    name: 'Ironclad Warlord',
     spriteId: 'enemy.brute',
     hp: 58,
-    moveSpeed: 1.75,
+    moveSpeed: 1.8,
     damage: 14,
     radius: 0.36,
     aggroRange: 6.5,
     attackRange: 2.1,
-    attackCooldown: 2.5,
+    attackCooldown: 2.45,
   },
   boss: {
     name: 'Region Boss',
@@ -323,27 +367,36 @@ export function spawnMapEncounters(map: WorldMap): {
     }
 
     // Nemesis map mod guarantees extra Rare guardians in standard chambers
+    const heavyPool: EnemyArchetype[] = ['brute', 'golem'];
+    const meleePool: EnemyArchetype[] = ['shambler', 'skitter', 'hound'];
+    const rangedPool: EnemyArchetype[] = ['archer', 'cultist'];
+    const pickHeavy = () => heavyPool[Math.floor(Math.random() * heavyPool.length)];
+    const pickMelee = () => meleePool[Math.floor(Math.random() * meleePool.length)];
+    const pickRanged = () => rangedPool[Math.floor(Math.random() * rangedPool.length)];
+
     if (extraRaresLeft > 0) {
-      spawnGroup(center, 'brute', 'rare', 1, rollRareMods(['nova']));
+      spawnGroup(center, pickHeavy(), 'rare', 1, rollRareMods(['nova']));
       extraRaresLeft--;
       budget = Math.max(2, budget - 4);
-    } else if (budget >= 8 && Math.random() < 0.26) {
-      spawnGroup(center, 'brute', 'rare', 1, rollRareMods(['nova']));
+    } else if (budget >= 8 && Math.random() < 0.28) {
+      spawnGroup(center, pickHeavy(), 'rare', 1, rollRareMods(['nova']));
       budget -= 6;
-    } else if (budget >= 5 && Math.random() < 0.44) {
+    } else if (budget >= 5 && Math.random() < 0.46) {
       const isVolley = Math.random() < 0.5;
       const magicCount = map.mapIndex >= 8 ? 4 : 3;
-      spawnGroup(center, isVolley ? 'archer' : 'shambler', 'magic', magicCount, [
+      spawnGroup(center, isVolley ? pickRanged() : pickMelee(), 'magic', magicCount, [
         isVolley ? 'volley' : 'swift',
       ]);
       budget -= 4;
     }
 
-    const shamblerCount = Math.max(2, Math.min(7, Math.floor(budget * 0.65)));
-    spawnGroup(center, 'shambler', 'normal', shamblerCount);
-    const archerCount = Math.max(0, Math.min(4, Math.floor((budget - shamblerCount) * 0.85)));
-    if (archerCount > 0) {
-      spawnGroup(center, 'archer', 'normal', archerCount);
+    const meleeArchetype = pickMelee();
+    const rangedArchetype = pickRanged();
+    const meleeCount = Math.max(2, Math.min(7, Math.floor(budget * 0.65)));
+    spawnGroup(center, meleeArchetype, 'normal', meleeCount);
+    const rangedCount = Math.max(0, Math.min(4, Math.floor((budget - meleeCount) * 0.85)));
+    if (rangedCount > 0) {
+      spawnGroup(center, rangedArchetype, 'normal', rangedCount);
     }
   }
 
@@ -483,14 +536,26 @@ export function spawnOverworldCamp(
   const all = [...existingEnemies];
   const tierScale = 1 + (camp.difficultyTier - 1) * 0.25;
 
+  const campThemes: EnemyArchetype[][] =
+    camp.difficultyTier >= 2
+      ? [
+          ['golem', 'cultist', 'shambler'],
+          ['brute', 'hound', 'archer'],
+          ['cultist', 'skitter', 'shambler'],
+        ]
+      : [
+          ['hound', 'skitter', 'archer'],
+          ['shambler', 'archer', 'skitter'],
+          ['cultist', 'hound', 'shambler'],
+        ];
+  const themeHash = Array.from(camp.id).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const theme = campThemes[themeHash % campThemes.length];
+
   for (let i = 0; i < camp.count; i++) {
     const isLeader = i === 0 && camp.count >= 4;
-    const archetype: EnemyArchetype =
-      isLeader && camp.difficultyTier >= 2
-        ? 'brute'
-        : i % 3 === 1
-          ? 'archer'
-          : 'shambler';
+    const archetype: EnemyArchetype = isLeader
+      ? theme[0]
+      : theme[(i % (theme.length - 1)) + 1];
     const tier: EnemyTier = isLeader ? 'magic' : 'normal';
     const pos = findSpawnSpotNear(
       map,

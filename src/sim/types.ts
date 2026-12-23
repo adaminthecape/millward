@@ -423,7 +423,15 @@ export interface PlayerState {
 }
 
 export type EnemyTier = 'normal' | 'magic' | 'rare' | 'boss';
-export type EnemyArchetype = 'shambler' | 'archer' | 'brute' | 'boss';
+export type EnemyArchetype =
+  | 'shambler'
+  | 'archer'
+  | 'brute'
+  | 'skitter'
+  | 'cultist'
+  | 'hound'
+  | 'golem'
+  | 'boss';
 export type EnemyModifier = 'swift' | 'volley' | 'nova' | 'juggernaut' | 'barrage';
 
 export interface EnemyTelegraph {

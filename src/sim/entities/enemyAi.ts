@@ -301,14 +301,23 @@ function performEnemyAttack(
     return;
   }
 
-  // Rare/Elite Nova or Brute heavy slam uses a clear crimson ground telegraph!
-  if (enemy.archetype === 'brute' || enemy.modifiers.includes('nova')) {
+  // Rare/Elite Nova, Brute slam, or Runestone Golem quake uses a clear crimson ground telegraph!
+  if (
+    enemy.archetype === 'brute' ||
+    enemy.archetype === 'golem' ||
+    enemy.modifiers.includes('nova')
+  ) {
     const isNova = enemy.modifiers.includes('nova') && dist < 3.2;
-    const baseDur = enemy.modifiers.includes('swift') ? 0.85 : 1.05;
+    const baseDur =
+      enemy.archetype === 'golem'
+        ? 1.15
+        : enemy.modifiers.includes('swift')
+          ? 0.85
+          : 1.05;
     enemy.telegraph = {
       kind: 'circle',
       targetPos: isNova ? { ...enemy.pos } : { ...ctx.player.pos },
-      radius: isNova ? 2.4 : 1.65,
+      radius: isNova ? 2.4 : enemy.archetype === 'golem' ? 1.95 : 1.65,
       elapsed: 0,
       duration: Math.max(0.6, baseDur / teleDiv),
       damage: Math.round(enemy.damage * 1.2),
@@ -316,10 +325,19 @@ function performEnemyAttack(
     return;
   }
 
-  if (enemy.archetype === 'archer') {
+  if (enemy.archetype === 'archer' || enemy.archetype === 'cultist') {
+    const isCultist = enemy.archetype === 'cultist';
     const baseCount = enemy.modifiers.includes('volley') ? 3 : 1;
     const count = baseCount + extraProj;
     const spread = count > 1 ? 0.28 + (count - 1) * 0.08 : 0;
+    const speed = isCultist ? 4.9 : 5.8;
+    const projColor = isCultist
+      ? enemy.tier === 'magic'
+        ? 0x38bdf8
+        : 0xc084fc
+      : enemy.tier === 'magic'
+        ? 0x60a5fa
+        : 0xf87171;
     for (let i = 0; i < count; i++) {
       const offset = count === 1 ? 0 : (i / (count - 1) - 0.5) * spread;
       const a = angle + offset;
@@ -330,12 +348,12 @@ function performEnemyAttack(
           x: enemy.pos.x + Math.cos(a) * 0.35,
           y: enemy.pos.y + Math.sin(a) * 0.35,
         },
-        vel: { x: Math.cos(a) * 5.8, y: Math.sin(a) * 5.8 },
-        radius: 0.2,
+        vel: { x: Math.cos(a) * speed, y: Math.sin(a) * speed },
+        radius: isCultist ? 0.24 : 0.2,
         damage: enemy.damage,
-        color: enemy.tier === 'magic' ? 0x60a5fa : 0xf87171,
+        color: projColor,
         life: 0,
-        maxLife: 1.8,
+        maxLife: isCultist ? 2.1 : 1.8,
         pierceLeft: 0,
         chainLeft: 0,
         canFork: false,
