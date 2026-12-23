@@ -2793,57 +2793,19 @@ kbd {
   height: 46px;
 }
 
-.stash-preview {
-  min-height: 48px;
-  padding: 8px 12px;
-  border-radius: 4px;
-  background: rgba(9, 9, 13, 0.88);
-  border: 1px solid rgba(124, 96, 60, 0.35);
-  display: flex;
-  align-items: center;
-}
-
-.stash-preview-content {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.stash-preview-name {
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.rarity-text-common { color: #f3f4f6; }
-.rarity-text-magic  { color: #93c5fd; }
-.rarity-text-rare   { color: #fde047; }
-.rarity-text-unique { color: #fdba74; }
-
-.stash-preview-base {
-  font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 400;
-  color: #94a3b8;
-}
-
-.stash-preview-mods {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 11.5px;
-  color: #e8dcc8;
-}
-
-.stash-mod-tag {
-  color: #93c5fd;
-}
-
-.stash-preview-empty {
-  width: 100%;
+.stash-footer-hint {
+  padding-top: 6px;
+  border-top: 1px solid rgba(197, 159, 99, 0.22);
   text-align: center;
   font-size: 11.5px;
   color: #94a3b8;
+}
+
+.stash-floating-tooltip {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  max-width: calc(100vw - 24px);
 }
 
 .npc-dialog {

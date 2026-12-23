@@ -931,7 +931,7 @@ function computeItemScore(item: EquipmentItem): number {
   return score;
 }
 
-interface ItemTooltipProps {
+export interface ItemTooltipProps {
   item: EquipmentItem;
   isEquipped: boolean;
   compareWith: EquipmentItem | null;
@@ -939,9 +939,10 @@ interface ItemTooltipProps {
   armedCurrency: CurrencyId | null;
   salvageMode?: boolean;
   isGamepad: boolean;
+  actionHintOverride?: string;
 }
 
-function ItemTooltip({
+export function ItemTooltip({
   item,
   isEquipped,
   compareWith,
@@ -949,6 +950,7 @@ function ItemTooltip({
   armedCurrency,
   salvageMode = false,
   isGamepad,
+  actionHintOverride,
 }: ItemTooltipProps) {
   const stats = getEnhancedBaseStats(item);
   const enhancedMods = getEnhancedModifiers(item);
@@ -1105,21 +1107,22 @@ function ItemTooltip({
           <>
             <div className="tt-divider" />
             <div className="tt-hint">
-              {armedCurrency
-                ? `${isGamepad ? 'Press A' : 'Click'} to apply ${CURRENCY_BY_ID[armedCurrency].name}`
-                : salvageMode
-                  ? `${isGamepad ? 'Press A' : 'Click'} to Salvage (+${getSalvageYield(item).amount} ${
-                      CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
-                    })`
-                  : isEquipped
-                    ? `${isGamepad ? 'A' : 'Click'} to Unequip`
-                    : isGamepad
-                      ? `A to Equip · X to Salvage (+${getSalvageYield(item).amount} ${
-                          CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
-                        })`
-                      : `Click to Equip · Right-Click to Salvage (+${getSalvageYield(item).amount} ${
-                          CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
-                        })`}
+              {actionHintOverride ??
+                (armedCurrency
+                  ? `${isGamepad ? 'Press A' : 'Click'} to apply ${CURRENCY_BY_ID[armedCurrency].name}`
+                  : salvageMode
+                    ? `${isGamepad ? 'Press A' : 'Click'} to Salvage (+${getSalvageYield(item).amount} ${
+                        CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
+                      })`
+                    : isEquipped
+                      ? `${isGamepad ? 'A' : 'Click'} to Unequip`
+                      : isGamepad
+                        ? `A to Equip · X to Salvage (+${getSalvageYield(item).amount} ${
+                            CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
+                          })`
+                        : `Click to Equip · Right-Click to Salvage (+${getSalvageYield(item).amount} ${
+                            CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
+                          })`)}
             </div>
           </>
         )}
