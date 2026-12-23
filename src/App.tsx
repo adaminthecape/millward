@@ -9,8 +9,11 @@ import { dispatchInventoryNav, gameEngine, useGameStore } from './ui/store';
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const snapshot = useGameStore((s) => s.snapshot);
+  const savedRun = useGameStore((s) => s.savedRun);
   const selectClass = useGameStore((s) => s.selectClass);
   const startGame = useGameStore((s) => s.startGame);
+  const continueSavedRun = useGameStore((s) => s.continueSavedRun);
+  const deleteSavedRun = useGameStore((s) => s.deleteSavedRun);
   const respawn = useGameStore((s) => s.respawn);
   const continueEndless = useGameStore((s) => s.continueEndless);
   const toggleMute = useGameStore((s) => s.toggleMute);
@@ -54,6 +57,9 @@ export function App() {
           }
           if (nav.confirm) {
             gameEngine.startGame(gameEngine.selectedClassId);
+          }
+          if (nav.actionY && useGameStore.getState().savedRun) {
+            useGameStore.getState().continueSavedRun();
           }
           const pads = navigator.getGamepads ? navigator.getGamepads() : [];
           const activePad = Array.from(pads).find((p) => p && p.connected) ?? null;
@@ -130,8 +136,11 @@ export function App() {
           selectedClassId={snapshot.selectedClassId}
           inputMode={snapshot.inputMode}
           gamepadConnected={snapshot.gamepadConnected}
+          savedRun={savedRun}
           onSelect={selectClass}
           onConfirm={startGame}
+          onContinueSave={continueSavedRun}
+          onDeleteSave={deleteSavedRun}
         />
       ) : (
         <GameHud

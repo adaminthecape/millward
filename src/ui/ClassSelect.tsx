@@ -1,34 +1,73 @@
-import { CLASS_LIST } from '../sim/data/classes';
+import { CLASS_BY_ID, CLASS_LIST } from '../sim/data/classes';
 import type { ClassId, InputMode } from '../sim/types';
+import type { RunSaveData } from '../storage/saveDb';
 
 interface ClassSelectProps {
   selectedClassId: ClassId;
   inputMode: InputMode;
   gamepadConnected: boolean;
+  savedRun: RunSaveData | null;
   onSelect: (id: ClassId) => void;
   onConfirm: (id: ClassId) => void;
+  onContinueSave: () => void;
+  onDeleteSave: () => void;
 }
 
 export function ClassSelect({
   selectedClassId,
   inputMode,
   gamepadConnected,
+  savedRun,
   onSelect,
   onConfirm,
+  onContinueSave,
+  onDeleteSave,
 }: ClassSelectProps) {
   const isGamepad = inputMode === 'gamepad';
+  const savedClass = savedRun ? CLASS_BY_ID[savedRun.classId] : null;
+  const savedEquipCount = savedRun
+    ? Object.values(savedRun.equipped).filter(Boolean).length
+    : 0;
+  const savedStoneCount = savedRun
+    ? Object.values(savedRun.currencies).reduce((sum, n) => sum + (n ?? 0), 0)
+    : 0;
 
   return (
     <div className="class-select-backdrop">
       <div className="class-select-panel">
         <header className="class-select-header">
-          <p className="eyebrow">PHASE 1 · ISOMETRIC ARPG</p>
+          <p className="eyebrow">ISOMETRIC ACTION RPG</p>
           <h1>Ashen Path</h1>
           <p className="subtitle">
-            Choose your class to enter the Ashen Courtyard. Navigate northwest toward the
-            portal using click-to-move or an Xbox / handheld controller.
+            Choose your class to begin a new run, or resume your saved progress across the
+            three regions.
           </p>
         </header>
+
+        {savedRun && savedClass && (
+          <div className="saved-run-banner ornate-panel">
+            <div className="saved-run-info">
+              <div className="saved-run-eyebrow">SAVED PROGRESS (INDEXEDDB)</div>
+              <div className="saved-run-title">
+                <strong style={{ color: savedClass.accentColor }}>{savedClass.name}</strong> ·{' '}
+                {savedRun.regionName} ({savedRun.mapName})
+              </div>
+              <div className="saved-run-meta">
+                Floor {savedRun.mapIndex} · {savedEquipCount} Equipped · {savedRun.backpack.length}{' '}
+                in Backpack · {savedStoneCount} Stones
+              </div>
+            </div>
+            <div className="saved-run-actions">
+              <button type="button" className="primary-btn" onClick={onContinueSave}>
+                Continue Run
+                <span className="btn-glyph">{isGamepad ? 'Y' : 'Y'}</span>
+              </button>
+              <button type="button" className="hud-small-btn" onClick={onDeleteSave}>
+                Clear Save
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="class-grid" role="radiogroup" aria-label="Choose Class">
           {CLASS_LIST.map((cls) => {

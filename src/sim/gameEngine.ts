@@ -1,4 +1,5 @@
 import { sfx } from '../audio/sfx';
+import { saveRunToDb, type RunSaveData } from '../storage/saveDb';
 import {
   createBurstParticles,
   DEFAULT_MODIFIERS,
@@ -108,6 +109,8 @@ export class GameEngine {
   private pathRepathTimer = 0;
   private uiEmitTimer = 0;
   private outOfCombatTimer = 0;
+  private saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private onSaveUpdated: ((save: RunSaveData) => void) | null = null;
   private listeners = new Set<SnapshotListener>();
 
   /** Visual pulse timer when a click-to-move target is set (consumed by renderer) */
@@ -188,6 +191,55 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
+  setOnSaveUpdated(cb: (save: RunSaveData) => void): void {
+    this.onSaveUpdated = cb;
+  }
+
+  exportSaveData(): RunSaveData {
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      classId: this.player.classId,
+      mapIndex: this.map.mapIndex,
+      regionName: this.map.regionName,
+      mapName: this.map.name,
+      equipped: structuredClone(this.equipped),
+      backpack: structuredClone(this.backpack),
+      currencies: { ...this.currencies },
+      sfxMuted: sfx.muted,
+    };
+  }
+
+  private schedulePersist(): void {
+    if (this.screen !== 'playing') return;
+    if (this.saveDebounceTimer !== null) {
+      clearTimeout(this.saveDebounceTimer);
+    }
+    this.saveDebounceTimer = setTimeout(() => {
+      this.saveDebounceTimer = null;
+      const data = this.exportSaveData();
+      this.onSaveUpdated?.(data);
+      void saveRunToDb(data);
+    }, 220);
+  }
+
+  loadFromSave(save: RunSaveData): void {
+    this.selectedClassId = save.classId;
+    this.equipped = {
+      ...createEmptyEquipment(),
+      ...structuredClone(save.equipped),
+    };
+    this.backpack = structuredClone(save.backpack);
+    this.currencies = {
+      ...createStarterCurrencies(),
+      ...save.currencies,
+    };
+    sfx.muted = Boolean(save.sfxMuted);
+    this.showInventory = false;
+    this.craftFeedback = null;
+    this.startGame(save.classId, Math.max(1, save.mapIndex), true);
+  }
+
   startGame(classId?: ClassId, mapIndex = 1, keepGear = false): void {
     if (classId) this.selectedClassId = classId;
     this.map = generateNorthwestMap(mapIndex);
@@ -222,6 +274,7 @@ export class GameEngine {
     this.clickRippleAge = 1;
     this.screenShake = 0;
     this.emitSnapshot();
+    this.schedulePersist();
   }
 
   advanceToNextMap(): void {
@@ -246,6 +299,7 @@ export class GameEngine {
   toggleMute(): void {
     sfx.muted = !sfx.muted;
     this.emitSnapshot();
+    this.schedulePersist();
   }
 
   private getActiveBoss(): EnemyState | null {
@@ -305,6 +359,7 @@ export class GameEngine {
     this.equipped[item.slot] = item;
     this.recomputePlayerStats();
     this.emitSnapshot();
+    this.schedulePersist();
   }
 
   unequipSlot(slot: EquipSlot): void {
@@ -314,6 +369,7 @@ export class GameEngine {
     this.backpack.push(current);
     this.recomputePlayerStats();
     this.emitSnapshot();
+    this.schedulePersist();
   }
 
   dropItem(itemId: string): void {
@@ -331,6 +387,7 @@ export class GameEngine {
       age: 0,
     });
     this.emitSnapshot();
+    this.schedulePersist();
   }
 
   craftItem(currencyId: CurrencyId, itemId: string): void {
@@ -359,6 +416,9 @@ export class GameEngine {
       this.recomputePlayerStats();
     }
     this.emitSnapshot();
+    if (result.consumed) {
+      this.schedulePersist();
+    }
   }
 
   pickupLootById(lootId: number): void {
@@ -385,6 +445,7 @@ export class GameEngine {
       sfx.playPickup();
       this.groundLoot.splice(idx, 1);
       this.emitSnapshot();
+      this.schedulePersist();
       return;
     }
 
@@ -421,6 +482,7 @@ export class GameEngine {
       sfx.playPickup();
       this.groundLoot.splice(idx, 1);
       this.emitSnapshot();
+      this.schedulePersist();
     }
   }
 
