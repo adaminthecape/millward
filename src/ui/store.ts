@@ -10,11 +10,13 @@ import type {
 } from '../sim/types';
 import {
   clearMapRunsFromDb,
+  createSaveId,
   deleteRunFromDb,
   loadAllRunsFromDb,
   loadGlobalStashFromDb,
   loadMapRunsFromDb,
   renameRunInDb,
+  saveRunToDb,
   type RunSaveData,
 } from '../storage/saveDb';
 
@@ -77,14 +79,19 @@ interface GameStore {
   savedRuns: RunSaveData[];
   mapRuns: MapRunRecord[];
   showMapStats: boolean;
+  showControls: boolean;
+  tabPaused: boolean;
   confirmDialogOpen: boolean;
   cameraZoom: number;
   setSnapshot: (snapshot: UiSnapshot) => void;
   setSavedRuns: (saves: RunSaveData[]) => void;
   upsertSavedRun: (save: RunSaveData) => void;
+  importSavedRuns: (saves: RunSaveData[]) => number;
   setMapRuns: (runs: MapRunRecord[]) => void;
   upsertMapRun: (run: MapRunRecord) => void;
   setShowMapStats: (show: boolean) => void;
+  setShowControls: (show: boolean) => void;
+  setTabPaused: (paused: boolean) => void;
   setConfirmDialogOpen: (open: boolean) => void;
   adjustCameraZoom: (steps: number) => void;
   resetCameraZoom: () => void;
@@ -130,6 +137,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   savedRuns: [],
   mapRuns: [],
   showMapStats: false,
+  showControls: false,
+  tabPaused: false,
   confirmDialogOpen: false,
   cameraZoom: DEFAULT_CAMERA_ZOOM,
   setSnapshot: (snapshot) => set({ snapshot }),
@@ -141,6 +150,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
       next.sort((a, b) => b.savedAt - a.savedAt);
       return { savedRuns: next };
     }),
+  importSavedRuns: (incoming) => {
+    const existingIds = new Set(get().savedRuns.map((r) => r.id));
+    const prepared = incoming.map((save) => {
+      const id = existingIds.has(save.id) ? createSaveId() : save.id;
+      existingIds.add(id);
+      const record: RunSaveData = { ...save, id };
+      void saveRunToDb(record);
+      return record;
+    });
+    set((state) => {
+      const next = [...prepared, ...state.savedRuns];
+      next.sort((a, b) => b.savedAt - a.savedAt);
+      return { savedRuns: next };
+    });
+    return prepared.length;
+  },
   setMapRuns: (mapRuns) => set({ mapRuns }),
   upsertMapRun: (run) =>
     set((state) => {
@@ -153,6 +178,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return { mapRuns: next };
     }),
   setShowMapStats: (showMapStats) => set({ showMapStats }),
+  setShowControls: (showControls) => set({ showControls }),
+  setTabPaused: (tabPaused) => set({ tabPaused }),
   setConfirmDialogOpen: (confirmDialogOpen) => set({ confirmDialogOpen }),
   adjustCameraZoom: (steps) =>
     set((state) => {

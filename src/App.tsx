@@ -1,9 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { IsoRenderer } from './render/isoRenderer';
 import { InputManager } from './sim/input/inputManager';
 import { ClassSelect } from './ui/ClassSelect';
+import { ControlsModal } from './ui/ControlsModal';
 import { GameHud } from './ui/GameHud';
 import { MapStatsModal } from './ui/MapStatsModal';
+import { ViewportNotice } from './ui/ViewportNotice';
 import {
   dispatchClassSelectNav,
   dispatchInventoryNav,
@@ -16,11 +18,17 @@ import {
 
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const [rendererError, setRendererError] = useState<string | null>(null);
   const snapshot = useGameStore((s) => s.snapshot);
   const savedRuns = useGameStore((s) => s.savedRuns);
   const mapRuns = useGameStore((s) => s.mapRuns);
   const showMapStats = useGameStore((s) => s.showMapStats);
   const setShowMapStats = useGameStore((s) => s.setShowMapStats);
+  const showControls = useGameStore((s) => s.showControls);
+  const setShowControls = useGameStore((s) => s.setShowControls);
+  const tabPaused = useGameStore((s) => s.tabPaused);
+  const setTabPaused = useGameStore((s) => s.setTabPaused);
+  const importSavedRuns = useGameStore((s) => s.importSavedRuns);
   const cameraZoom = useGameStore((s) => s.cameraZoom);
   const adjustCameraZoom = useGameStore((s) => s.adjustCameraZoom);
   const resetCameraZoom = useGameStore((s) => s.resetCameraZoom);
@@ -71,25 +79,37 @@ export function App() {
     let disposed = false;
     let lastTime = performance.now();
 
-    void renderer.init(host).then((canvas) => {
-      if (disposed || !canvas) {
-        renderer.destroy();
-        return;
-      }
+    void renderer
+      .init(host)
+      .then((canvas) => {
+        if (disposed || !canvas) {
+          renderer.destroy();
+          return;
+        }
 
-      input.attach(canvas, (cx, cy) => renderer.screenToTile(cx, cy));
+        input.attach(canvas, (cx, cy) => renderer.screenToTile(cx, cy));
 
-      const loop = (now: number) => {
-        if (disposed) return;
-        const dt = Math.min((now - lastTime) / 1000, 0.1);
-        lastTime = now;
+        const loop = (now: number) => {
+          if (disposed) return;
+          const dt = Math.min((now - lastTime) / 1000, 0.1);
+          lastTime = now;
 
-        if (useGameStore.getState().showMapStats) {
-          const nav = input.pollMenuNav(dt);
-          if (nav.cancel) {
-            useGameStore.getState().setShowMapStats(false);
-          }
-        } else if (gameEngine.screen === 'class-select') {
+          if (useGameStore.getState().showControls) {
+            const nav = input.pollMenuNav(dt);
+            if (nav.cancel) {
+              useGameStore.getState().setShowControls(false);
+            }
+          } else if (useGameStore.getState().showMapStats) {
+            const nav = input.pollMenuNav(dt);
+            if (nav.cancel) {
+              useGameStore.getState().setShowMapStats(false);
+            }
+          } else if (useGameStore.getState().tabPaused && gameEngine.screen === 'playing') {
+            const nav = input.pollMenuNav(dt);
+            if (nav.confirm || nav.cancel || nav.toggleInventory) {
+              useGameStore.getState().setTabPaused(false);
+            }
+          } else if (gameEngine.screen === 'class-select') {
           const nav = input.pollMenuNav(dt);
           if (
             nav.left ||
@@ -208,7 +228,15 @@ export function App() {
       };
 
       rafId = requestAnimationFrame(loop);
-    });
+    })
+      .catch((err: unknown) => {
+        if (disposed) return;
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'WebGL / WebGPU graphics context could not be initialized.';
+        setRendererError(msg);
+      });
 
     return () => {
       disposed = true;
@@ -218,9 +246,79 @@ export function App() {
     };
   }, []);
 
+  // Auto-pause active gameplay when switching browser tabs or losing window focus
+  useEffect(() => {
+    const pauseIfPlaying = () => {
+      if (
+        gameEngine.screen === 'playing' &&
+        !gameEngine.player.isDead &&
+        !gameEngine.getSnapshot().runVictory
+      ) {
+        useGameStore.getState().setTabPaused(true);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        pauseIfPlaying();
+      }
+    };
+    window.addEventListener('blur', pauseIfPlaying);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', pauseIfPlaying);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  // Global H / ? shortcut to toggle Controls reference modal
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.code === 'KeyH' || e.key === '?') {
+        e.preventDefault();
+        const cur = useGameStore.getState().showControls;
+        useGameStore.getState().setShowControls(!cur);
+      } else if (
+        useGameStore.getState().tabPaused &&
+        (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space')
+      ) {
+        e.preventDefault();
+        useGameStore.getState().setTabPaused(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <div className="app-shell">
       <div ref={hostRef} className="canvas-host" />
+
+      <ViewportNotice />
+
+      {rendererError && (
+        <div className="fallback-backdrop" role="alert">
+          <div className="fallback-card ornate-panel">
+            <p className="eyebrow">GRAPHICS INITIALIZATION FAILED</p>
+            <h2>Unable to start WebGL renderer</h2>
+            <p className="fallback-body">
+              Millward requires hardware-accelerated WebGL or WebGPU in your browser. Check that
+              hardware acceleration is enabled in browser settings and reload.
+            </p>
+            <pre className="fallback-detail">{rendererError}</pre>
+            <div className="fallback-actions">
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => window.location.reload()}
+              >
+                Reload
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {snapshot.screen === 'class-select' ? (
         <ClassSelect
@@ -234,7 +332,9 @@ export function App() {
           onContinueSave={continueSavedRun}
           onDeleteSave={deleteSavedRun}
           onRenameSave={renameSavedRun}
+          onImportSaves={importSavedRuns}
           onOpenMapStats={() => setShowMapStats(true)}
+          onOpenControls={() => setShowControls(true)}
         />
       ) : (
         <GameHud
@@ -248,6 +348,7 @@ export function App() {
           onContinueEndless={continueEndless}
           onToggleMute={toggleMute}
           onOpenMapStats={() => setShowMapStats(true)}
+          onOpenControls={() => setShowControls(true)}
           onChangeClass={returnToClassSelect}
           onToggleDockCollapsed={toggleDockCollapsed}
           onSetDockCollapsed={setDockCollapsed}
@@ -275,6 +376,54 @@ export function App() {
           onLaunchWaystone={launchWaystone}
           onCraftWaystone={craftWaystone}
           onLaunchPinnacle={launchPinnacle}
+        />
+      )}
+
+      {tabPaused && snapshot.screen === 'playing' && !showControls && !showMapStats && (
+        <div
+          className="stats-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tab-paused-title"
+          onClick={() => setTabPaused(false)}
+        >
+          <div className="pause-modal ornate-panel" onClick={(e) => e.stopPropagation()}>
+            <p className="eyebrow">GAME PAUSED</p>
+            <h2 id="tab-paused-title">Paused while tab was inactive</h2>
+            <p className="fallback-body">
+              Combat and timers were frozen when you switched away.
+            </p>
+            <div className="pause-actions">
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => setTabPaused(false)}
+                autoFocus
+              >
+                Resume
+                <span className="btn-glyph">
+                  {snapshot.inputMode === 'gamepad' ? 'A' : 'Esc'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="hud-small-btn"
+                onClick={() => {
+                  setTabPaused(false);
+                  setShowControls(true);
+                }}
+              >
+                Controls (?)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showControls && (
+        <ControlsModal
+          isGamepad={snapshot.inputMode === 'gamepad'}
+          onClose={() => setShowControls(false)}
         />
       )}
 

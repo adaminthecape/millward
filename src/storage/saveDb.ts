@@ -306,3 +306,86 @@ export async function loadGlobalStashFromDb(): Promise<GlobalStashData | null> {
     return null;
   }
 }
+
+export interface SaveExportBundle {
+  format: 'millward-save-backup';
+  version: 1;
+  exportedAt: number;
+  saves: RunSaveData[];
+  globalStash?: GlobalStashData | null;
+}
+
+const VALID_CLASSES = new Set<string>(['ranger', 'warrior', 'mage']);
+
+function isValidRunSaveShape(raw: unknown): raw is Partial<RunSaveData> {
+  if (!raw || typeof raw !== 'object') return false;
+  const obj = raw as Record<string, unknown>;
+  return (
+    obj.version === 1 &&
+    typeof obj.classId === 'string' &&
+    VALID_CLASSES.has(obj.classId) &&
+    typeof obj.equipped === 'object' &&
+    obj.equipped !== null &&
+    Array.isArray(obj.backpack) &&
+    typeof obj.currencies === 'object' &&
+    obj.currencies !== null
+  );
+}
+
+export function buildSaveExportBundle(
+  saves: RunSaveData[],
+  globalStash?: GlobalStashData | null,
+): SaveExportBundle {
+  return {
+    format: 'millward-save-backup',
+    version: 1,
+    exportedAt: Date.now(),
+    saves,
+    globalStash: globalStash ?? null,
+  };
+}
+
+export function parseSaveImportJson(
+  jsonText: string,
+): { saves: RunSaveData[]; globalStash: GlobalStashData | null } | { error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return { error: 'Invalid JSON file.' };
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return { error: 'File does not contain valid Millward save data.' };
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  const rawList: unknown[] = Array.isArray(obj.saves)
+    ? obj.saves
+    : isValidRunSaveShape(obj)
+      ? [obj]
+      : [];
+
+  const saves: RunSaveData[] = [];
+  for (const item of rawList) {
+    if (!isValidRunSaveShape(item)) continue;
+    const normalized = normalizeSave(item);
+    if (normalized) saves.push(normalized);
+  }
+
+  if (saves.length === 0) {
+    return { error: 'No valid character saves were found in this file.' };
+  }
+
+  let globalStash: GlobalStashData | null = null;
+  if (
+    obj.globalStash &&
+    typeof obj.globalStash === 'object' &&
+    (obj.globalStash as GlobalStashData).version === 1 &&
+    Array.isArray((obj.globalStash as GlobalStashData).tabs)
+  ) {
+    globalStash = obj.globalStash as GlobalStashData;
+  }
+
+  return { saves, globalStash };
+}

@@ -19,6 +19,7 @@ interface GameHudProps {
   onContinueEndless: () => void;
   onToggleMute: () => void;
   onOpenMapStats: () => void;
+  onOpenControls: () => void;
   onChangeClass: () => void;
   onToggleDockCollapsed: () => void;
   onSetDockCollapsed: (collapsed: boolean) => void;
@@ -59,6 +60,7 @@ export function GameHud({
   onContinueEndless,
   onToggleMute,
   onOpenMapStats,
+  onOpenControls,
   onChangeClass,
   onToggleDockCollapsed,
   onSetDockCollapsed,
@@ -182,8 +184,11 @@ export function GameHud({
           <button type="button" className="hud-small-btn" onClick={onToggleMute}>
             {snapshot.sfxMuted ? 'SFX: Off' : 'SFX: On'}
           </button>
+          <button type="button" className="hud-small-btn" onClick={onOpenControls}>
+            Controls (?)
+          </button>
           <button type="button" className="hud-small-btn" onClick={onChangeClass}>
-            Switch Class
+            Characters
           </button>
         </div>
 

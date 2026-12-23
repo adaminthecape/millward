@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CLASS_BY_ID, CLASS_LIST } from '../sim/data/classes';
 import type { ClassId, InputMode } from '../sim/types';
-import type { RunSaveData } from '../storage/saveDb';
+import {
+  buildSaveExportBundle,
+  loadGlobalStashFromDb,
+  parseSaveImportJson,
+  type RunSaveData,
+} from '../storage/saveDb';
 import { ConfirmDialog } from './ConfirmDialog';
 import { registerClassSelectNavHandler } from './store';
 
@@ -16,7 +21,9 @@ interface ClassSelectProps {
   onContinueSave: (saveId: string) => void;
   onDeleteSave: (saveId: string) => void;
   onRenameSave: (saveId: string, name: string) => void;
+  onImportSaves: (saves: RunSaveData[]) => number;
   onOpenMapStats: () => void;
+  onOpenControls: () => void;
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -42,8 +49,15 @@ export function ClassSelect({
   onContinueSave,
   onDeleteSave,
   onRenameSave,
+  onImportSaves,
   onOpenMapStats,
+  onOpenControls,
 }: ClassSelectProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [transferFeedback, setTransferFeedback] = useState<{
+    kind: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const [focusSection, setFocusSection] = useState<'saves' | 'new-char'>(
     savedRuns.length > 0 ? 'saves' : 'new-char',
   );
@@ -153,6 +167,57 @@ export function ClassSelect({
     setRenamingSaveId(null);
   };
 
+  const downloadJson = (filename: string, payload: unknown) => {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportAll = async () => {
+    if (savedRuns.length === 0) return;
+    const stash = await loadGlobalStashFromDb();
+    const bundle = buildSaveExportBundle(savedRuns, stash);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadJson(`millward-backup-${stamp}.json`, bundle);
+    setTransferFeedback({
+      kind: 'ok',
+      text: `Exported ${savedRuns.length} character${savedRuns.length === 1 ? '' : 's'} to JSON.`,
+    });
+  };
+
+  const handleExportSingle = (save: RunSaveData) => {
+    const safeName = (save.name || save.classId).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    downloadJson(`millward-${safeName}.json`, buildSaveExportBundle([save]));
+    setTransferFeedback({ kind: 'ok', text: `Exported "${save.name || save.classId}".` });
+  };
+
+  const handleImportFile = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const result = parseSaveImportJson(text);
+      if ('error' in result) {
+        setTransferFeedback({ kind: 'err', text: result.error });
+        return;
+      }
+      const count = onImportSaves(result.saves);
+      setFocusSection('saves');
+      setSelectedSaveIndex(0);
+      setTransferFeedback({
+        kind: 'ok',
+        text: `Imported ${count} character${count === 1 ? '' : 's'}.`,
+      });
+    } catch {
+      setTransferFeedback({ kind: 'err', text: 'Failed to read the selected file.' });
+    }
+  };
+
   const selectedClassDef = CLASS_LIST.find((c) => c.id === selectedClassId) ?? CLASS_LIST[0];
 
   return (
@@ -176,11 +241,27 @@ export function ClassSelect({
               <div className="saved-run-eyebrow">
                 SAVED CHARACTERS ({savedRuns.length}) · STORED LOCALLY
               </div>
-              {isGamepad && (
-                <div className="saved-runs-hint">
-                  <kbd>LB / RB</kbd> Switch Section · <kbd>A</kbd> Continue · <kbd>X</kbd> Delete
-                </div>
-              )}
+              <div className="saved-runs-tools">
+                {isGamepad && (
+                  <div className="saved-runs-hint">
+                    <kbd>LB / RB</kbd> Switch · <kbd>A</kbd> Continue · <kbd>X</kbd> Delete
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="hud-small-btn"
+                  onClick={() => void handleExportAll()}
+                >
+                  Export All
+                </button>
+                <button
+                  type="button"
+                  className="hud-small-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Import JSON
+                </button>
+              </div>
             </div>
 
             <div className="saved-runs-list" role="listbox" aria-label="Saved Characters">
@@ -259,6 +340,14 @@ export function ClassSelect({
                       <button
                         type="button"
                         className="hud-small-btn"
+                        title="Export character JSON"
+                        onClick={() => handleExportSingle(save)}
+                      >
+                        Export
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-small-btn"
                         title="Rename character"
                         onClick={() => {
                           setRenamingSaveId(save.id);
@@ -282,6 +371,31 @@ export function ClassSelect({
             </div>
           </section>
         )}
+
+        {transferFeedback && (
+          <div className={`save-transfer-feedback ${transferFeedback.kind}`} role="status">
+            <span>{transferFeedback.text}</span>
+            <button
+              type="button"
+              className="hud-small-btn"
+              onClick={() => setTransferFeedback(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const file = e.target.files?.[0] ?? null;
+            void handleImportFile(file);
+            e.target.value = '';
+          }}
+        />
 
         <div className="new-char-header">
           <div className="saved-run-eyebrow">NEW CHARACTER</div>
@@ -385,6 +499,18 @@ export function ClassSelect({
               </span>
             )}
             {gamepadConnected && <span className="pad-pill">Controller Connected</span>}
+            {!hasSaves && (
+              <button
+                type="button"
+                className="hud-small-btn"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Import Save
+              </button>
+            )}
+            <button type="button" className="hud-small-btn" onClick={onOpenControls}>
+              Controls (?)
+            </button>
             {mapRunsCount > 0 && (
               <button type="button" className="hud-small-btn" onClick={onOpenMapStats}>
                 Map Log ({mapRunsCount})
