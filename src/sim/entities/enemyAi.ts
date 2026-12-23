@@ -105,47 +105,137 @@ export function updateEnemies(dt: number, ctx: EnemyAiContext): void {
       continue;
     }
 
-    // Aggro check
-    if (!enemy.alerted && dist <= enemy.aggroRange) {
-      enemy.alerted = true;
-    }
-    if (!enemy.alerted) continue;
-
-    enemy.facingAngle = Math.atan2(dy, dx);
-    const speedMult = enemy.chillTimer > 0 ? 0.52 : 1.0;
-
-    // Soft separation from neighboring enemies so packs don't stack into 1 pixel
+    // Soft separation from neighboring enemies (applied both idle & in combat so monsters never stack)
     let sepX = 0;
     let sepY = 0;
     for (const other of enemies) {
       if (other === enemy || other.hp <= 0) continue;
-      const sx = enemy.pos.x - other.pos.x;
-      const sy = enemy.pos.y - other.pos.y;
-      const sDist = Math.hypot(sx, sy);
-      const minDist = enemy.radius + other.radius + 0.15;
-      if (sDist > 0.001 && sDist < minDist) {
+      let sx = enemy.pos.x - other.pos.x;
+      let sy = enemy.pos.y - other.pos.y;
+      let sDist = Math.hypot(sx, sy);
+      const minDist = enemy.radius + other.radius + (enemy.alerted ? 0.28 : 0.45);
+      if (sDist < minDist) {
+        if (sDist < 0.001) {
+          // Deterministic tie-breaker if two enemies ever share exact coordinates
+          const ang = (enemy.id * 2.39996) % (Math.PI * 2);
+          sx = Math.cos(ang);
+          sy = Math.sin(ang);
+          sDist = 1;
+        }
         const push = (minDist - sDist) / minDist;
-        sepX += (sx / sDist) * push * 2.2;
-        sepY += (sy / sDist) * push * 2.2;
+        const strength = enemy.alerted ? 2.6 : 1.6;
+        sepX += (sx / sDist) * push * strength;
+        sepY += (sy / sDist) * push * strength;
       }
     }
 
-    // Attack or chase
+    // Aggro check (direct proximity or alerted nearby packmate)
+    if (!enemy.alerted && dist <= enemy.aggroRange) {
+      enemy.alerted = true;
+      enemy.wanderTarget = null;
+    }
+
+    if (!enemy.alerted) {
+      updateIdleWander(enemy, dt, map, sepX, sepY);
+      continue;
+    }
+
+    enemy.facingAngle = Math.atan2(dy, dx);
+    const speedMult = enemy.chillTimer > 0 ? 0.52 : 1.0;
+
+    // Attack or chase with subtle organic flanking weave
     if (dist <= enemy.attackRange && enemy.attackTimer <= 0) {
       performEnemyAttack(enemy, dx, dy, dist, ctx);
       enemy.vel = { x: 0, y: 0 };
     } else if (dist > enemy.attackRange * 0.85) {
       const nx = dx / Math.max(dist, 0.001);
       const ny = dy / Math.max(dist, 0.001);
-      const vx = (nx * enemy.moveSpeed + sepX) * speedMult;
-      const vy = (ny * enemy.moveSpeed + sepY) * speedMult;
+      // Slight lateral weave so packs fan out naturally instead of marching single-file
+      const weaveWeight = Math.min(0.28, Math.max(0, (dist - 1.8) * 0.08));
+      const perpX = -ny * enemy.strafeDir * weaveWeight;
+      const perpY = nx * enemy.strafeDir * weaveWeight;
+      const dirX = nx + perpX;
+      const dirY = ny + perpY;
+      const dirLen = Math.hypot(dirX, dirY) || 1;
+      const vx = ((dirX / dirLen) * enemy.moveSpeed + sepX) * speedMult;
+      const vy = ((dirY / dirLen) * enemy.moveSpeed + sepY) * speedMult;
       moveEnemyWithCollision(map, enemy, vx * dt, vy * dt);
       enemy.vel = { x: vx, y: vy };
     } else {
       // Hold spacing (mostly archers) while still applying gentle separation
       moveEnemyWithCollision(map, enemy, sepX * dt, sepY * dt);
-      enemy.vel = { x: 0, y: 0 };
+      enemy.vel = { x: sepX, y: sepY };
     }
+  }
+}
+
+/**
+ * Organic idle roaming around an enemy's home territory so the dungeon feels alive:
+ * alternates between short pauses and unhurried strolls within ~2.8 tiles of homePos.
+ */
+function updateIdleWander(
+  enemy: EnemyState,
+  dt: number,
+  map: WorldMap,
+  sepX: number,
+  sepY: number,
+): void {
+  enemy.wanderTimer -= dt;
+
+  if (enemy.wanderTarget) {
+    const wdx = enemy.wanderTarget.x - enemy.pos.x;
+    const wdy = enemy.wanderTarget.y - enemy.pos.y;
+    const wDist = Math.hypot(wdx, wdy);
+
+    if (wDist < 0.25 || enemy.wanderTimer <= 0) {
+      // Reached stroll point or timed out -> pause and look around
+      enemy.wanderTarget = null;
+      enemy.wanderTimer = 1.2 + Math.random() * 2.6;
+      enemy.vel = { x: 0, y: 0 };
+    } else {
+      const wanderSpeed = enemy.moveSpeed * (enemy.archetype === 'boss' ? 0.28 : 0.4);
+      const vx = (wdx / wDist) * wanderSpeed + sepX;
+      const vy = (wdy / wDist) * wanderSpeed + sepY;
+      const prevX = enemy.pos.x;
+      const prevY = enemy.pos.y;
+      moveEnemyWithCollision(map, enemy, vx * dt, vy * dt);
+      enemy.facingAngle = Math.atan2(vy, vx);
+      enemy.vel = { x: vx, y: vy };
+
+      // If blocked by a wall/pillar, abort stroll early
+      if (Math.hypot(enemy.pos.x - prevX, enemy.pos.y - prevY) < wanderSpeed * dt * 0.15) {
+        enemy.wanderTarget = null;
+        enemy.wanderTimer = 0.8 + Math.random() * 1.4;
+        enemy.vel = { x: 0, y: 0 };
+      }
+      return;
+    }
+  }
+
+  // While paused, still apply gentle separation if another strolling monster bumps nearby
+  if (Math.hypot(sepX, sepY) > 0.05) {
+    moveEnemyWithCollision(map, enemy, sepX * dt, sepY * dt);
+    enemy.vel = { x: sepX, y: sepY };
+  } else {
+    enemy.vel = { x: 0, y: 0 };
+  }
+
+  // Pick a new nearby walkable stroll point around homePos when pause ends
+  if (enemy.wanderTimer <= 0) {
+    const roamRadius = enemy.archetype === 'boss' ? 1.8 : 2.8;
+    let picked: Vec2 | null = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const r = 0.8 + Math.random() * (roamRadius - 0.8);
+      const tx = enemy.homePos.x + Math.cos(ang) * r;
+      const ty = enemy.homePos.y + Math.sin(ang) * r;
+      if (canEnemyStandAt(map, tx, ty, enemy.radius + 0.12)) {
+        picked = { x: tx, y: ty };
+        break;
+      }
+    }
+    enemy.wanderTarget = picked;
+    enemy.wanderTimer = picked ? 2.0 + Math.random() * 2.5 : 1.0 + Math.random() * 1.5;
   }
 }
 

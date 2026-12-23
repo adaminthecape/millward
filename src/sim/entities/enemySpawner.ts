@@ -127,6 +127,10 @@ export function createEnemy(
     burnTimer: 0,
     burnDps: 0,
     alerted: false,
+    homePos: { x: pos.x, y: pos.y },
+    wanderTarget: null,
+    wanderTimer: 0.4 + Math.random() * 2.4,
+    strafeDir: Math.random() < 0.5 ? -1 : 1,
   };
 }
 
@@ -151,9 +155,11 @@ export function spawnMapEncounters(map: WorldMap): {
     tier: EnemyTier,
     count: number,
     modifiers: EnemyModifier[] = [],
+    spread = 3.2,
   ) => {
+    const baseRadius = ARCHETYPES[archetype].radius;
     for (let i = 0; i < count; i++) {
-      const pos = findSpawnSpotNear(map, center, i === 0 ? 0.4 : 2.1);
+      const pos = findSpawnSpotNear(map, center, spread, enemies, baseRadius);
       if (pos) {
         enemies.push(createEnemy(archetype, tier, pos, modifiers));
       }
@@ -172,30 +178,37 @@ export function spawnMapEncounters(map: WorldMap): {
         // Region Boss guarding the NW Portal!
         const { region } = getRegionForMapIndex(map.mapIndex);
         const bossPos =
-          findSpawnSpotNear(map, { x: center.x + 1.4, y: center.y + 1.4 }, 1.0) ?? center;
+          findSpawnSpotNear(map, { x: center.x + 1.4, y: center.y + 1.4 }, 1.6, enemies, 0.48) ??
+          center;
         const boss = createEnemy('boss', 'boss', bossPos, ['nova', 'barrage']);
         boss.name = region.bossName;
         boss.maxHp = Math.round(boss.maxHp * levelScale);
         boss.hp = boss.maxHp;
         enemies.push(boss);
-        spawnGroup(center, 'shambler', 'normal', 3);
+        spawnGroup(center, 'shambler', 'normal', 3, [], 3.8);
       } else {
         // Map 1: Rare Portal Guardian + 3 fodder
-        const guardianPos = findSpawnSpotNear(map, { x: center.x + 1.4, y: center.y + 1.4 }, 1.0);
+        const guardianPos = findSpawnSpotNear(
+          map,
+          { x: center.x + 1.4, y: center.y + 1.4 },
+          1.6,
+          enemies,
+          0.42,
+        );
         if (guardianPos) {
           const elite = createEnemy('brute', 'rare', guardianPos, ['nova', 'swift']);
           elite.maxHp = Math.round(elite.maxHp * levelScale);
           elite.hp = elite.maxHp;
           enemies.push(elite);
         }
-        spawnGroup(center, 'shambler', 'normal', 3);
+        spawnGroup(center, 'shambler', 'normal', 3, [], 3.6);
       }
       continue;
     }
 
     if (sector.isDeadEnd) {
       // Rewarding detour: Ornate Chest + Magic/Rare guardian!
-      const chestPos = findSpawnSpotNear(map, center, 1.2) ?? center;
+      const chestPos = findSpawnSpotNear(map, center, 1.4, enemies, 0.4) ?? center;
       chests.push({
         id: nextChestId++,
         pos: chestPos,
@@ -218,7 +231,7 @@ export function spawnMapEncounters(map: WorldMap): {
 
     // Occasional standard chest off to the side
     if (Math.random() < 0.28) {
-      const chestPos = findSpawnSpotNear(map, center, 2.2);
+      const chestPos = findSpawnSpotNear(map, center, 2.4, enemies, 0.4);
       if (chestPos) {
         chests.push({
           id: nextChestId++,
@@ -261,26 +274,54 @@ export function spawnMapEncounters(map: WorldMap): {
   return { enemies, chests };
 }
 
-function findSpawnSpotNear(map: WorldMap, center: Vec2, spread: number): Vec2 | null {
-  for (let attempt = 0; attempt < 16; attempt++) {
-    const angle = Math.random() * Math.PI * 2;
-    const dist = attempt === 0 ? 0 : Math.random() * spread;
-    const x = center.x + Math.cos(angle) * dist;
-    const y = center.y + Math.sin(angle) * dist;
-    const tx = Math.floor(x);
-    const ty = Math.floor(y);
+function findSpawnSpotNear(
+  map: WorldMap,
+  center: Vec2,
+  spread: number,
+  existingEnemies: EnemyState[],
+  minRadius = 0.3,
+): Vec2 | null {
+  // Try preferred wide spacing first, then gently relax if in a tight alcove
+  const spacingTiers = [1.25, 0.9, 0.65];
 
-    // Keep clear of start tile
-    const distToStart = Math.hypot(x - (map.startTile.x + 0.5), y - (map.startTile.y + 0.5));
-    if (distToStart < 4.5) continue;
+  for (const extraSpace of spacingTiers) {
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      // Uniform-area disk sampling so enemies spread naturally instead of clumping at center
+      const dist = Math.sqrt(Math.random()) * spread;
+      const x = center.x + Math.cos(angle) * dist;
+      const y = center.y + Math.sin(angle) * dist;
+      const tx = Math.floor(x);
+      const ty = Math.floor(y);
 
-    if (
-      isCellWalkable(map, tx, ty) &&
-      isCellWalkable(map, Math.floor(x - 0.3), Math.floor(y - 0.3)) &&
-      isCellWalkable(map, Math.floor(x + 0.3), Math.floor(y + 0.3))
-    ) {
-      return { x, y };
+      // Keep clear of start tile
+      const distToStart = Math.hypot(x - (map.startTile.x + 0.5), y - (map.startTile.y + 0.5));
+      if (distToStart < 5.0) continue;
+
+      if (
+        !isCellWalkable(map, tx, ty) ||
+        !isCellWalkable(map, Math.floor(x - 0.34), Math.floor(y - 0.34)) ||
+        !isCellWalkable(map, Math.floor(x + 0.34), Math.floor(y + 0.34)) ||
+        !isCellWalkable(map, Math.floor(x - 0.34), Math.floor(y + 0.34)) ||
+        !isCellWalkable(map, Math.floor(x + 0.34), Math.floor(y - 0.34))
+      ) {
+        continue;
+      }
+
+      // Ensure clear separation from all already-spawned enemies
+      let overlaps = false;
+      for (const other of existingEnemies) {
+        const requiredDist = minRadius + other.radius + extraSpace;
+        if (Math.hypot(x - other.pos.x, y - other.pos.y) < requiredDist) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (!overlaps) {
+        return { x, y };
+      }
     }
   }
+
   return null;
 }

@@ -273,6 +273,14 @@ export interface EnemyState {
   burnTimer: number;
   burnDps: number;
   alerted: boolean;
+  /** Spawn anchor for organic idle roaming */
+  homePos: Vec2;
+  /** Current idle stroll target (null while pausing) */
+  wanderTarget: Vec2 | null;
+  /** Countdown (seconds) until next idle stroll or pause */
+  wanderTimer: number;
+  /** Per-enemy lateral weave bias (-1 or +1) for natural movement */
+  strafeDir: number;
 }
 
 export interface ProjectileState {
