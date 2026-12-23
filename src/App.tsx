@@ -1,0 +1,95 @@
+import { useEffect, useRef } from 'react';
+import { IsoRenderer } from './render/isoRenderer';
+import { CLASS_LIST } from './sim/data/classes';
+import { InputManager } from './sim/input/inputManager';
+import { ClassSelect } from './ui/ClassSelect';
+import { GameHud } from './ui/GameHud';
+import { gameEngine, useGameStore } from './ui/store';
+
+export function App() {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const snapshot = useGameStore((s) => s.snapshot);
+  const selectClass = useGameStore((s) => s.selectClass);
+  const startGame = useGameStore((s) => s.startGame);
+  const returnToClassSelect = useGameStore((s) => s.returnToClassSelect);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    const renderer = new IsoRenderer();
+    const input = new InputManager();
+    let rafId = 0;
+    let disposed = false;
+    let lastTime = performance.now();
+
+    void renderer.init(host).then((canvas) => {
+      if (disposed || !canvas) {
+        renderer.destroy();
+        return;
+      }
+
+      input.attach(canvas, (cx, cy) => renderer.screenToTile(cx, cy));
+
+      const loop = (now: number) => {
+        if (disposed) return;
+        const dt = Math.min((now - lastTime) / 1000, 0.1);
+        lastTime = now;
+
+        if (gameEngine.screen === 'class-select') {
+          const nav = input.pollMenuNav(dt);
+          if (nav.left || nav.right) {
+            const idx = CLASS_LIST.findIndex((c) => c.id === gameEngine.selectedClassId);
+            const delta = nav.right ? 1 : -1;
+            const next = CLASS_LIST[(idx + delta + CLASS_LIST.length) % CLASS_LIST.length];
+            gameEngine.selectClass(next.id);
+          }
+          if (nav.confirm) {
+            gameEngine.startGame(gameEngine.selectedClassId);
+          }
+          // Keep input mode synced on class select too
+          const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+          const activePad = Array.from(pads).find((p) => p && p.connected) ?? null;
+          gameEngine.setInputMeta(
+            input.getMode(),
+            Boolean(activePad),
+            activePad ? activePad.id : null,
+          );
+        } else {
+          const intent = input.pollGameplay();
+          gameEngine.step(dt, intent);
+        }
+
+        renderer.render(gameEngine, dt);
+        rafId = requestAnimationFrame(loop);
+      };
+
+      rafId = requestAnimationFrame(loop);
+    });
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      input.detach();
+      renderer.destroy();
+    };
+  }, []);
+
+  return (
+    <div className="app-shell">
+      <div ref={hostRef} className="canvas-host" />
+
+      {snapshot.screen === 'class-select' ? (
+        <ClassSelect
+          selectedClassId={snapshot.selectedClassId}
+          inputMode={snapshot.inputMode}
+          gamepadConnected={snapshot.gamepadConnected}
+          onSelect={selectClass}
+          onConfirm={startGame}
+        />
+      ) : (
+        <GameHud snapshot={snapshot} onChangeClass={returnToClassSelect} />
+      )}
+    </div>
+  );
+}
