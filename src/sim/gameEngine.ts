@@ -16,6 +16,7 @@ import { applyCurrencyToItem } from './items/crafting';
 import { CURRENCY_BY_ID, CURRENCY_MAX_STACK } from './items/itemData';
 import { computePlayerBuild } from './items/itemStats';
 import {
+  createItemId,
   createStarterWeapon,
   generateEquipmentItem,
   getSalvageYield,
@@ -294,6 +295,7 @@ export class GameEngine {
       ...structuredClone(save.equipped),
     };
     this.backpack = structuredClone(save.backpack);
+    const repairedDuplicateIds = this.deduplicateItemIds();
     this.currencies = {
       ...createStarterCurrencies(),
       ...save.currencies,
@@ -317,6 +319,30 @@ export class GameEngine {
     this.player.level = Math.max(1, save.level ?? 1);
     this.player.xp = Math.max(0, save.xp ?? 0);
     this.enterSanctuary(true);
+    if (repairedDuplicateIds) {
+      this.schedulePersist();
+    }
+  }
+
+  /** Repair any colliding item IDs from older saves so UI keys and lookups stay unique */
+  private deduplicateItemIds(): boolean {
+    const seen = new Set<string>();
+    let repaired = false;
+    const ensureUnique = (item: EquipmentItem | null) => {
+      if (!item) return;
+      if (!item.id || seen.has(item.id)) {
+        item.id = createItemId();
+        repaired = true;
+      }
+      seen.add(item.id);
+    };
+    for (const eq of Object.values(this.equipped)) {
+      ensureUnique(eq);
+    }
+    for (const item of this.backpack) {
+      ensureUnique(item);
+    }
+    return repaired;
   }
 
   startGame(classId?: ClassId, _mapIndex = 1, keepGear = false): void {

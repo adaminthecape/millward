@@ -433,7 +433,7 @@ export function InventoryPanel({
             const isFocused = focus.section === 'backpack' && focus.index === idx;
             return (
               <button
-                key={item ? item.id : `empty-${idx}`}
+                key={idx}
                 type="button"
                 className={`bp-cell ${item ? `has-item rarity-${item.rarity}` : ''} ${
                   armedCurrency && item ? 'craft-target' : ''

@@ -21,6 +21,13 @@ const RARE_SECOND = ['Fang', 'Bane', 'Crest', 'Veil', 'Ward', 'Grasp', 'Stride',
 let nextItemUid = 1;
 const recentUniqueNames: string[] = [];
 
+export function createItemId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `item-${crypto.randomUUID()}`;
+  }
+  return `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${nextItemUid++}`;
+}
+
 export function rollModifiersForSlot(
   slot: EquipSlot,
   count: number,
@@ -111,7 +118,7 @@ export function generateEquipmentItem(
   }
 
   return {
-    id: `item-${nextItemUid++}`,
+    id: createItemId(),
     name,
     baseType: tpl.baseType,
     slot: tpl.slot,
@@ -126,7 +133,8 @@ export function generateEquipmentItem(
 
 function generateUniqueItem(floorLevel: number): EquipmentItem {
   const floorMult = 1 + (floorLevel - 1) * 0.14;
-  const uid = nextItemUid;
+  const itemId = createItemId();
+  const uid = itemId.slice(5, 13);
   const presets: Array<Omit<EquipmentItem, 'id'>> = [
     {
       name: 'Sunfire Volley',
@@ -253,7 +261,7 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
   recentUniqueNames.push(pick.name);
   if (recentUniqueNames.length > 3) recentUniqueNames.shift();
 
-  return { ...pick, id: `item-${nextItemUid++}` };
+  return { ...pick, id: itemId };
 }
 
 export interface SalvageReward {
@@ -286,8 +294,9 @@ export function createStarterWeapon(classId: ClassId): EquipmentItem {
     mage: { name: 'Apprentice Ember Staff', baseType: 'Ember Staff', glyph: '🪄' },
   };
   const cfg = byClass[classId];
+  const itemId = createItemId();
   return {
-    id: `item-${nextItemUid++}`,
+    id: itemId,
     name: cfg.name,
     baseType: cfg.baseType,
     slot: 'leftHand',
@@ -297,7 +306,7 @@ export function createStarterWeapon(classId: ClassId): EquipmentItem {
     baseStats: { power: 6 },
     modifiers: [
       {
-        id: `start-mod-${nextItemUid}`,
+        id: `start-mod-${itemId}`,
         kind: 'flatPower',
         category: 'damage',
         label: '+3 to Skill Power',

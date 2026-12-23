@@ -310,7 +310,7 @@ export function rollModifierFromTemplate(tpl: ModifierTemplate): ItemModifier {
       ? tpl.minValue
       : tpl.minValue + Math.floor(Math.random() * (tpl.maxValue - tpl.minValue + 1));
   return {
-    id: `mod-${nextModId++}`,
+    id: `mod-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${nextModId++}`,
     kind: tpl.kind,
     category: tpl.category,
     label: formatModifierLabel(tpl.kind, value),
