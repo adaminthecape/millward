@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { CurrencyId, EquipSlot, OverworldZoneId, UiSnapshot } from '../sim/types';
+import type { CurrencyId, EquipSlot, MasteryId, OverworldZoneId, UiSnapshot } from '../sim/types';
+import { MasteryModal } from './MasteryModal';
 import { Minimap } from './Minimap';
 import { NpcDialogModal } from './NpcDialogModal';
 import { OnboardingTracker } from './OnboardingTracker';
@@ -41,6 +42,9 @@ interface GameHudProps {
   onToggleWorldMap: () => void;
   onCloseWorldMap: () => void;
   onFastTravelWaypoint: (zoneId: OverworldZoneId) => void;
+  onToggleMastery: () => void;
+  onCloseMastery: () => void;
+  onAllocateMastery: (id: MasteryId) => void;
   onDepositToStash: (itemId: string, tabIndex: number) => void;
   onWithdrawFromStash: (tabIndex: number, itemId: string) => void;
   onCloseNpcDialog: () => void;
@@ -85,6 +89,9 @@ export function GameHud({
   onToggleWorldMap,
   onCloseWorldMap,
   onFastTravelWaypoint,
+  onToggleMastery,
+  onCloseMastery,
+  onAllocateMastery,
   onDepositToStash,
   onWithdrawFromStash,
   onCloseNpcDialog,
@@ -184,6 +191,15 @@ export function GameHud({
               Return to Sanctuary
             </button>
           )}
+          <button
+            type="button"
+            className={`hud-small-btn ${snapshot.unspentMasteryPoints > 0 ? 'accent-btn mastery-glow-btn' : ''}`}
+            onClick={onToggleMastery}
+          >
+            {snapshot.unspentMasteryPoints > 0
+              ? `Mastery (+${snapshot.unspentMasteryPoints})`
+              : 'Mastery (K)'}
+          </button>
           <button type="button" className="hud-small-btn" onClick={onToggleDockCollapsed}>
             {snapshot.dockCollapsed ? 'Show Dock' : 'Hide Dock'} ({isGamepad ? 'Menu' : 'I'})
           </button>
@@ -464,6 +480,15 @@ export function GameHud({
           onUnequip={onUnequip}
           onSalvage={onSalvage}
           onCraft={onCraft}
+        />
+      )}
+
+      {/* Character Mastery Modal */}
+      {snapshot.showMastery && !snapshot.playerDead && (
+        <MasteryModal
+          snapshot={snapshot}
+          onAllocate={onAllocateMastery}
+          onClose={onCloseMastery}
         />
       )}
 

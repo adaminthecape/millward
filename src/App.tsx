@@ -61,6 +61,9 @@ export function App() {
   const toggleWorldMap = useGameStore((s) => s.toggleWorldMap);
   const closeWorldMap = useGameStore((s) => s.closeWorldMap);
   const fastTravelToWaypoint = useGameStore((s) => s.fastTravelToWaypoint);
+  const toggleMastery = useGameStore((s) => s.toggleMastery);
+  const closeMastery = useGameStore((s) => s.closeMastery);
+  const allocateMastery = useGameStore((s) => s.allocateMastery);
   const depositToStash = useGameStore((s) => s.depositToStash);
   const withdrawFromStash = useGameStore((s) => s.withdrawFromStash);
   const closeNpcDialog = useGameStore((s) => s.closeNpcDialog);
@@ -154,6 +157,13 @@ export function App() {
           const nav = input.pollMenuNav(dt);
           if (nav.confirm || nav.cancel || nav.actionX || nav.toggleInventory) {
             dispatchWelcomeNav(nav);
+          }
+        } else if (gameEngine.isMasteryOpen()) {
+          const nav = input.pollMenuNav(dt);
+          if (nav.cancel || nav.toggleInventory) {
+            gameEngine.closeMastery();
+          } else if (nav.left || nav.right || nav.up || nav.down || nav.confirm) {
+            window.dispatchEvent(new CustomEvent('millward:mastery-nav', { detail: nav }));
           }
         } else if (gameEngine.isWorldMapOpen()) {
           const nav = input.pollMenuNav(dt);
@@ -290,6 +300,9 @@ export function App() {
         e.preventDefault();
         const cur = useGameStore.getState().showControls;
         useGameStore.getState().setShowControls(!cur);
+      } else if (e.code === 'KeyK' && gameEngine.screen === 'playing' && !gameEngine.player.isDead) {
+        e.preventDefault();
+        gameEngine.toggleMastery();
       } else if (
         useGameStore.getState().tabPaused &&
         (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space')
@@ -379,6 +392,9 @@ export function App() {
           onToggleWorldMap={toggleWorldMap}
           onCloseWorldMap={closeWorldMap}
           onFastTravelWaypoint={fastTravelToWaypoint}
+          onToggleMastery={toggleMastery}
+          onCloseMastery={closeMastery}
+          onAllocateMastery={allocateMastery}
           onDepositToStash={depositToStash}
           onWithdrawFromStash={withdrawFromStash}
           onCloseNpcDialog={closeNpcDialog}

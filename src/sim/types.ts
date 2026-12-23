@@ -69,6 +69,18 @@ export type ItemRarity = 'common' | 'magic' | 'rare' | 'unique';
 
 export type ModCategory = 'damage' | 'utility' | 'defense';
 
+export type MasteryId =
+  | 'keen_edge'
+  | 'relentless_strikes'
+  | 'swift_footwork'
+  | 'expansive_force'
+  | 'iron_bulwark'
+  | 'siphoning_strikes'
+  | 'fortune_seeker'
+  | 'elemental_attunement';
+
+export type MasteryRanks = Partial<Record<MasteryId, number>>;
+
 export type ModifierKind =
   | 'extraProjectile'
   | 'pierce'
@@ -750,6 +762,11 @@ export interface UiSnapshot {
   showWaygate: boolean;
   showStash: boolean;
   showWorldMap: boolean;
+  showMastery: boolean;
+  masteryRanks: MasteryRanks;
+  unspentMasteryPoints: number;
+  critChance: number;
+  critMultiplier: number;
   activeNpc: WorldNpc | null;
   waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle';
   currentOverworldZoneId: OverworldZoneId | null;

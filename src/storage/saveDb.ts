@@ -5,6 +5,7 @@ import type {
   EquipmentItem,
   EquipSlot,
   MapRunRecord,
+  MasteryRanks,
   OnboardingProgress,
   OverworldZoneId,
   WaystoneItem,
@@ -38,6 +39,8 @@ export interface RunSaveData {
   overworldExplored?: Record<string, string>;
   discoveredOverworldZones?: OverworldZoneId[];
   discoveredWaypoints?: OverworldZoneId[];
+  /** Phase 4 Mastery perk ranks (optional for backward compatibility) */
+  masteryRanks?: MasteryRanks;
   /** New-player onboarding progress (optional for backward compatibility) */
   onboarding?: OnboardingProgress;
 }

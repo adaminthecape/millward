@@ -12,6 +12,7 @@ import {
   executeSkill,
 } from './combat/skillRunner';
 import { CLASS_BY_ID } from './data/classes';
+import { MASTERY_BY_ID } from './data/masteries';
 import { getRegionForMapIndex } from './data/regions';
 import { updateEnemies } from './entities/enemyAi';
 import { createEnemy, spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
@@ -53,6 +54,8 @@ import type {
   OnboardingProgress,
   MapRunOutcome,
   MapRunRecord,
+  MasteryId,
+  MasteryRanks,
   ObeliskState,
   OverworldZoneId,
   ParticleState,
@@ -171,6 +174,11 @@ export class GameEngine {
   private showWaygate = false;
   private showStash = false;
   private showWorldMap = false;
+  private showMastery = false;
+  private masteryRanks: MasteryRanks = {};
+  private critChance = 0.1;
+  private critMultiplier = 1.75;
+  private hitStopTimer = 0;
   private activeNpc: WorldNpc | null = null;
   private waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle' = 'campaign';
   private runVictory = false;
@@ -382,6 +390,7 @@ export class GameEngine {
       overworldExplored: overworldExploredObj,
       discoveredOverworldZones: Array.from(this.discoveredOverworldZones),
       discoveredWaypoints: Array.from(this.discoveredWaypoints),
+      masteryRanks: { ...this.masteryRanks },
       onboarding: cloneOnboarding(this.onboarding),
     };
   }
@@ -456,6 +465,8 @@ export class GameEngine {
         ? save.discoveredWaypoints
         : ['havenbrook'],
     );
+    this.masteryRanks = save.masteryRanks ? { ...save.masteryRanks } : {};
+    this.showMastery = false;
     this.overworldReturnPoint = null;
     this.dockCollapsed = false;
     this.dockControllerFocused = false;
@@ -524,6 +535,8 @@ export class GameEngine {
       this.overworldExplored.clear();
       this.discoveredOverworldZones = new Set<OverworldZoneId>(['havenbrook']);
       this.discoveredWaypoints = new Set<OverworldZoneId>(['havenbrook']);
+      this.masteryRanks = {};
+      this.showMastery = false;
       this.activeBuffs = [];
       this.overworldReturnPoint = null;
       this.dockCollapsed = false;
@@ -1150,6 +1163,47 @@ export class GameEngine {
     let power = build.stats.power;
     let moveSpeed = build.stats.moveSpeed;
 
+    // Layer Phase 4 Mastery perks
+    const rKeen = this.masteryRanks.keen_edge ?? 0;
+    const rRelentless = this.masteryRanks.relentless_strikes ?? 0;
+    const rSwift = this.masteryRanks.swift_footwork ?? 0;
+    const rExpansive = this.masteryRanks.expansive_force ?? 0;
+    const rBulwark = this.masteryRanks.iron_bulwark ?? 0;
+    const rSiphon = this.masteryRanks.siphoning_strikes ?? 0;
+    const rFortune = this.masteryRanks.fortune_seeker ?? 0;
+    const rElemental = this.masteryRanks.elemental_attunement ?? 0;
+
+    this.critChance = 0.1 + rKeen * 0.05;
+    this.critMultiplier = 1.75 + rKeen * 0.12;
+    if (rRelentless > 0 || rElemental > 0) {
+      power = Math.round(power * (1 + rRelentless * 0.1 + rElemental * 0.06));
+    }
+    if (rSwift > 0) {
+      moveSpeed *= 1 + rSwift * 0.07;
+      this.modifiers.cooldownMultiplier *= Math.max(0.55, 1 - rSwift * 0.06);
+    }
+    if (rExpansive > 0) {
+      this.modifiers.aoeMultiplier *= 1 + rExpansive * 0.12;
+      this.modifiers.extraPierce += rExpansive >= 4 ? 2 : 1;
+    }
+    if (rBulwark > 0) {
+      maxHp += rBulwark * 22;
+      armor += rBulwark * 14;
+    }
+    if (rSiphon > 0) {
+      this.modifiers.lifeOnHit += rSiphon * 2;
+      this.modifiers.lifeOnKill += rSiphon * 6;
+    }
+    if (rFortune > 0) {
+      this.modifiers.lootRarityBonus += rFortune * 25;
+    }
+    if (rElemental >= 1) {
+      this.modifiers.hitsApplyBurn = true;
+    }
+    if (rElemental >= 2) {
+      this.modifiers.hitsApplyChill = true;
+    }
+
     // Layer active Shrine buffs
     for (const buff of this.activeBuffs) {
       if (buff.remaining <= 0) continue;
@@ -1431,6 +1485,12 @@ export class GameEngine {
     if (this.screen !== 'playing') return;
 
     const clampedDt = Math.min(dt, 0.05);
+
+    // Tactile micro hit-stop freeze on critical strikes & elite/boss kills
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - clampedDt);
+      return;
+    }
 
     if (intent.toggleMinimapPressed) {
       this.toggleWorldMap();
@@ -1921,8 +1981,10 @@ export class GameEngine {
 
   private damageEnemy(enemy: EnemyState, amount: number, isBurn = false): void {
     if (enemy.hp <= 0) return;
+    const isCrit = !isBurn && Math.random() < this.critChance;
+    const rawDamage = isCrit ? amount * this.critMultiplier : amount;
     // Apply monster toughness / Fortified map mod damage reduction
-    const mitigated = Math.max(1, amount * (1 - (enemy.damageReduction ?? 0)));
+    const mitigated = Math.max(1, rawDamage * (1 - (enemy.damageReduction ?? 0)));
     enemy.hp -= mitigated;
     enemy.alerted = true;
     this.lastDamagedEnemyId = enemy.id;
@@ -1932,11 +1994,16 @@ export class GameEngine {
 
     if (!isBurn) {
       this.outOfCombatTimer = 0;
-      enemy.hitFlashTimer = 0.1;
+      enemy.hitFlashTimer = isCrit ? 0.14 : 0.1;
       if (!this.player.isDead && this.modifiers.lifeOnHit > 0) {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + this.modifiers.lifeOnHit);
       }
-      sfx.playHit(mitigated >= this.player.power * 1.6);
+      sfx.playHit(isCrit || mitigated >= this.player.power * 1.6);
+      if (isCrit) {
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.022);
+        this.screenShake = Math.max(this.screenShake, 0.16);
+        this.particles.push(...createBurstParticles(enemy.pos, 0xfde047, 10, 4.2));
+      }
       const shown = Math.max(1, Math.round(mitigated));
       this.floatingTexts.push({
         id: this.allocateId(),
@@ -1944,11 +2011,17 @@ export class GameEngine {
           x: enemy.pos.x + (Math.random() - 0.5) * 0.35,
           y: enemy.pos.y + (Math.random() - 0.5) * 0.35,
         },
-        text: `${shown}`,
-        color: enemy.tier === 'boss' ? '#fb923c' : enemy.tier === 'rare' ? '#fde047' : '#f8fafc',
+        text: isCrit ? `${shown}!` : `${shown}`,
+        color: isCrit
+          ? '#fde047'
+          : enemy.tier === 'boss'
+            ? '#fb923c'
+            : enemy.tier === 'rare'
+              ? '#fef08a'
+              : '#f8fafc',
         age: 0,
-        maxAge: 0.65,
-        scale: mitigated >= this.player.power * 1.8 ? 1.25 : 1.0,
+        maxAge: isCrit ? 0.8 : 0.65,
+        scale: isCrit ? 1.38 : mitigated >= this.player.power * 1.8 ? 1.25 : 1.0,
       });
     }
 
@@ -1968,6 +2041,7 @@ export class GameEngine {
       sfx.playEnemyDeath(isBoss || enemy.tier === 'rare');
       if (isBoss || enemy.tier === 'rare') {
         this.screenShake = Math.max(this.screenShake, isBoss ? 0.55 : 0.3);
+        this.hitStopTimer = Math.max(this.hitStopTimer, isBoss ? 0.055 : 0.032);
       }
 
       // 5% Chance for Enemies to Explode in Fire on Death
@@ -3040,6 +3114,45 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
+  isMasteryOpen(): boolean {
+    return this.showMastery;
+  }
+
+  toggleMastery(): void {
+    this.showMastery = !this.showMastery;
+    if (this.showMastery) {
+      this.showWorldMap = false;
+      this.showWaygate = false;
+      this.showStash = false;
+      this.dockControllerFocused = false;
+    }
+    this.emitSnapshot();
+  }
+
+  closeMastery(): void {
+    if (!this.showMastery) return;
+    this.showMastery = false;
+    this.emitSnapshot();
+  }
+
+  getUnspentMasteryPoints(): number {
+    const spent = Object.values(this.masteryRanks).reduce((sum, r) => sum + (r ?? 0), 0);
+    return Math.max(0, Math.max(0, this.player.level - 1) - spent);
+  }
+
+  allocateMastery(id: MasteryId): void {
+    const def = MASTERY_BY_ID[id];
+    if (!def) return;
+    if (this.getUnspentMasteryPoints() <= 0) return;
+    const cur = this.masteryRanks[id] ?? 0;
+    if (cur >= def.maxRank) return;
+    this.masteryRanks[id] = cur + 1;
+    this.recomputePlayerStats(false);
+    sfx.playCraft(true);
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
   getSnapshot(): UiSnapshot {
     const cls = CLASS_BY_ID[this.player.classId];
     const skills: UiSkillState[] = SLOT_ORDER.map((slot) => {
@@ -3110,6 +3223,11 @@ export class GameEngine {
       showWaygate: this.showWaygate,
       showStash: this.showStash,
       showWorldMap: this.showWorldMap,
+      showMastery: this.showMastery,
+      masteryRanks: { ...this.masteryRanks },
+      unspentMasteryPoints: this.getUnspentMasteryPoints(),
+      critChance: this.critChance,
+      critMultiplier: this.critMultiplier,
       activeNpc: this.activeNpc,
       waygateInitialTab: this.waygateInitialTab,
       currentOverworldZoneId:
