@@ -532,28 +532,62 @@ export class IsoRenderer {
       // Floating dark-fantasy nameplate above each Sanctuary station
       const container = new Container();
       const bg = new Graphics();
+      const isEndgame = station.tier === 'endgame';
       const title = new Text({
         text: station.name.toUpperCase(),
         style: {
           fontFamily: 'Cinzel, Georgia, serif',
           fontSize: 11,
           fontWeight: '700',
-          fill: '#f5e6c8',
+          fill: isEndgame ? '#d6c3c3' : '#f5e6c8',
         },
       });
       title.anchor.set(0.5);
+
+      const badgeText = station.badge
+        ? new Text({
+            text: station.badge,
+            style: {
+              fontFamily: 'Inter, system-ui, sans-serif',
+              fontSize: 8.5,
+              fontWeight: '700',
+              letterSpacing: 0.6,
+              fill:
+                station.tier === 'starter'
+                  ? station.id === 'overworld_portal'
+                    ? '#6ee7b7'
+                    : '#c4b5fd'
+                  : isEndgame
+                    ? '#fca5a5'
+                    : '#d6c7ae',
+            },
+          })
+        : null;
+      if (badgeText) {
+        badgeText.anchor.set(0.5);
+      }
+
       const padX = 10;
       const padY = 4;
-      const bw = title.width + padX * 2;
-      const bh = title.height + padY * 2;
+      const innerW = badgeText ? Math.max(title.width, badgeText.width) : title.width;
+      const bw = innerW + padX * 2;
+      const bh = badgeText ? title.height + badgeText.height + padY * 2 + 2 : title.height + padY * 2;
+
       bg.roundRect(-bw / 2, -bh / 2, bw, bh, 4)
-        .fill({ color: 0x0b0a0d, alpha: 0.9 })
-        .stroke({ color: station.color, width: 1.4, alpha: 0.9 });
+        .fill({ color: 0x0b0a0d, alpha: isEndgame ? 0.78 : 0.92 })
+        .stroke({ color: station.color, width: station.tier === 'starter' ? 1.8 : 1.3, alpha: isEndgame ? 0.55 : 0.92 });
       container.addChild(bg);
-      container.addChild(title);
+      if (badgeText) {
+        title.position.set(0, -badgeText.height / 2 - 1);
+        badgeText.position.set(0, title.height / 2 + 1);
+        container.addChild(title);
+        container.addChild(badgeText);
+      } else {
+        container.addChild(title);
+      }
       container.position.set(
         iso.x,
-        iso.y - (station.id === 'forge' || station.id === 'stash' ? 42 : 68),
+        iso.y - (station.id === 'forge' || station.id === 'stash' ? 46 : 74),
       );
       this.textLayer.addChild(container);
       this.stationLabels.push(container);
@@ -979,11 +1013,31 @@ export class IsoRenderer {
     this.portalGlow.clear();
     if (engine.map.mode === 'sanctuary' || engine.map.mode === 'overworld') {
       const pulse = 0.85 + Math.sin(this.elapsed * 3.2) * 0.15;
+      const guidePulse = 0.9 + Math.sin(this.elapsed * 4.5) * 0.22;
+      const needsFrontierGuide =
+        engine.map.mode === 'sanctuary' && !engine.getOnboardingProgress().steps.enterFrontier;
+      const hasAnyFragment =
+        engine.bossFragments.emberCrown > 0 ||
+        engine.bossFragments.abyssalCore > 0 ||
+        engine.bossFragments.voidKey > 0;
       for (const sv of this.stationVisuals) {
+        const isEndgameLocked = sv.station.tier === 'endgame' && !hasAnyFragment;
+        const isStarterSpotlight =
+          needsFrontierGuide &&
+          (sv.station.id === 'overworld_portal' || sv.station.id === 'waygate');
         this.portalGlow
           .ellipse(sv.iso.x, sv.iso.y + 2, 34 * pulse, 17 * pulse)
-          .fill({ color: sv.station.color, alpha: 0.14 })
-          .stroke({ color: sv.station.color, width: 1.8, alpha: 0.72 });
+          .fill({ color: sv.station.color, alpha: isEndgameLocked ? 0.06 : isStarterSpotlight ? 0.22 : 0.14 })
+          .stroke({
+            color: sv.station.color,
+            width: isStarterSpotlight ? 2.4 : 1.8,
+            alpha: isEndgameLocked ? 0.35 : isStarterSpotlight ? 0.95 : 0.72,
+          });
+        if (isStarterSpotlight) {
+          this.portalGlow
+            .ellipse(sv.iso.x, sv.iso.y + 2, 46 * guidePulse, 23 * guidePulse)
+            .stroke({ color: sv.station.color, width: 1.5, alpha: 0.5 });
+        }
       }
       for (const b of this.overworldBeacons) {
         this.portalGlow

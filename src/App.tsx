@@ -12,6 +12,7 @@ import {
   dispatchNpcNav,
   dispatchStashNav,
   dispatchWaygateNav,
+  dispatchWelcomeNav,
   gameEngine,
   useGameStore,
 } from './ui/store';
@@ -68,6 +69,8 @@ export function App() {
   const launchWaystone = useGameStore((s) => s.launchWaystone);
   const craftWaystone = useGameStore((s) => s.craftWaystone);
   const launchPinnacle = useGameStore((s) => s.launchPinnacle);
+  const dismissWelcome = useGameStore((s) => s.dismissWelcome);
+  const dismissOnboardingTracker = useGameStore((s) => s.dismissOnboardingTracker);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -145,6 +148,11 @@ export function App() {
             gameEngine.continueEndless();
           } else if (nav.cancel) {
             gameEngine.returnToClassSelect();
+          }
+        } else if (gameEngine.isWelcomeOpen()) {
+          const nav = input.pollMenuNav(dt);
+          if (nav.confirm || nav.cancel || nav.actionX || nav.toggleInventory) {
+            dispatchWelcomeNav(nav);
           }
         } else if (gameEngine.isWorldMapOpen()) {
           const nav = input.pollMenuNav(dt);
@@ -376,6 +384,8 @@ export function App() {
           onLaunchWaystone={launchWaystone}
           onCraftWaystone={craftWaystone}
           onLaunchPinnacle={launchPinnacle}
+          onDismissWelcome={dismissWelcome}
+          onDismissOnboardingTracker={dismissOnboardingTracker}
         />
       )}
 

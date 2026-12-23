@@ -5,6 +5,7 @@ import type {
   EquipmentItem,
   EquipSlot,
   MapRunRecord,
+  OnboardingProgress,
   OverworldZoneId,
   WaystoneItem,
 } from '../sim/types';
@@ -36,6 +37,8 @@ export interface RunSaveData {
   currentOverworldZoneId?: OverworldZoneId | null;
   overworldExplored?: Record<string, string>;
   discoveredOverworldZones?: OverworldZoneId[];
+  /** New-player onboarding progress (optional for backward compatibility) */
+  onboarding?: OnboardingProgress;
 }
 
 export interface GlobalStashData {

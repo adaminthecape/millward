@@ -48,6 +48,7 @@ import type {
   GroundLoot,
   InputIntent,
   InputMode,
+  OnboardingProgress,
   MapRunOutcome,
   MapRunRecord,
   OverworldZoneId,
@@ -133,6 +134,7 @@ export class GameEngine {
   private runVictory = false;
   private craftFeedback: { text: string; success: boolean; seq: number } | null = null;
   private craftSeq = 1;
+  private onboarding: OnboardingProgress = createFreshOnboarding();
 
   private nextEntityId = 1;
   private lastDamagedEnemyId: number | null = null;
@@ -336,6 +338,7 @@ export class GameEngine {
         this.map.mode === 'overworld' ? (this.map.overworldZoneId ?? null) : null,
       overworldExplored: overworldExploredObj,
       discoveredOverworldZones: Array.from(this.discoveredOverworldZones),
+      onboarding: cloneOnboarding(this.onboarding),
     };
   }
 
@@ -409,6 +412,9 @@ export class GameEngine {
     this.dockControllerFocused = false;
     this.showWaygate = false;
     this.craftFeedback = null;
+    this.onboarding = save.onboarding
+      ? normalizeOnboarding(save.onboarding)
+      : createLegacyCompletedOnboarding();
     this.player.level = Math.max(1, save.level ?? 1);
     this.player.xp = Math.max(0, save.xp ?? 0);
     if (save.currentOverworldZoneId && OVERWORLD_ZONES[save.currentOverworldZoneId]) {
@@ -473,6 +479,7 @@ export class GameEngine {
       this.dockControllerFocused = false;
       this.showWaygate = false;
       this.craftFeedback = null;
+      this.onboarding = createFreshOnboarding();
     }
     this.enterSanctuary(true);
   }
@@ -538,6 +545,9 @@ export class GameEngine {
     this.campRespawnTimers.clear();
     this.map = def.buildMap();
     this.discoveredOverworldZones.add(zoneId);
+    if (!this.onboarding.steps.enterFrontier) {
+      this.onboarding.steps.enterFrontier = true;
+    }
     this.runVictory = false;
     this.showWaygate = false;
     this.showStash = false;
@@ -589,6 +599,9 @@ export class GameEngine {
 
   private launchExpedition(mapIndex: number, options: MapGenOptions): void {
     this.finalizeCurrentMapRun('abandoned');
+    if (!this.onboarding.steps.enterFrontier) {
+      this.onboarding.steps.enterFrontier = true;
+    }
     this.showWaygate = false;
     this.dockControllerFocused = false;
     this.map = generateNorthwestMap(mapIndex, options);
@@ -747,6 +760,38 @@ export class GameEngine {
     this.activeNpc = null;
     this.dockControllerFocused = false;
     this.emitSnapshot();
+  }
+
+  isWelcomeOpen(): boolean {
+    return this.screen === 'playing' && !this.onboarding.welcomeDismissed;
+  }
+
+  getOnboardingProgress(): OnboardingProgress {
+    return this.onboarding;
+  }
+
+  dismissWelcome(alsoHideTracker = false): void {
+    if (this.onboarding.welcomeDismissed && !alsoHideTracker) return;
+    this.onboarding.welcomeDismissed = true;
+    if (alsoHideTracker) {
+      this.onboarding.trackerDismissed = true;
+    }
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
+  dismissOnboardingTracker(): void {
+    if (this.onboarding.trackerDismissed) return;
+    this.onboarding.trackerDismissed = true;
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
+  reopenOnboardingTracker(): void {
+    if (!this.onboarding.trackerDismissed) return;
+    this.onboarding.trackerDismissed = false;
+    this.emitSnapshot();
+    this.schedulePersist();
   }
 
   closeWaygate(): void {
@@ -1069,6 +1114,9 @@ export class GameEngine {
       this.backpack.splice(idx, 0, current);
     }
     this.equipped[item.slot] = item;
+    if (!this.onboarding.steps.equipGear) {
+      this.onboarding.steps.equipGear = true;
+    }
     this.recomputePlayerStats();
     this.emitSnapshot();
     this.schedulePersist();
@@ -1111,6 +1159,9 @@ export class GameEngine {
     const next = Math.min(CURRENCY_MAX_STACK, cur + reward.amount);
     this.currencies[reward.currencyId] = next;
     const def = CURRENCY_BY_ID[reward.currencyId];
+    if (!this.onboarding.steps.craftOrSalvage) {
+      this.onboarding.steps.craftOrSalvage = true;
+    }
     sfx.playCraft(true);
     this.craftFeedback = {
       text: `Salvaged ${removed.name} → +${reward.amount} ${def.name}`,
@@ -1136,6 +1187,9 @@ export class GameEngine {
 
     const result = applyCurrencyToItem(currencyId, target, this.currencies);
     if (result.consumed) {
+      if (!this.onboarding.steps.craftOrSalvage) {
+        this.onboarding.steps.craftOrSalvage = true;
+      }
       sfx.playCraft(result.success);
     }
     this.craftFeedback = {
@@ -1179,6 +1233,7 @@ export class GameEngine {
       });
       this.particles.push(...createBurstParticles(loot.pos, def.hexColor, 8, 2.8));
       sfx.playPickup();
+      this.recordOnboardingLoot();
       this.groundLoot.splice(idx, 1);
       this.emitSnapshot();
       this.schedulePersist();
@@ -1250,6 +1305,7 @@ export class GameEngine {
         return;
       }
       this.backpack.push(loot.item);
+      this.recordOnboardingLoot();
       this.floatingTexts.push({
         id: this.allocateId(),
         pos: { ...loot.pos },
@@ -1380,6 +1436,10 @@ export class GameEngine {
             dashMove: (dx, dy, dist) => this.performDashMove(dx, dy, dist),
           });
           this.skillCooldowns[slot] = cd;
+          if (!this.onboarding.steps.castSkill) {
+            this.onboarding.steps.castSkill = true;
+            this.schedulePersist();
+          }
           sfx.playSkill(slot);
           this.emitSnapshot();
         }
@@ -1817,6 +1877,7 @@ export class GameEngine {
         this.currentMapRun.xpGained += gainedXp;
         if (isBoss) this.currentMapRun.bossDefeated = true;
       }
+      this.recordOnboardingKill();
       this.grantPlayerXp(gainedXp);
 
       // Drop loot & currencies
@@ -2672,8 +2733,90 @@ export class GameEngine {
       currencies: { ...this.currencies },
       activeModifiers: { ...this.modifiers },
       craftFeedback: this.craftFeedback ? { ...this.craftFeedback } : null,
+      onboarding: cloneOnboarding(this.onboarding),
     };
   }
+
+  private recordOnboardingKill(): void {
+    this.onboarding.slainCount += 1;
+    if (
+      !this.onboarding.steps.slayAndLoot &&
+      this.onboarding.slainCount >= 1 &&
+      this.onboarding.lootedItem
+    ) {
+      this.onboarding.steps.slayAndLoot = true;
+      this.schedulePersist();
+    }
+  }
+
+  private recordOnboardingLoot(): void {
+    this.onboarding.lootedItem = true;
+    if (
+      !this.onboarding.steps.slayAndLoot &&
+      this.onboarding.slainCount >= 1 &&
+      this.onboarding.lootedItem
+    ) {
+      this.onboarding.steps.slayAndLoot = true;
+    }
+  }
+}
+
+function createFreshOnboarding(): OnboardingProgress {
+  return {
+    welcomeDismissed: false,
+    trackerDismissed: false,
+    steps: {
+      castSkill: false,
+      enterFrontier: false,
+      slayAndLoot: false,
+      equipGear: false,
+      craftOrSalvage: false,
+    },
+    slainCount: 0,
+    lootedItem: false,
+  };
+}
+
+function createLegacyCompletedOnboarding(): OnboardingProgress {
+  return {
+    welcomeDismissed: true,
+    trackerDismissed: true,
+    steps: {
+      castSkill: true,
+      enterFrontier: true,
+      slayAndLoot: true,
+      equipGear: true,
+      craftOrSalvage: true,
+    },
+    slainCount: 1,
+    lootedItem: true,
+  };
+}
+
+function normalizeOnboarding(raw: Partial<OnboardingProgress>): OnboardingProgress {
+  return {
+    welcomeDismissed: Boolean(raw.welcomeDismissed),
+    trackerDismissed: Boolean(raw.trackerDismissed),
+    steps: {
+      castSkill: Boolean(raw.steps?.castSkill),
+      enterFrontier: Boolean(raw.steps?.enterFrontier),
+      slayAndLoot: Boolean(raw.steps?.slayAndLoot),
+      equipGear: Boolean(raw.steps?.equipGear),
+      craftOrSalvage: Boolean(raw.steps?.craftOrSalvage),
+    },
+    slainCount: typeof raw.slainCount === 'number' ? raw.slainCount : 0,
+    lootedItem: Boolean(raw.lootedItem),
+  };
+}
+
+function cloneOnboarding(ob: OnboardingProgress): OnboardingProgress {
+  return {
+    welcomeDismissed: ob.welcomeDismissed,
+    trackerDismissed: ob.trackerDismissed,
+    steps: { ...ob.steps },
+    slainCount: ob.slainCount,
+    lootedItem: ob.lootedItem,
+  };
 }
 
 function createStarterWaystones(): WaystoneItem[] {

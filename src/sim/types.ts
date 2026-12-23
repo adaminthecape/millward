@@ -295,6 +295,8 @@ export interface SanctuaryStation {
   id: SanctuaryStationId;
   name: string;
   subtitle: string;
+  badge?: string;
+  tier?: 'starter' | 'utility' | 'endgame';
   pos: Vec2;
   color: number;
 }
@@ -657,6 +659,20 @@ export interface UiLootLabel {
   isHighlighted: boolean;
 }
 
+export interface OnboardingProgress {
+  welcomeDismissed: boolean;
+  trackerDismissed: boolean;
+  steps: {
+    castSkill: boolean;
+    enterFrontier: boolean;
+    slayAndLoot: boolean;
+    equipGear: boolean;
+    craftOrSalvage: boolean;
+  };
+  slainCount: number;
+  lootedItem: boolean;
+}
+
 export interface UiSnapshot {
   screen: GameScreen;
   inputMode: InputMode;
@@ -728,6 +744,7 @@ export interface UiSnapshot {
   currencies: CurrencyPouch;
   activeModifiers: CombatModifiers;
   craftFeedback: { text: string; success: boolean; seq: number } | null;
+  onboarding: OnboardingProgress;
 }
 
 export type MapRunOutcome = 'in_progress' | 'completed' | 'died' | 'abandoned';

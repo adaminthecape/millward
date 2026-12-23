@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import type { CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
 import { Minimap } from './Minimap';
 import { NpcDialogModal } from './NpcDialogModal';
+import { OnboardingTracker } from './OnboardingTracker';
 import { RightDock } from './RightDock';
 import { StashModal } from './StashModal';
 import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from './store';
 import { WaygateModal } from './WaygateModal';
+import { WelcomeModal } from './WelcomeModal';
 import { WorldMapModal } from './WorldMapModal';
 
 interface GameHudProps {
@@ -47,6 +49,8 @@ interface GameHudProps {
   onLaunchWaystone: (waystoneId: string) => void;
   onCraftWaystone: (currencyId: CurrencyId, waystoneId: string) => void;
   onLaunchPinnacle: () => void;
+  onDismissWelcome: (alsoHideTracker?: boolean) => void;
+  onDismissOnboardingTracker: () => void;
 }
 
 export function GameHud({
@@ -88,6 +92,8 @@ export function GameHud({
   onLaunchWaystone,
   onCraftWaystone,
   onLaunchPinnacle,
+  onDismissWelcome,
+  onDismissOnboardingTracker,
 }: GameHudProps) {
   const isGamepad = snapshot.inputMode === 'gamepad';
   const hpPct = Math.max(0, Math.min(100, (snapshot.playerHp / snapshot.playerMaxHp) * 100));
@@ -211,6 +217,15 @@ export function GameHud({
               ))}
             </ul>
           </div>
+        )}
+
+        {/* New-Player 5-Step Objective Tracker */}
+        {snapshot.onboarding.welcomeDismissed && !snapshot.onboarding.trackerDismissed && (
+          <OnboardingTracker
+            onboarding={snapshot.onboarding}
+            isGamepad={isGamepad}
+            onDismiss={onDismissOnboardingTracker}
+          />
         )}
       </div>
 
@@ -421,6 +436,16 @@ export function GameHud({
           onClose={onCloseStash}
           onDeposit={onDepositToStash}
           onWithdraw={onWithdrawFromStash}
+        />
+      )}
+
+      {/* Welcome / Orientation Banner (New Character First Spawn) */}
+      {!snapshot.onboarding.welcomeDismissed && !snapshot.playerDead && (
+        <WelcomeModal
+          playerName={snapshot.playerName}
+          isGamepad={isGamepad}
+          onBegin={() => onDismissWelcome(false)}
+          onSkipAll={() => onDismissWelcome(true)}
         />
       )}
 

@@ -27,6 +27,7 @@ let activeMenuNavHandler: MenuNavHandler | null = null;
 let activeWaygateNavHandler: MenuNavHandler | null = null;
 let activeStashNavHandler: MenuNavHandler | null = null;
 let activeNpcNavHandler: MenuNavHandler | null = null;
+let activeWelcomeNavHandler: MenuNavHandler | null = null;
 let activeClassSelectNavHandler: MenuNavHandler | null = null;
 
 export function registerInventoryNavHandler(handler: MenuNavHandler | null): void {
@@ -59,6 +60,14 @@ export function registerNpcNavHandler(handler: MenuNavHandler | null): void {
 
 export function dispatchNpcNav(events: MenuNavEvents): void {
   activeNpcNavHandler?.(events);
+}
+
+export function registerWelcomeNavHandler(handler: MenuNavHandler | null): void {
+  activeWelcomeNavHandler = handler;
+}
+
+export function dispatchWelcomeNav(events: MenuNavEvents): void {
+  activeWelcomeNavHandler?.(events);
 }
 
 export function registerClassSelectNavHandler(handler: MenuNavHandler | null): void {
@@ -130,6 +139,8 @@ interface GameStore {
   launchWaystone: (waystoneId: string) => void;
   craftWaystone: (currencyId: CurrencyId, waystoneId: string) => void;
   launchPinnacle: () => void;
+  dismissWelcome: (alsoHideTracker?: boolean) => void;
+  dismissOnboardingTracker: () => void;
 }
 
 export const useGameStore = create<GameStore>((set, get) => ({
@@ -242,6 +253,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   launchWaystone: (waystoneId) => gameEngine.launchWaystone(waystoneId),
   craftWaystone: (currencyId, waystoneId) => gameEngine.craftWaystoneItem(currencyId, waystoneId),
   launchPinnacle: () => gameEngine.launchPinnacle(),
+  dismissWelcome: (alsoHideTracker = false) => gameEngine.dismissWelcome(alsoHideTracker),
+  dismissOnboardingTracker: () => gameEngine.dismissOnboardingTracker(),
 }));
 
 gameEngine.subscribe((snapshot) => {

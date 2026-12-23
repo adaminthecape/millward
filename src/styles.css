@@ -3178,3 +3178,264 @@ kbd {
   color: #e5e7eb;
   border-color: rgba(235, 198, 128, 0.7);
 }
+
+/* ---------- New-Player Welcome Banner & 5-Step Objective Tracker ---------- */
+.welcome-modal {
+  width: min(580px, 94vw);
+  padding: 22px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.welcome-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 1px solid rgba(197, 159, 99, 0.3);
+  padding-bottom: 10px;
+}
+
+.welcome-header h2 {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: #f5e6c8;
+  letter-spacing: 0.03em;
+}
+
+.welcome-lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #e2d5bf;
+}
+
+.welcome-paths {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  .welcome-paths {
+    grid-template-columns: 1fr;
+  }
+}
+
+.welcome-path-card {
+  padding: 12px 13px;
+  border-radius: 6px;
+  background: rgba(15, 13, 18, 0.85);
+  border: 1px solid rgba(197, 159, 99, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.welcome-path-card.path-overworld {
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.welcome-path-card.path-waygate {
+  border-color: rgba(139, 92, 246, 0.45);
+}
+
+.welcome-path-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #a89f91;
+}
+
+.welcome-path-card.path-overworld .welcome-path-badge {
+  color: #6ee7b7;
+}
+
+.welcome-path-card.path-waygate .welcome-path-badge {
+  color: #c4b5fd;
+}
+
+.welcome-path-card h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  color: #f5e6c8;
+}
+
+.welcome-path-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #cfc3ae;
+}
+
+.welcome-controls-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 9px 12px;
+  border-radius: 5px;
+  background: rgba(9, 8, 12, 0.72);
+  border: 1px solid rgba(197, 159, 99, 0.22);
+  font-size: 11.5px;
+  color: #d6c7ae;
+  justify-content: center;
+}
+
+.welcome-controls-strip kbd {
+  padding: 1px 5px;
+  margin-right: 4px;
+  border-radius: 3px;
+  background: rgba(45, 36, 26, 0.9);
+  border: 1px solid rgba(197, 159, 99, 0.45);
+  color: #fde68a;
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.welcome-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.onboarding-tracker {
+  width: min(300px, 84vw);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.onboarding-tracker.all-done {
+  border-color: rgba(52, 211, 153, 0.55);
+}
+
+.onboarding-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.onboarding-toggle-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #f5e6c8;
+  cursor: pointer;
+  text-align: left;
+}
+
+.onboarding-caret {
+  font-size: 10px;
+  color: #c59f63;
+}
+
+.onboarding-title {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #fde68a;
+}
+
+.onboarding-tracker.all-done .onboarding-title {
+  color: #6ee7b7;
+}
+
+.onboarding-dismiss-btn {
+  background: transparent;
+  border: none;
+  color: #9c8f7d;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 4px;
+  line-height: 1;
+}
+
+.onboarding-dismiss-btn:hover {
+  color: #f5e6c8;
+}
+
+.onboarding-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.onboarding-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #9c8f7d;
+}
+
+.onboarding-step.active {
+  color: #f5e6c8;
+}
+
+.onboarding-step.done {
+  color: #7c8a7e;
+}
+
+.onboarding-step.done .onboarding-step-title {
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+
+.onboarding-check {
+  flex: 0 0 13px;
+  text-align: center;
+  font-size: 11px;
+  margin-top: 1px;
+}
+
+.onboarding-step.active .onboarding-check {
+  color: #f59e0b;
+}
+
+.onboarding-step.done .onboarding-check {
+  color: #34d399;
+}
+
+.onboarding-step-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.onboarding-step-title {
+  font-weight: 600;
+}
+
+.onboarding-step-hint {
+  font-size: 10.5px;
+  color: #d6c7ae;
+  line-height: 1.35;
+}
+
+.onboarding-complete-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(52, 211, 153, 0.25);
+  font-size: 11px;
+  color: #a7f3d0;
+}
