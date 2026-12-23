@@ -75,6 +75,8 @@ export function createStarterMap(): WorldMap {
     width,
     height,
     tiles,
+    noise: Array.from({ length: height }, () => Array.from({ length: width }, () => 0.5)),
+    props: [],
     startTile,
     exitTile,
     sectors: [],

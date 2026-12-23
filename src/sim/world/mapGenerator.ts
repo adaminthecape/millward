@@ -1,285 +1,513 @@
 import { getRegionForMapIndex } from '../data/regions';
-import type { SectorInfo, TileKind, Vec2, WorldMap } from '../types';
+import type { MapProp, MapPropKind, SectorInfo, TileKind, Vec2, WorldMap } from '../types';
+import { isTileWalkable } from './pathfinding';
 
-const SECTOR_GRID = 5; // 5x5 predefined macro-sectors
-const SECTOR_SIZE = 7; // 7x7 interior per sector (+ 1-tile shared wall = 8 stride)
-const STRIDE = SECTOR_SIZE + 1;
+const MAP_WIDTH = 56;
+const MAP_HEIGHT = 56;
 
-interface Edge {
-  ax: number;
-  ay: number;
-  bx: number;
-  by: number;
+interface ChamberNode {
+  id: number;
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  angle: number;
+  warpAmp: number;
+  onMainPath: boolean;
+  isStart: boolean;
+  isExit: boolean;
+  neighbors: number[];
 }
 
-function edgeKey(ax: number, ay: number, bx: number, by: number): string {
-  if (ax < bx || (ax === bx && ay < by)) return `${ax},${ay}-${bx},${by}`;
-  return `${bx},${by}-${ax},${ay}`;
+/** Fast deterministic 2D hash in [0, 1) */
+function hash2d(ix: number, iy: number, seed: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) * 1274126177;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+/** Smooth bicubic-like value noise in [0, 1] */
+function valueNoise2d(x: number, y: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+
+  const a = hash2d(ix, iy, seed);
+  const b = hash2d(ix + 1, iy, seed);
+  const c = hash2d(ix, iy + 1, seed);
+  const d = hash2d(ix + 1, iy + 1, seed);
+
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+/** 3-octave fractional Brownian motion in [0, 1] */
+function fbm2d(x: number, y: number, seed: number): number {
+  const n1 = valueNoise2d(x * 0.14, y * 0.14, seed);
+  const n2 = valueNoise2d(x * 0.31, y * 0.31, seed + 101);
+  const n3 = valueNoise2d(x * 0.63, y * 0.63, seed + 257);
+  return n1 * 0.56 + n2 * 0.29 + n3 * 0.15;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function randRange(min: number, max: number): number {
+  return min + Math.random() * (max - min);
 }
 
 /**
- * Generates a larger predefined 5x5-sector map with:
- * - Start in Southeast (4, 4) and Exit Portal in Northwest (0, 0)
- * - Guaranteed SE -> NW main path carved via a NW-biased random walk (~72% N/W, ~28% sidestep)
- * - 3-5 randomized side branches/loops + dead-end alcoves
- * - All unopened chokepoints sealed with 'blocker' rubble/iron grates
+ * Generates an organic, non-square SE -> NW dungeon/environment map:
+ * - Irregular chambers & amphitheaters warped by 2D FBM noise (no grid rooms)
+ * - Curved, meandering corridors carved along quadratic Bézier splines
+ * - Worn flagstone trail ('path') winding along the main SE -> NW spine
+ * - Region-specific environmental hazards (lava chasms, flooded water, abyssal cliffs)
+ * - Natural ruined pillars, flickering braziers, rubble, moss, and bone piles
+ * - Guaranteed flood-fill connectivity from SE start to NW exit portal
  */
 export function generateNorthwestMap(mapIndex = 1): WorldMap {
-  const width = SECTOR_GRID * STRIDE + 1;
-  const height = SECTOR_GRID * STRIDE + 1;
+  const width = MAP_WIDTH;
+  const height = MAP_HEIGHT;
+  const seed = Math.floor(Math.random() * 1e6) + mapIndex * 7919;
+  const { region, regionIndex, mapInRegion, isBossMap } = getRegionForMapIndex(mapIndex);
 
-  // Initialize solid walls
+  // Precompute smooth organic noise field per tile
+  const noise: number[][] = Array.from({ length: height }, (_, y) =>
+    Array.from({ length: width }, (_, x) => fbm2d(x, y, seed)),
+  );
+
+  // Start with solid rock/wall everywhere
   const tiles: TileKind[][] = Array.from({ length: height }, () =>
     Array.from({ length: width }, (): TileKind => 'wall'),
   );
 
-  // Carve 5x5 predefined sector interiors with subtle pillar layouts
-  for (let gy = 0; gy < SECTOR_GRID; gy++) {
-    for (let gx = 0; gx < SECTOR_GRID; gx++) {
-      const ox = gx * STRIDE + 1;
-      const oy = gy * STRIDE + 1;
+  // 1. Build organic chamber graph from SE (start) to NW (exit/boss arena)
+  const nodes: ChamberNode[] = [];
+  const addNode = (node: Omit<ChamberNode, 'id' | 'neighbors'>): ChamberNode => {
+    const created: ChamberNode = { ...node, id: nodes.length, neighbors: [] };
+    nodes.push(created);
+    return created;
+  };
+  const connectNodes = (a: ChamberNode, b: ChamberNode) => {
+    if (!a.neighbors.includes(b.id)) a.neighbors.push(b.id);
+    if (!b.neighbors.includes(a.id)) b.neighbors.push(a.id);
+  };
 
-      for (let ly = 0; ly < SECTOR_SIZE; ly++) {
-        for (let lx = 0; lx < SECTOR_SIZE; lx++) {
-          tiles[oy + ly][ox + lx] = 'floor';
-        }
-      }
+  const startNode = addNode({
+    cx: width - 9,
+    cy: height - 9,
+    rx: 4.3,
+    ry: 3.9,
+    angle: randRange(0, Math.PI),
+    warpAmp: 0.24,
+    onMainPath: true,
+    isStart: true,
+    isExit: false,
+  });
 
-      const isStart = gx === SECTOR_GRID - 1 && gy === SECTOR_GRID - 1;
-      const isExit = gx === 0 && gy === 0;
+  const exitNode = addNode({
+    cx: 9,
+    cy: 9,
+    rx: isBossMap ? 6.2 : 5.1,
+    ry: isBossMap ? 5.6 : 4.7,
+    angle: randRange(0, Math.PI),
+    warpAmp: 0.2,
+    onMainPath: true,
+    isStart: false,
+    isExit: true,
+  });
 
-      // Predefined architectural pillar patterns (avoiding start & exit centers)
-      if (!isStart && !isExit) {
-        const pattern = (gx * 3 + gy * 5 + mapIndex) % 4;
-        if (pattern === 0) {
-          tiles[oy + 3][ox + 3] = 'pillar';
-        } else if (pattern === 1) {
-          tiles[oy + 1][ox + 1] = 'pillar';
-          tiles[oy + 5][ox + 5] = 'pillar';
-        } else if (pattern === 2) {
-          tiles[oy + 1][ox + 5] = 'pillar';
-          tiles[oy + 5][ox + 1] = 'pillar';
-        }
-      }
-    }
+  // Main SE -> NW spine: 5 organic intermediate chambers along a sweeping S/C curve
+  const spineCount = 5;
+  const bendSign = Math.random() < 0.5 ? 1 : -1;
+  const spineNodes: ChamberNode[] = [startNode];
+
+  for (let i = 1; i <= spineCount; i++) {
+    const t = i / (spineCount + 1);
+    const baseX = startNode.cx + (exitNode.cx - startNode.cx) * t;
+    const baseY = startNode.cy + (exitNode.cy - startNode.cy) * t;
+
+    // Sweeping lateral S-curve perpendicular to the SE->NW diagonal (perp is (+1, -1)/sqrt2)
+    const wave = Math.sin(t * Math.PI * 1.85) * 8.5 * bendSign;
+    const jitterX = randRange(-2.5, 2.5);
+    const jitterY = randRange(-2.5, 2.5);
+
+    const cx = clamp(Math.round(baseX + wave * 0.72 + jitterX), 9, width - 10);
+    const cy = clamp(Math.round(baseY - wave * 0.72 + jitterY), 9, height - 10);
+
+    const node = addNode({
+      cx,
+      cy,
+      rx: randRange(3.6, 5.2),
+      ry: randRange(3.2, 4.7),
+      angle: randRange(0, Math.PI),
+      warpAmp: randRange(0.24, 0.36),
+      onMainPath: true,
+      isStart: false,
+      isExit: false,
+    });
+    connectNodes(spineNodes[spineNodes.length - 1], node);
+    spineNodes.push(node);
+  }
+  connectNodes(spineNodes[spineNodes.length - 1], exitNode);
+  spineNodes.push(exitNode);
+
+  // Side detours (3-4 dead-end treasure coves) + 1-2 flanking loop chambers
+  const targetDetours = 3 + (mapIndex % 2);
+  let detoursAdded = 0;
+
+  for (let attempt = 0; attempt < 36 && detoursAdded < targetDetours; attempt++) {
+    // Pick an interior spine node
+    const parent = spineNodes[1 + Math.floor(Math.random() * (spineNodes.length - 2))];
+    const angle = randRange(0, Math.PI * 2);
+    const dist = randRange(10.5, 14.5);
+    const cx = clamp(Math.round(parent.cx + Math.cos(angle) * dist), 8, width - 9);
+    const cy = clamp(Math.round(parent.cy + Math.sin(angle) * dist), 8, height - 9);
+
+    // Ensure it doesn't overlap existing chambers too closely
+    const tooClose = nodes.some((n) => Math.hypot(n.cx - cx, n.cy - cy) < 8.5);
+    if (tooClose) continue;
+
+    const cove = addNode({
+      cx,
+      cy,
+      rx: randRange(3.4, 4.6),
+      ry: randRange(3.0, 4.2),
+      angle: randRange(0, Math.PI),
+      warpAmp: randRange(0.26, 0.38),
+      onMainPath: false,
+      isStart: false,
+      isExit: false,
+    });
+    connectNodes(parent, cove);
+    detoursAdded++;
   }
 
-  // 1. Carve guaranteed SE (4,4) -> NW (0,0) main path with NW bias
-  const openEdges = new Set<string>();
-  const mainPathSet = new Set<string>();
-  const reachable = new Set<string>();
+  // Add 1-2 natural flanking loop connections between nearby non-connected chambers
+  let loopsAdded = 0;
+  for (let i = 0; i < nodes.length && loopsAdded < 2; i++) {
+    const a = nodes[i];
+    if (a.isStart || a.isExit) continue;
+    // Keep at least 2 true dead-ends for Ornate Chests
+    const deadEndCount = nodes.filter((n) => !n.isStart && !n.isExit && n.neighbors.length === 1).length;
+    if (deadEndCount <= 2) break;
 
-  let cx = SECTOR_GRID - 1;
-  let cy = SECTOR_GRID - 1;
-  const startKey = `${cx},${cy}`;
-  mainPathSet.add(startKey);
-  reachable.add(startKey);
-
-  let guard = 0;
-  while ((cx > 0 || cy > 0) && guard++ < 80) {
-    const candidates: Array<{ nx: number; ny: number; weight: number }> = [];
-
-    if (cx > 0) candidates.push({ nx: cx - 1, ny: cy, weight: 3.6 }); // West (preferred)
-    if (cy > 0) candidates.push({ nx: cx, ny: cy - 1, weight: 3.6 }); // North (preferred)
-
-    // Occasional sidestep (East or South) for interesting bends without looping back to start
-    if (cx < SECTOR_GRID - 1 && !mainPathSet.has(`${cx + 1},${cy}`)) {
-      candidates.push({ nx: cx + 1, ny: cy, weight: 1.0 });
-    }
-    if (cy < SECTOR_GRID - 1 && !mainPathSet.has(`${cx},${cy + 1}`)) {
-      candidates.push({ nx: cx, ny: cy + 1, weight: 1.0 });
-    }
-
-    // Prefer unvisited cells strongly
-    const weighted = candidates.map((c) => ({
-      ...c,
-      weight: mainPathSet.has(`${c.nx},${c.ny}`) ? c.weight * 0.25 : c.weight,
-    }));
-
-    const totalWeight = weighted.reduce((sum, c) => sum + c.weight, 0);
-    let r = Math.random() * totalWeight;
-    let chosen = weighted[0];
-    for (const c of weighted) {
-      r -= c.weight;
-      if (r <= 0) {
-        chosen = c;
+    for (let j = i + 2; j < nodes.length; j++) {
+      const b = nodes[j];
+      if (b.isStart || b.isExit) continue;
+      if (a.neighbors.includes(b.id)) continue;
+      const d = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+      if (d > 9 && d < 18.5) {
+        connectNodes(a, b);
+        loopsAdded++;
         break;
       }
     }
-
-    openEdges.add(edgeKey(cx, cy, chosen.nx, chosen.ny));
-    cx = chosen.nx;
-    cy = chosen.ny;
-    mainPathSet.add(`${cx},${cy}`);
-    reachable.add(`${cx},${cy}`);
   }
 
-  // 2. Open 5-7 extra side branches / detours / loops off reachable sectors
-  const targetExtraBranches = 6 + (mapIndex % 3);
-  for (let b = 0; b < targetExtraBranches; b++) {
-    const frontier: Edge[] = [];
-    for (const key of reachable) {
-      const [sx, sy] = key.split(',').map(Number);
-      const dirs = [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ];
-      for (const [dx, dy] of dirs) {
-        const nx = sx + dx;
-        const ny = sy + dy;
-        if (nx < 0 || ny < 0 || nx >= SECTOR_GRID || ny >= SECTOR_GRID) continue;
-        const ek = edgeKey(sx, sy, nx, ny);
-        if (openEdges.has(ek)) continue;
-        // Prefer expanding into unvisited sectors (creates rewarding detours)
-        if (!reachable.has(`${nx},${ny}`)) {
-          frontier.push({ ax: sx, ay: sy, bx: nx, by: ny });
+  // 2. Carve organic noise-warped chambers
+  const carveChamber = (node: ChamberNode) => {
+    const cosA = Math.cos(node.angle);
+    const sinA = Math.sin(node.angle);
+    const maxR = Math.ceil(Math.max(node.rx, node.ry) * 1.45);
+    for (let dy = -maxR; dy <= maxR; dy++) {
+      for (let dx = -maxR; dx <= maxR; dx++) {
+        const tx = Math.round(node.cx + dx);
+        const ty = Math.round(node.cy + dy);
+        if (tx < 3 || ty < 3 || tx >= width - 3 || ty >= height - 3) continue;
+
+        const lx = dx * cosA + dy * sinA;
+        const ly = -dx * sinA + dy * cosA;
+        const normDist = Math.hypot(lx / node.rx, ly / node.ry);
+
+        // Organic radial noise warp so rooms have natural, irregular shapes
+        const n = noise[ty][tx];
+        const warp = (n - 0.5) * 2 * node.warpAmp;
+        if (normDist + warp <= 1.0) {
+          tiles[ty][tx] = 'floor';
         }
       }
     }
-
-    if (frontier.length === 0) break;
-    const pick = frontier[Math.floor(Math.random() * frontier.length)];
-    openEdges.add(edgeKey(pick.ax, pick.ay, pick.bx, pick.by));
-    reachable.add(`${pick.bx},${pick.by}`);
-  }
-
-  // Add 1-2 loop connections between already-reachable sectors for flanking routes
-  for (let l = 0; l < 2; l++) {
-    const loopCandidates: Edge[] = [];
-    for (const key of reachable) {
-      const [sx, sy] = key.split(',').map(Number);
-      for (const [dx, dy] of [
-        [1, 0],
-        [0, 1],
-      ]) {
-        const nx = sx + dx;
-        const ny = sy + dy;
-        if (nx >= SECTOR_GRID || ny >= SECTOR_GRID) continue;
-        if (!reachable.has(`${nx},${ny}`)) continue;
-        const ek = edgeKey(sx, sy, nx, ny);
-        if (!openEdges.has(ek)) {
-          loopCandidates.push({ ax: sx, ay: sy, bx: nx, by: ny });
-        }
-      }
-    }
-    if (loopCandidates.length === 0) break;
-    const pick = loopCandidates[Math.floor(Math.random() * loopCandidates.length)];
-    openEdges.add(edgeKey(pick.ax, pick.ay, pick.bx, pick.by));
-  }
-
-  // 3. Apply open chokepoints (3 tiles wide) vs blocked chokepoints ('blocker')
-  for (let gy = 0; gy < SECTOR_GRID; gy++) {
-    for (let gx = 0; gx < SECTOR_GRID; gx++) {
-      // Right chokepoint (between gx,gy and gx+1,gy)
-      if (gx < SECTOR_GRID - 1) {
-        const wallX = (gx + 1) * STRIDE;
-        const midY = gy * STRIDE + 4;
-        const isOpen = openEdges.has(edgeKey(gx, gy, gx + 1, gy));
-        const kind: TileKind = isOpen ? 'floor' : 'blocker';
-        tiles[midY - 1][wallX] = kind;
-        tiles[midY][wallX] = kind;
-        tiles[midY + 1][wallX] = kind;
-      }
-
-      // Bottom chokepoint (between gx,gy and gx,gy+1)
-      if (gy < SECTOR_GRID - 1) {
-        const wallY = (gy + 1) * STRIDE;
-        const midX = gx * STRIDE + 4;
-        const isOpen = openEdges.has(edgeKey(gx, gy, gx, gy + 1));
-        const kind: TileKind = isOpen ? 'floor' : 'blocker';
-        tiles[wallY][midX - 1] = kind;
-        tiles[wallY][midX] = kind;
-        tiles[wallY][midX + 1] = kind;
-      }
-    }
-  }
-
-  // Fill completely unreachable sectors with void/wall so minimap stays clean
-  for (let gy = 0; gy < SECTOR_GRID; gy++) {
-    for (let gx = 0; gx < SECTOR_GRID; gx++) {
-      if (reachable.has(`${gx},${gy}`)) continue;
-      const ox = gx * STRIDE + 1;
-      const oy = gy * STRIDE + 1;
-      for (let ly = 0; ly < SECTOR_SIZE; ly++) {
-        for (let lx = 0; lx < SECTOR_SIZE; lx++) {
-          tiles[oy + ly][ox + lx] = 'void';
-        }
-      }
-    }
-  }
-
-  // Compute BFS distance & degree for each reachable sector
-  const distMap = new Map<string, number>();
-  const queue: Array<{ gx: number; gy: number }> = [
-    { gx: SECTOR_GRID - 1, gy: SECTOR_GRID - 1 },
-  ];
-  distMap.set(startKey, 0);
-
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
-    const curDist = distMap.get(`${cur.gx},${cur.gy}`)!;
-    for (const [dx, dy] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ]) {
-      const nx = cur.gx + dx;
-      const ny = cur.gy + dy;
-      if (nx < 0 || ny < 0 || nx >= SECTOR_GRID || ny >= SECTOR_GRID) continue;
-      if (!openEdges.has(edgeKey(cur.gx, cur.gy, nx, ny))) continue;
-      const nk = `${nx},${ny}`;
-      if (!distMap.has(nk)) {
-        distMap.set(nk, curDist + 1);
-        queue.push({ gx: nx, gy: ny });
-      }
-    }
-  }
-
-  const sectors: SectorInfo[] = [];
-  for (const key of reachable) {
-    const [gx, gy] = key.split(',').map(Number);
-    let degree = 0;
-    for (const [dx, dy] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ]) {
-      const nx = gx + dx;
-      const ny = gy + dy;
-      if (nx >= 0 && ny >= 0 && nx < SECTOR_GRID && ny < SECTOR_GRID) {
-        if (openEdges.has(edgeKey(gx, gy, nx, ny))) degree++;
-      }
-    }
-
-    const isStart = gx === SECTOR_GRID - 1 && gy === SECTOR_GRID - 1;
-    const isExit = gx === 0 && gy === 0;
-
-    sectors.push({
-      gx,
-      gy,
-      centerTile: { x: gx * STRIDE + 4, y: gy * STRIDE + 4 },
-      onMainPath: mainPathSet.has(key),
-      isDeadEnd: degree === 1 && !isStart && !isExit,
-      isStart,
-      isExit,
-      distanceFromStart: distMap.get(key) ?? 0,
-    });
-  }
-
-  const startTile: Vec2 = {
-    x: (SECTOR_GRID - 1) * STRIDE + 4,
-    y: (SECTOR_GRID - 1) * STRIDE + 4,
   };
-  const exitTile: Vec2 = { x: 4, y: 4 };
 
+  for (const node of nodes) {
+    carveChamber(node);
+  }
+
+  // 3. Carve curved organic corridors (quadratic Bézier splines) + worn main path
+  const carvedEdges = new Set<string>();
+  const pathCenterPoints: Vec2[] = [];
+
+  const carveBrush = (fx: number, fy: number, radius: number, tileKind: TileKind) => {
+    const rCeil = Math.ceil(radius + 1);
+    const ix = Math.floor(fx);
+    const iy = Math.floor(fy);
+    for (let dy = -rCeil; dy <= rCeil; dy++) {
+      for (let dx = -rCeil; dx <= rCeil; dx++) {
+        const tx = ix + dx;
+        const ty = iy + dy;
+        if (tx < 3 || ty < 3 || tx >= width - 3 || ty >= height - 3) continue;
+        const d = Math.hypot(tx + 0.5 - fx, ty + 0.5 - fy);
+        const edgeJitter = (noise[ty][tx] - 0.5) * 0.85;
+        if (d + edgeJitter <= radius) {
+          if (tileKind === 'path') {
+            if (tiles[ty][tx] === 'floor') {
+              tiles[ty][tx] = 'path';
+            }
+          } else {
+            tiles[ty][tx] = tileKind;
+          }
+        }
+      }
+    }
+  };
+
+  for (const a of nodes) {
+    for (const bId of a.neighbors) {
+      const key = a.id < bId ? `${a.id}-${bId}` : `${bId}-${a.id}`;
+      if (carvedEdges.has(key)) continue;
+      carvedEdges.add(key);
+
+      const b = nodes[bId];
+      const dx = b.cx - a.cx;
+      const dy = b.cy - a.cy;
+      const dist = Math.hypot(dx, dy);
+      const nx = -dy / (dist || 1);
+      const ny = dx / (dist || 1);
+
+      // Curve control point offset perpendicular to the segment
+      const curveOffset = randRange(-4.2, 4.2);
+      const ctrlX = (a.cx + b.cx) * 0.5 + nx * curveOffset;
+      const ctrlY = (a.cy + b.cy) * 0.5 + ny * curveOffset;
+
+      const isSpineEdge = a.onMainPath && b.onMainPath;
+      const steps = Math.max(18, Math.ceil(dist * 3));
+
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const inv = 1 - t;
+        const px = inv * inv * a.cx + 2 * inv * t * ctrlX + t * t * b.cx;
+        const py = inv * inv * a.cy + 2 * inv * t * ctrlY + t * t * b.cy;
+
+        const widthWave = Math.sin(t * Math.PI * 3 + a.id) * 0.35;
+        const corridorRadius = (isSpineEdge ? 2.35 : 1.95) + widthWave;
+        carveBrush(px, py, corridorRadius, 'floor');
+
+        if (isSpineEdge) {
+          pathCenterPoints.push({ x: px, y: py });
+        }
+      }
+    }
+  }
+
+  // 4. Gentle cellular-automata smoothing (2 passes) to eliminate 1-tile spikes
+  for (let pass = 0; pass < 2; pass++) {
+    const next = tiles.map((row) => [...row]);
+    for (let y = 3; y < height - 3; y++) {
+      for (let x = 3; x < width - 3; x++) {
+        let floorNeighbors = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            if (tiles[y + dy][x + dx] === 'floor') floorNeighbors++;
+          }
+        }
+        if (tiles[y][x] === 'wall' && floorNeighbors >= 6) {
+          next[y][x] = 'floor';
+        } else if (tiles[y][x] === 'floor' && floorNeighbors <= 1) {
+          next[y][x] = 'wall';
+        }
+      }
+    }
+    for (let y = 3; y < height - 3; y++) {
+      for (let x = 3; x < width - 3; x++) {
+        tiles[y][x] = next[y][x];
+      }
+    }
+  }
+
+  // 5. Paint worn stone flagstone trail ('path') along the main SE -> NW spine & chamber centers
+  for (const pt of pathCenterPoints) {
+    carveBrush(pt.x, pt.y, 1.15, 'path');
+  }
+  for (const node of nodes) {
+    if (node.onMainPath || node.isStart || node.isExit) {
+      carveBrush(node.cx, node.cy, node.isExit ? 2.4 : 1.6, 'path');
+    }
+  }
+
+  // 6. Place organic ruined pillars / rock outcrops in wide chambers (never blocking paths)
+  for (const node of nodes) {
+    if (node.isStart) continue;
+    const pillarCount = node.isExit ? 4 : node.rx >= 4.0 ? 2 : 1;
+
+    if (node.isExit) {
+      // Ring of 4 weathered arena columns framing the NW portal / boss chamber
+      const ringDist = Math.min(node.rx, node.ry) * 0.62;
+      for (let k = 0; k < 4; k++) {
+        const ang = (k * Math.PI) / 2 + Math.PI / 4;
+        const px = Math.round(node.cx + Math.cos(ang) * ringDist);
+        const py = Math.round(node.cy + Math.sin(ang) * ringDist);
+        if (isClearForPillar(tiles, px, py)) {
+          tiles[py][px] = 'pillar';
+        }
+      }
+    } else {
+      for (let p = 0; p < pillarCount; p++) {
+        const ang = randRange(0, Math.PI * 2);
+        const dist = randRange(1.8, Math.min(node.rx, node.ry) * 0.65);
+        const px = Math.round(node.cx + Math.cos(ang) * dist);
+        const py = Math.round(node.cy + Math.sin(ang) * dist);
+        if (isClearForPillar(tiles, px, py) && tiles[py][px] !== 'path') {
+          tiles[py][px] = 'pillar';
+        }
+      }
+    }
+  }
+
+  // 7. Guarantee connectivity via BFS flood-fill from startTile
+  const startTile: Vec2 = { x: Math.round(startNode.cx), y: Math.round(startNode.cy) };
+  const exitTile: Vec2 = { x: Math.round(exitNode.cx), y: Math.round(exitNode.cy) };
+  tiles[startTile.y][startTile.x] = 'floor';
+  tiles[exitTile.y][exitTile.x] = 'floor';
+
+  const reachableTiles = floodFillWalkable(tiles, startTile);
+
+  // If any chamber center wasn't reached, force-carve a connecting path
+  for (const node of nodes) {
+    const nx = Math.round(node.cx);
+    const ny = Math.round(node.cy);
+    if (!reachableTiles.has(ny * width + nx)) {
+      let curX = nx;
+      let curY = ny;
+      while (curX !== startTile.x || curY !== startTile.y) {
+        carveBrush(curX, curY, 1.8, 'floor');
+        if (curX < startTile.x) curX++;
+        else if (curX > startTile.x) curX--;
+        if (curY < startTile.y) curY++;
+        else if (curY > startTile.y) curY--;
+      }
+    }
+  }
+
+  // Re-run flood fill and seal off any tiny disconnected floor islands
+  const finalReachable = floodFillWalkable(tiles, startTile);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (isTileWalkable(tiles[y][x]) && !finalReachable.has(y * width + x)) {
+        tiles[y][x] = 'wall';
+      }
+    }
+  }
+
+  // 8. Sculpt outer walls, environmental hazards (lava/water/abyss), and void
+  // Compute minimum Chebyshev distance from each wall tile to any walkable tile
+  const distToFloor: number[][] = Array.from({ length: height }, () =>
+    Array.from({ length: width }, () => 99),
+  );
+  const bfsQueue: Array<[number, number]> = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (isTileWalkable(tiles[y][x])) {
+        distToFloor[y][x] = 0;
+        bfsQueue.push([x, y]);
+      }
+    }
+  }
+  let head = 0;
+  while (head < bfsQueue.length) {
+    const [cx, cy] = bfsQueue[head++];
+    const cd = distToFloor[cy][cx];
+    if (cd >= 4) continue;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        if (distToFloor[ny][nx] > cd + 1) {
+          distToFloor[ny][nx] = cd + 1;
+          bfsQueue.push([nx, ny]);
+        }
+      }
+    }
+  }
+
+  const hasLiquidHazard = region.palette.hazardStyle === 'lava' || region.palette.hazardStyle === 'water';
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (tiles[y][x] !== 'wall') continue;
+      const d = distToFloor[y][x];
+      const n = noise[y][x];
+
+      if (d === 1) {
+        // Immediate border around walkable area:
+        // In Lava (Obsidian Citadel) and Water (Sunken Crypt), ~38% of smooth-noise stretches
+        // open directly onto glowing lava chasms or flooded crypt pools instead of walls!
+        if (hasLiquidHazard && n < 0.42) {
+          tiles[y][x] = 'hazard';
+        } else {
+          tiles[y][x] = 'wall';
+        }
+      } else if (d === 2) {
+        if (hasLiquidHazard && n < 0.56) {
+          tiles[y][x] = 'hazard';
+        } else if (n > 0.44) {
+          tiles[y][x] = 'wall';
+        } else {
+          tiles[y][x] = region.palette.hazardStyle === 'abyss' ? 'hazard' : 'void';
+        }
+      } else if (d === 3) {
+        if (hasLiquidHazard && n < 0.58) {
+          tiles[y][x] = 'hazard';
+        } else if (region.palette.hazardStyle === 'abyss' && n < 0.42) {
+          tiles[y][x] = 'hazard';
+        } else {
+          tiles[y][x] = 'void';
+        }
+      } else {
+        tiles[y][x] = 'void';
+      }
+    }
+  }
+
+  // Mark start & exit tiles
   tiles[startTile.y][startTile.x] = 'start';
   tiles[exitTile.y][exitTile.x] = 'portal';
 
-  const { region, regionIndex, mapInRegion, isBossMap } = getRegionForMapIndex(mapIndex);
+  // 9. Populate atmospheric non-blocking environmental props (braziers, rubble, moss, cracks, bones)
+  const props = generateMapProps(tiles, noise, nodes, startTile, exitTile, region.palette.hazardStyle);
+
+  // 10. Compute BFS sector distances for enemySpawner.ts
+  const sectorDist = new Map<number, number>();
+  const sQueue: number[] = [startNode.id];
+  sectorDist.set(startNode.id, 0);
+  while (sQueue.length > 0) {
+    const cur = sQueue.shift()!;
+    const cd = sectorDist.get(cur)!;
+    for (const nb of nodes[cur].neighbors) {
+      if (!sectorDist.has(nb)) {
+        sectorDist.set(nb, cd + 1);
+        sQueue.push(nb);
+      }
+    }
+  }
+
+  const sectors: SectorInfo[] = nodes.map((node) => ({
+    gx: Math.floor(node.cx / 10),
+    gy: Math.floor(node.cy / 10),
+    centerTile: { x: Math.round(node.cx), y: Math.round(node.cy) },
+    onMainPath: node.onMainPath,
+    isDeadEnd: node.neighbors.length === 1 && !node.isStart && !node.isExit,
+    isStart: node.isStart,
+    isExit: node.isExit,
+    distanceFromStart: sectorDist.get(node.id) ?? 1,
+  }));
+
   const mapTitle = region.mapNames[mapInRegion - 1];
 
   return {
@@ -294,8 +522,135 @@ export function generateNorthwestMap(mapIndex = 1): WorldMap {
     width,
     height,
     tiles,
+    noise,
+    props,
     startTile,
     exitTile,
     sectors,
   };
+}
+
+/** Check if (x, y) has a full 3x3 walkable neighborhood so a pillar never blocks a corridor */
+function isClearForPillar(tiles: TileKind[][], x: number, y: number): boolean {
+  const h = tiles.length;
+  const w = tiles[0].length;
+  if (x < 3 || y < 3 || x >= w - 3 || y >= h - 3) return false;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!isTileWalkable(tiles[y + dy][x + dx])) return false;
+    }
+  }
+  return true;
+}
+
+function floodFillWalkable(tiles: TileKind[][], start: Vec2): Set<number> {
+  const h = tiles.length;
+  const w = tiles[0].length;
+  const visited = new Set<number>();
+  const queue: Vec2[] = [start];
+  visited.add(start.y * w + start.x);
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const nx = cur.x + dx;
+      const ny = cur.y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const k = ny * w + nx;
+      if (visited.has(k)) continue;
+      if (!isTileWalkable(tiles[ny][nx])) continue;
+      visited.add(k);
+      queue.push({ x: nx, y: ny });
+    }
+  }
+  return visited;
+}
+
+function generateMapProps(
+  tiles: TileKind[][],
+  noise: number[][],
+  nodes: ChamberNode[],
+  startTile: Vec2,
+  exitTile: Vec2,
+  hazardStyle: 'abyss' | 'water' | 'lava',
+): MapProp[] {
+  const props: MapProp[] = [];
+  const h = tiles.length;
+  const w = tiles[0].length;
+  const occupied = new Set<string>();
+
+  const tryAddProp = (x: number, y: number, kind: MapPropKind, variant: number, scale = 1) => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    if (ix < 1 || iy < 1 || ix >= w - 1 || iy >= h - 1) return false;
+    if (!isTileWalkable(tiles[iy][ix])) return false;
+    if (ix === startTile.x && iy === startTile.y) return false;
+    if (ix === exitTile.x && iy === exitTile.y) return false;
+    const key = `${ix},${iy}`;
+    if (occupied.has(key)) return false;
+    occupied.add(key);
+    props.push({ x: ix + 0.5, y: iy + 0.5, kind, variant, scale });
+    return true;
+  };
+
+  // Place warm flickering braziers flanking each chamber & exit arena
+  for (const node of nodes) {
+    const brazierCount = node.isExit ? 4 : node.isStart ? 2 : 1;
+    for (let i = 0; i < brazierCount; i++) {
+      const ang = node.isExit
+        ? (i * Math.PI) / 2
+        : node.isStart
+          ? i * Math.PI + Math.PI * 0.25
+          : randRange(0, Math.PI * 2);
+      const dist = node.isExit ? 2.8 : randRange(2.1, Math.min(node.rx, node.ry) * 0.78);
+      const bx = Math.round(node.cx + Math.cos(ang) * dist);
+      const by = Math.round(node.cy + Math.sin(ang) * dist);
+      tryAddProp(bx, by, 'brazier', i % 3);
+    }
+  }
+
+  // Scatter ground decals (rubble near walls, moss/crystals, cracks, bones)
+  for (let y = 2; y < h - 2; y++) {
+    for (let x = 2; x < w - 2; x++) {
+      const kind = tiles[y][x];
+      if (kind !== 'floor' && kind !== 'path') continue;
+
+      // Check if adjacent to a wall/pillar
+      const nearWall =
+        tiles[y - 1][x] === 'wall' ||
+        tiles[y + 1][x] === 'wall' ||
+        tiles[y][x - 1] === 'wall' ||
+        tiles[y][x + 1] === 'wall' ||
+        tiles[y - 1][x] === 'pillar' ||
+        tiles[y + 1][x] === 'pillar';
+
+      const r = Math.random();
+      const n = noise[y][x];
+
+      if (nearWall && r < 0.16) {
+        if (hazardStyle === 'water' && n > 0.52) {
+          tryAddProp(x, y, 'crystal', Math.floor(Math.random() * 3));
+        } else if (r < 0.09) {
+          tryAddProp(x, y, 'rubble', Math.floor(Math.random() * 4));
+        } else {
+          tryAddProp(x, y, 'moss', Math.floor(Math.random() * 3));
+        }
+      } else if (kind === 'floor' && r < 0.065) {
+        if (hazardStyle === 'lava') {
+          tryAddProp(x, y, r < 0.04 ? 'cracks' : 'rubble', Math.floor(Math.random() * 3));
+        } else if (hazardStyle === 'water') {
+          tryAddProp(x, y, r < 0.04 ? 'moss' : 'bones', Math.floor(Math.random() * 3));
+        } else {
+          tryAddProp(x, y, r < 0.03 ? 'cracks' : r < 0.05 ? 'moss' : 'bones', Math.floor(Math.random() * 3));
+        }
+      }
+    }
+  }
+
+  return props;
 }

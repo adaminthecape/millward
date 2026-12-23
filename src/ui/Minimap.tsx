@@ -55,9 +55,9 @@ function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): voi
 
   ctx.clearRect(0, 0, w, h);
 
-  // Isometric scale: fit map around player in a PoE-style centered radar
-  const tileW = 5.4;
-  const tileH = 2.7;
+  // Isometric scale: fit organic map around player in a PoE-style centered radar
+  const tileW = 4.2;
+  const tileH = 2.1;
   const centerX = w / 2;
   const centerY = h / 2;
 
@@ -83,11 +83,20 @@ function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): voi
       if (p.x < -8 || p.x > w + 8 || p.y < -8 || p.y > h + 8) continue;
 
       if (kind === 'wall' || kind === 'pillar') {
-        ctx.fillStyle = 'rgba(186, 162, 122, 0.36)';
+        ctx.fillStyle = 'rgba(186, 162, 122, 0.34)';
+      } else if (kind === 'hazard') {
+        ctx.fillStyle =
+          map.regionIndex === 2
+            ? 'rgba(234, 88, 12, 0.42)'
+            : map.regionIndex === 1
+              ? 'rgba(20, 184, 166, 0.32)'
+              : 'rgba(15, 23, 42, 0.45)';
       } else if (kind === 'blocker') {
         ctx.fillStyle = 'rgba(180, 92, 52, 0.65)';
       } else if (kind === 'portal') {
         ctx.fillStyle = 'rgba(167, 139, 250, 0.95)';
+      } else if (kind === 'path') {
+        ctx.fillStyle = 'rgba(180, 194, 212, 0.38)';
       } else {
         ctx.fillStyle = 'rgba(100, 116, 139, 0.24)';
       }

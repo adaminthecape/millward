@@ -1,7 +1,7 @@
 import type { TileKind, Vec2, WorldMap } from '../types';
 
 export function isTileWalkable(kind: TileKind): boolean {
-  return kind === 'floor' || kind === 'start' || kind === 'portal';
+  return kind === 'floor' || kind === 'path' || kind === 'start' || kind === 'portal';
 }
 
 export function isCellWalkable(map: WorldMap, tx: number, ty: number): boolean {

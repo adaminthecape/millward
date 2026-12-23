@@ -147,7 +147,32 @@ export interface ClassDefinition {
   skills: Record<SkillSlotKey, SkillDefinition>;
 }
 
-export type TileKind = 'void' | 'floor' | 'wall' | 'blocker' | 'pillar' | 'start' | 'portal';
+export type TileKind =
+  | 'void'
+  | 'floor'
+  | 'path'
+  | 'wall'
+  | 'blocker'
+  | 'pillar'
+  | 'hazard'
+  | 'start'
+  | 'portal';
+
+export type MapPropKind =
+  | 'brazier'
+  | 'rubble'
+  | 'bones'
+  | 'moss'
+  | 'cracks'
+  | 'crystal';
+
+export interface MapProp {
+  x: number;
+  y: number;
+  kind: MapPropKind;
+  variant: number;
+  scale?: number;
+}
 
 export interface SectorInfo {
   gx: number;
@@ -179,6 +204,10 @@ export interface WorldMap {
   width: number;
   height: number;
   tiles: TileKind[][];
+  /** Deterministic 0..1 spatial noise per tile for organic height/tone variation */
+  noise: number[][];
+  /** Non-blocking environmental props (braziers, rubble, moss, cracks, crystals) */
+  props: MapProp[];
   startTile: Vec2;
   exitTile: Vec2;
   sectors: SectorInfo[];

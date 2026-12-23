@@ -54,6 +54,30 @@ export const ASSET_MANIFEST: Record<string, VisualAssetEntry> = {
       elevation: 6,
     },
   },
+  'ashen.path': {
+    id: 'ashen.path',
+    anchor: { x: 0.5, y: 0.5 },
+    fallback: {
+      kind: 'tile',
+      topColor: 0x3a3e48,
+      leftColor: 0x252830,
+      rightColor: 0x1b1e25,
+      strokeColor: 0x494f5c,
+      elevation: 6,
+    },
+  },
+  'ashen.hazard': {
+    id: 'ashen.hazard',
+    anchor: { x: 0.5, y: 0.5 },
+    fallback: {
+      kind: 'tile',
+      topColor: 0x141824,
+      leftColor: 0x0c0f17,
+      rightColor: 0x080a10,
+      strokeColor: 0x1e2638,
+      elevation: 0,
+    },
+  },
   'ashen.start': {
     id: 'ashen.start',
     anchor: { x: 0.5, y: 0.5 },

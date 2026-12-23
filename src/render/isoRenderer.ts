@@ -4,7 +4,6 @@ import {
   getLoadedTexture,
   loadManifestSprites,
   type EntityFallbackStyle,
-  type TileFallbackStyle,
 } from '../assets/manifest';
 import { CLASS_BY_ID } from '../sim/data/classes';
 import { getRegionForMapIndex, type RegionPalette } from '../sim/data/regions';
@@ -18,6 +17,8 @@ import {
   isoToTile,
   tileToIso,
 } from '../sim/world/iso';
+import { isTileWalkable } from '../sim/world/pathfinding';
+import { getRegionTextureAtlas } from './terrainTextures';
 
 function tileKindToAssetId(kind: TileKind): string {
   switch (kind) {
@@ -27,6 +28,10 @@ function tileKindToAssetId(kind: TileKind): string {
       return 'ashen.blocker';
     case 'pillar':
       return 'ashen.pillar';
+    case 'path':
+      return 'ashen.path';
+    case 'hazard':
+      return 'ashen.hazard';
     case 'start':
       return 'ashen.start';
     case 'portal':
@@ -59,8 +64,11 @@ export class IsoRenderer {
 
   private pathGraphics: Graphics;
   private portalGlow: Graphics;
+  private ambientLightGraphics: Graphics;
   private telegraphGraphics: Graphics;
   private vfxGraphics: Graphics;
+
+  private braziers: Array<{ x: number; y: number; phase: number }> = [];
 
   private playerContainer: Container;
   private playerVisualClassId: string | null = null;
@@ -88,6 +96,7 @@ export class IsoRenderer {
 
     this.pathGraphics = new Graphics();
     this.portalGlow = new Graphics();
+    this.ambientLightGraphics = new Graphics();
     this.telegraphGraphics = new Graphics();
     this.vfxGraphics = new Graphics();
     this.playerContainer = new Container();
@@ -124,6 +133,7 @@ export class IsoRenderer {
     this.worldContainer.addChild(this.vfxLayer);
     this.worldContainer.addChild(this.textLayer);
 
+    this.overlayLayer.addChild(this.ambientLightGraphics);
     this.overlayLayer.addChild(this.pathGraphics);
     this.overlayLayer.addChild(this.portalGlow);
     this.overlayLayer.addChild(this.telegraphGraphics);
@@ -158,6 +168,7 @@ export class IsoRenderer {
     const { region } = getRegionForMapIndex(map.mapIndex);
     this.activePalette = region.palette;
     this.app.renderer.background.color = this.activePalette.background;
+    const atlas = getRegionTextureAtlas(region);
 
     this.floorLayer.removeChildren();
     for (const child of [...this.entityLayer.children]) {
@@ -167,103 +178,139 @@ export class IsoRenderer {
     }
     this.enemyNodes.clear();
     this.chestNodes.clear();
+    this.braziers = [];
     for (const [, node] of this.lootNodes) {
       this.textLayer.removeChild(node.container);
       node.container.destroy({ children: true });
     }
     this.lootNodes.clear();
 
+    const tileHash = (x: number, y: number) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
+
+    // Pass 1: Recessed hazards (lava/water/abyss) so overhanging floor skirts draw on top
+    for (let y = 0; y < map.height; y++) {
+      for (let x = 0; x < map.width; x++) {
+        if (map.tiles[y][x] !== 'hazard') continue;
+        const iso = tileToIso(x + 0.5, y + 0.5);
+        const hTex = atlas.hazardVariants[tileHash(x, y) % atlas.hazardVariants.length];
+        const sprite = new Sprite(hTex);
+        sprite.anchor.set(0.5, 18 / 48);
+        sprite.position.set(iso.x, iso.y);
+        this.floorLayer.addChild(sprite);
+      }
+    }
+
+    // Pass 2: Textured ground floor, worn stone path, start/portal dais, & solid structures
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
         const kind = map.tiles[y][x];
-        if (kind === 'void') continue;
+        if (kind === 'void' || kind === 'hazard') continue;
 
         const iso = tileToIso(x + 0.5, y + 0.5);
-
+        const h = tileHash(x, y);
+        const n = map.noise?.[y]?.[x] ?? 0.5;
         const isSolid = kind === 'wall' || kind === 'pillar' || kind === 'blocker';
-        const floorEntry = ASSET_MANIFEST[tileKindToAssetId(isSolid ? 'floor' : kind)];
-        const floorSprite = this.createTileDisplay(floorEntry.id, x, y);
+
+        // Floor base (honors external ASSET_MANIFEST spriteUrl if present, else procedural atlas)
+        const floorAssetId = tileKindToAssetId(isSolid ? 'floor' : kind);
+        const overrideTex = getLoadedTexture(floorAssetId);
+        let floorSprite: Sprite;
+        if (overrideTex) {
+          const entry = ASSET_MANIFEST[floorAssetId];
+          floorSprite = new Sprite(overrideTex);
+          floorSprite.anchor.set(entry.anchor.x, entry.anchor.y);
+          if (entry.scale) floorSprite.scale.set(entry.scale);
+        } else {
+          const tex =
+            kind === 'start'
+              ? atlas.startTile
+              : kind === 'portal'
+                ? atlas.portalTile
+                : kind === 'path'
+                  ? atlas.pathVariants[h % atlas.pathVariants.length]
+                  : atlas.floorVariants[h % atlas.floorVariants.length];
+          floorSprite = new Sprite(tex);
+          floorSprite.anchor.set(0.5, 18 / 48);
+          // Subtle organic tonal shading from map noise to break up repetition
+          const tone = Math.round(236 + n * 19);
+          floorSprite.tint = (tone << 16) | (tone << 8) | tone;
+        }
         floorSprite.position.set(iso.x, iso.y);
         this.floorLayer.addChild(floorSprite);
 
+        // Ambient occlusion shadow on walkable floor bordering walls/pillars
+        if (isTileWalkable(kind)) {
+          const wallNW =
+            (y > 0 && (map.tiles[y - 1][x] === 'wall' || map.tiles[y - 1][x] === 'pillar')) ||
+            (x > 0 && (map.tiles[y][x - 1] === 'wall' || map.tiles[y][x - 1] === 'pillar'));
+          const wallSE =
+            (y < map.height - 1 && map.tiles[y + 1][x] === 'wall') ||
+            (x < map.width - 1 && map.tiles[y][x + 1] === 'wall');
+          if (wallNW || wallSE) {
+            const ao = new Sprite(atlas.aoShadow);
+            ao.anchor.set(0.5, 0.5);
+            ao.position.set(iso.x, iso.y + (wallNW ? -2 : 2));
+            ao.alpha = wallNW ? 0.58 : 0.32;
+            this.floorLayer.addChild(ao);
+          }
+        }
+
+        // Depth-sorted organic walls & ruined columns
         if (isSolid) {
           const wallAssetId = tileKindToAssetId(kind);
-          const wallDisplay = this.createTileDisplay(wallAssetId, x, y);
-          wallDisplay.position.set(iso.x, iso.y);
-          wallDisplay.zIndex = isoDepth(x + 0.5, y + 0.5, 0);
-          this.entityLayer.addChild(wallDisplay);
+          const wallOverride = getLoadedTexture(wallAssetId);
+          let wallSprite: Sprite;
+          if (wallOverride) {
+            const entry = ASSET_MANIFEST[wallAssetId];
+            wallSprite = new Sprite(wallOverride);
+            wallSprite.anchor.set(entry.anchor.x, entry.anchor.y);
+            if (entry.scale) wallSprite.scale.set(entry.scale);
+          } else if (kind === 'pillar') {
+            const pTex = atlas.pillarVariants[h % atlas.pillarVariants.length];
+            wallSprite = new Sprite(pTex);
+            wallSprite.anchor.set(0.5, 68 / 90);
+          } else {
+            // Vary wall height organically via noise (outer cliff mass rises taller)
+            const tierIdx = n < 0.42 ? 0 : n < 0.64 ? 1 : 2;
+            const variants = atlas.wallTiers[tierIdx];
+            wallSprite = new Sprite(variants[h % variants.length]);
+            wallSprite.anchor.set(0.5, 68 / 90);
+            const wTone = Math.round(234 + n * 21);
+            wallSprite.tint = (wTone << 16) | (wTone << 8) | wTone;
+          }
+          wallSprite.position.set(iso.x, iso.y);
+          wallSprite.zIndex = isoDepth(x + 0.5, y + 0.5, kind === 'pillar' ? 2 : 0);
+          this.entityLayer.addChild(wallSprite);
         }
       }
     }
 
+    // Pass 3: Atmospheric environmental props (ground decals + depth-sorted braziers)
+    for (const prop of map.props ?? []) {
+      const iso = tileToIso(prop.x, prop.y);
+      if (prop.kind === 'brazier') {
+        const bSprite = new Sprite(atlas.brazierBase);
+        bSprite.anchor.set(0.5, 44 / 56);
+        bSprite.position.set(iso.x, iso.y);
+        bSprite.zIndex = isoDepth(prop.x, prop.y, 4);
+        this.entityLayer.addChild(bSprite);
+        this.braziers.push({
+          x: iso.x,
+          y: iso.y,
+          phase: prop.x * 1.7 + prop.y * 2.3,
+        });
+      } else {
+        const list = atlas.decals[prop.kind];
+        if (!list || list.length === 0) continue;
+        const dSprite = new Sprite(list[prop.variant % list.length]);
+        dSprite.anchor.set(0.5, 0.5);
+        dSprite.position.set(iso.x, iso.y);
+        if (prop.scale) dSprite.scale.set(prop.scale);
+        this.floorLayer.addChild(dSprite);
+      }
+    }
+
     this.builtMapId = map.id;
-  }
-
-  private createTileDisplay(assetId: string, tx: number, ty: number): Container {
-    const entry = ASSET_MANIFEST[assetId] ?? ASSET_MANIFEST['ashen.floor'];
-    const texture = getLoadedTexture(assetId);
-    if (texture) {
-      const sprite = new Sprite(texture);
-      sprite.anchor.set(entry.anchor.x, entry.anchor.y);
-      if (entry.scale) sprite.scale.set(entry.scale);
-      return sprite;
-    }
-
-    const style = entry.fallback as TileFallbackStyle;
-    const pal = this.activePalette;
-    const g = new Graphics();
-
-    const isAlt = (tx + ty) % 2 === 1;
-    let topColor = style.topColor;
-    let leftColor = style.leftColor;
-    let rightColor = style.rightColor;
-    let strokeColor = style.strokeColor;
-
-    if (assetId === 'ashen.floor') {
-      topColor = isAlt ? pal.floorAlt : pal.floorTop;
-      leftColor = pal.floorLeft;
-      rightColor = pal.floorRight;
-      strokeColor = pal.floorStroke;
-    } else if (assetId === 'ashen.wall') {
-      topColor = pal.wallTop;
-      leftColor = pal.wallLeft;
-      rightColor = pal.wallRight;
-      strokeColor = pal.wallStroke;
-    } else if (assetId === 'ashen.pillar') {
-      topColor = pal.pillarTop;
-      leftColor = pal.pillarLeft;
-      rightColor = pal.pillarRight;
-      strokeColor = pal.pillarStroke;
-    } else if (assetId === 'ashen.blocker') {
-      topColor = pal.blockerTop;
-      leftColor = pal.blockerLeft;
-      rightColor = pal.blockerRight;
-      strokeColor = pal.blockerStroke;
-    }
-
-    const h = style.elevation;
-    const isPillar = assetId === 'ashen.pillar';
-    const inset = isPillar ? 0.65 : 1.0;
-
-    const w = HALF_TILE_W * inset;
-    const th = HALF_TILE_H * inset;
-
-    g.poly([0, -th - h, w, -h, 0, th - h, -w, -h])
-      .fill(topColor)
-      .stroke({ color: strokeColor, width: 1, alpha: 0.65 });
-
-    g.poly([-w, -h, 0, th - h, 0, th, -w, 0]).fill(leftColor);
-    g.poly([0, th - h, w, -h, w, 0, 0, th]).fill(rightColor);
-
-    if (style.accentGlow) {
-      g.ellipse(0, -h, w * 0.52, th * 0.52).stroke({
-        color: style.accentGlow,
-        width: 2,
-        alpha: 0.85,
-      });
-    }
-
-    return g;
   }
 
   private rebuildPlayerVisual(classId: string): void {
@@ -508,6 +555,28 @@ export class IsoRenderer {
       }
     }
 
+    // Flickering warm brazier light pools on the ground
+    this.ambientLightGraphics.clear();
+    const glowColor = this.activePalette.brazierGlow;
+    for (const b of this.braziers) {
+      // Quick screen-bounds cull
+      if (
+        Math.abs(b.x - this.cameraIso.x) > screenW * 0.65 ||
+        Math.abs(b.y - this.cameraIso.y) > screenH * 0.65
+      ) {
+        continue;
+      }
+      const flicker =
+        0.92 +
+        Math.sin(this.elapsed * 7.5 + b.phase) * 0.05 +
+        Math.sin(this.elapsed * 13.2 + b.phase * 1.7) * 0.03;
+      this.ambientLightGraphics
+        .ellipse(b.x, b.y, 74 * flicker, 37 * flicker)
+        .fill({ color: glowColor, alpha: 0.09 })
+        .ellipse(b.x, b.y, 38 * flicker, 19 * flicker)
+        .fill({ color: glowColor, alpha: 0.13 });
+    }
+
     // Draw click-to-move path + click ripple
     this.pathGraphics.clear();
     if (engine.player.path.length > 0) {
@@ -609,8 +678,25 @@ export class IsoRenderer {
       }
     }
 
-    // Projectiles & Particles
+    // Projectiles, Brazier Flames & Particles
     this.vfxGraphics.clear();
+    for (const b of this.braziers) {
+      if (
+        Math.abs(b.x - this.cameraIso.x) > screenW * 0.65 ||
+        Math.abs(b.y - this.cameraIso.y) > screenH * 0.65
+      ) {
+        continue;
+      }
+      const sway = Math.sin(this.elapsed * 9.5 + b.phase) * 1.8;
+      const flameH = 12 + Math.sin(this.elapsed * 14 + b.phase * 1.3) * 3;
+      const fx = b.x;
+      const fy = b.y - 18;
+      this.vfxGraphics
+        .poly([fx - 5, fy, fx + sway, fy - flameH, fx + 5, fy, fx, fy + 2])
+        .fill({ color: glowColor, alpha: 0.9 })
+        .poly([fx - 2.6, fy, fx + sway * 0.6, fy - flameH * 0.62, fx + 2.6, fy])
+        .fill({ color: 0xfef08a, alpha: 0.95 });
+    }
     for (const proj of engine.projectiles) {
       const pIso = tileToIso(proj.pos.x, proj.pos.y);
       const tailIso = tileToIso(
