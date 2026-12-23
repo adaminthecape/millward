@@ -1,54 +1,159 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CLASS_BY_ID, CLASS_LIST } from '../sim/data/classes';
 import type { ClassId, InputMode } from '../sim/types';
 import type { RunSaveData } from '../storage/saveDb';
 import { ConfirmDialog } from './ConfirmDialog';
+import { registerClassSelectNavHandler } from './store';
 
 interface ClassSelectProps {
   selectedClassId: ClassId;
   inputMode: InputMode;
   gamepadConnected: boolean;
-  savedRun: RunSaveData | null;
+  savedRuns: RunSaveData[];
   mapRunsCount: number;
   onSelect: (id: ClassId) => void;
-  onConfirm: (id: ClassId) => void;
-  onContinueSave: () => void;
-  onDeleteSave: () => void;
+  onConfirm: (id: ClassId, characterName?: string) => void;
+  onContinueSave: (saveId: string) => void;
+  onDeleteSave: (saveId: string) => void;
+  onRenameSave: (saveId: string, name: string) => void;
   onOpenMapStats: () => void;
+}
+
+function formatRelativeTime(timestamp: number): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return new Date(timestamp).toLocaleDateString();
 }
 
 export function ClassSelect({
   selectedClassId,
   inputMode,
   gamepadConnected,
-  savedRun,
+  savedRuns,
   mapRunsCount,
   onSelect,
   onConfirm,
   onContinueSave,
   onDeleteSave,
+  onRenameSave,
   onOpenMapStats,
 }: ClassSelectProps) {
-  const [pendingAction, setPendingAction] = useState<
-    null | { kind: 'delete-save' } | { kind: 'overwrite-save'; classId: ClassId }
-  >(null);
+  const [focusSection, setFocusSection] = useState<'saves' | 'new-char'>(
+    savedRuns.length > 0 ? 'saves' : 'new-char',
+  );
+  const [selectedSaveIndex, setSelectedSaveIndex] = useState(0);
+  const [newCharName, setNewCharName] = useState('');
+  const [renamingSaveId, setRenamingSaveId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [pendingDeleteSave, setPendingDeleteSave] = useState<RunSaveData | null>(null);
 
   const isGamepad = inputMode === 'gamepad';
-  const savedClass = savedRun ? CLASS_BY_ID[savedRun.classId] : null;
-  const savedEquipCount = savedRun
-    ? Object.values(savedRun.equipped).filter(Boolean).length
-    : 0;
-  const savedStoneCount = savedRun
-    ? Object.values(savedRun.currencies).reduce((sum, n) => sum + (n ?? 0), 0)
-    : 0;
+  const hasSaves = savedRuns.length > 0;
+  const clampedSaveIndex = hasSaves ? Math.min(selectedSaveIndex, savedRuns.length - 1) : 0;
+  const activeSection: 'saves' | 'new-char' = hasSaves ? focusSection : 'new-char';
 
-  const requestStartNewRun = (classId: ClassId) => {
-    if (savedRun) {
-      setPendingAction({ kind: 'overwrite-save', classId });
-    } else {
-      onConfirm(classId);
+  useEffect(() => {
+    if (savedRuns.length === 0) {
+      setFocusSection('new-char');
+      setSelectedSaveIndex(0);
+    } else if (selectedSaveIndex >= savedRuns.length) {
+      setSelectedSaveIndex(savedRuns.length - 1);
     }
+  }, [savedRuns.length, selectedSaveIndex]);
+
+  useEffect(() => {
+    registerClassSelectNavHandler((nav) => {
+      if (pendingDeleteSave) {
+        if (nav.cancel) {
+          setPendingDeleteSave(null);
+        }
+        return;
+      }
+
+      // Let native text inputs handle keyboard typing cleanly
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+        if (nav.cancel && renamingSaveId) {
+          setRenamingSaveId(null);
+        }
+        return;
+      }
+
+      if (nav.actionY && savedRuns.length > 0) {
+        onContinueSave(savedRuns[0].id);
+        return;
+      }
+
+      if ((nav.lb || nav.rb) && savedRuns.length > 0) {
+        setFocusSection((prev) => (prev === 'saves' ? 'new-char' : 'saves'));
+        return;
+      }
+
+      if (activeSection === 'saves' && savedRuns.length > 0) {
+        if (nav.up) {
+          setSelectedSaveIndex((i) => Math.max(0, i - 1));
+        } else if (nav.down) {
+          if (clampedSaveIndex < savedRuns.length - 1) {
+            setSelectedSaveIndex(clampedSaveIndex + 1);
+          } else {
+            setFocusSection('new-char');
+          }
+        } else if (nav.confirm) {
+          const target = savedRuns[clampedSaveIndex];
+          if (target) onContinueSave(target.id);
+        } else if (nav.actionX) {
+          const target = savedRuns[clampedSaveIndex];
+          if (target) setPendingDeleteSave(target);
+        }
+      } else {
+        if (nav.up && savedRuns.length > 0) {
+          setFocusSection('saves');
+          setSelectedSaveIndex(savedRuns.length - 1);
+        } else if (nav.left || nav.right) {
+          const idx = CLASS_LIST.findIndex((c) => c.id === selectedClassId);
+          const delta = nav.right ? 1 : -1;
+          const next = CLASS_LIST[(idx + delta + CLASS_LIST.length) % CLASS_LIST.length];
+          onSelect(next.id);
+        } else if (nav.confirm) {
+          onConfirm(selectedClassId, newCharName.trim() || undefined);
+        }
+      }
+    });
+
+    return () => registerClassSelectNavHandler(null);
+  }, [
+    activeSection,
+    clampedSaveIndex,
+    newCharName,
+    onConfirm,
+    onContinueSave,
+    onSelect,
+    pendingDeleteSave,
+    renamingSaveId,
+    savedRuns,
+    selectedClassId,
+  ]);
+
+  const startNewCharacter = (classId: ClassId) => {
+    onConfirm(classId, newCharName.trim() || undefined);
+    setNewCharName('');
   };
+
+  const commitRename = (saveId: string) => {
+    const trimmed = renameDraft.trim();
+    if (trimmed) {
+      onRenameSave(saveId, trimmed);
+    }
+    setRenamingSaveId(null);
+  };
+
+  const selectedClassDef = CLASS_LIST.find((c) => c.id === selectedClassId) ?? CLASS_LIST[0];
 
   return (
     <div className="class-select-backdrop">
@@ -57,51 +162,168 @@ export function ClassSelect({
           <p className="eyebrow">ISOMETRIC ACTION RPG</p>
           <h1>Millward</h1>
           <p className="subtitle">
-            Choose your class to begin a new run, or resume your saved progress across the
-            three regions.
+            Continue an existing character or create a new one. Global Stash is shared across all
+            saves.
           </p>
         </header>
 
-        {savedRun && savedClass && (
-          <div className="saved-run-banner ornate-panel">
-            <div className="saved-run-info">
-              <div className="saved-run-eyebrow">SAVED PROGRESS (INDEXEDDB)</div>
-              <div className="saved-run-title">
-                <strong style={{ color: savedClass.accentColor }}>{savedClass.name}</strong> ·{' '}
-                {savedRun.regionName} ({savedRun.mapName})
+        {hasSaves && (
+          <section
+            className={`saved-runs-section ornate-panel ${activeSection === 'saves' ? 'section-focused' : ''}`}
+            aria-label="Saved Characters"
+          >
+            <div className="saved-runs-header">
+              <div className="saved-run-eyebrow">
+                SAVED CHARACTERS ({savedRuns.length}) · STORED LOCALLY
               </div>
-              <div className="saved-run-meta">
-                Floor {savedRun.mapIndex} · {savedEquipCount} Equipped · {savedRun.backpack.length}{' '}
-                in Backpack · {savedStoneCount} Stones
-              </div>
+              {isGamepad && (
+                <div className="saved-runs-hint">
+                  <kbd>LB / RB</kbd> Switch Section · <kbd>A</kbd> Continue · <kbd>X</kbd> Delete
+                </div>
+              )}
             </div>
-            <div className="saved-run-actions">
-              <button type="button" className="primary-btn" onClick={onContinueSave}>
-                Continue Run
-                <span className="btn-glyph">{isGamepad ? 'Y' : 'Y'}</span>
-              </button>
-              <button
-                type="button"
-                className="hud-small-btn"
-                onClick={() => setPendingAction({ kind: 'delete-save' })}
-              >
-                Clear Save
-              </button>
+
+            <div className="saved-runs-list" role="listbox" aria-label="Saved Characters">
+              {savedRuns.map((save, idx) => {
+                const cls = CLASS_BY_ID[save.classId];
+                if (!cls) return null;
+                const equipCount = Object.values(save.equipped).filter(Boolean).length;
+                const stoneCount = Object.values(save.currencies).reduce(
+                  (sum, n) => sum + (n ?? 0),
+                  0,
+                );
+                const isSelected = activeSection === 'saves' && idx === clampedSaveIndex;
+                const isRenaming = renamingSaveId === save.id;
+
+                return (
+                  <div
+                    key={save.id}
+                    role="option"
+                    aria-selected={isSelected}
+                    className={`saved-run-row ${isSelected ? 'selected' : ''}`}
+                    style={{ '--accent': cls.accentColor } as React.CSSProperties}
+                    onClick={() => {
+                      setFocusSection('saves');
+                      setSelectedSaveIndex(idx);
+                    }}
+                    onDoubleClick={() => {
+                      if (!isRenaming) onContinueSave(save.id);
+                    }}
+                  >
+                    <div className="saved-run-info">
+                      <div className="saved-run-title">
+                        <span className="saved-run-dot" style={{ background: cls.accentColor }} />
+                        {isRenaming ? (
+                          <input
+                            type="text"
+                            className="saved-run-rename-input"
+                            value={renameDraft}
+                            maxLength={24}
+                            autoFocus
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            onBlur={() => commitRename(save.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                commitRename(save.id);
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setRenamingSaveId(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <strong>{save.name || cls.name}</strong>
+                        )}
+                        <span className="saved-run-class-tag" style={{ color: cls.accentColor }}>
+                          Lv.{save.level ?? 1} {cls.name}
+                        </span>
+                        <span className="saved-run-time">{formatRelativeTime(save.savedAt)}</span>
+                      </div>
+                      <div className="saved-run-meta">
+                        {save.regionName} ({save.mapName}) · Floor {save.mapIndex} · {equipCount}{' '}
+                        Equipped · {save.backpack.length} Bag · {stoneCount} Stones
+                      </div>
+                    </div>
+
+                    <div className="saved-run-actions" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="primary-btn saved-run-continue-btn"
+                        onClick={() => onContinueSave(save.id)}
+                      >
+                        Continue
+                        {idx === 0 && <span className="btn-glyph">Y</span>}
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-small-btn"
+                        title="Rename character"
+                        onClick={() => {
+                          setRenamingSaveId(save.id);
+                          setRenameDraft(save.name || cls.name);
+                        }}
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-small-btn saved-run-delete-btn"
+                        title="Delete save"
+                        onClick={() => setPendingDeleteSave(save)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          </div>
+          </section>
         )}
 
-        <div className="class-grid" role="radiogroup" aria-label="Choose Class">
+        <div className="new-char-header">
+          <div className="saved-run-eyebrow">NEW CHARACTER</div>
+          <label className="char-name-field">
+            <span>Name</span>
+            <input
+              type="text"
+              className="char-name-input"
+              maxLength={24}
+              placeholder={`Optional (defaults to ${selectedClassDef.name})`}
+              value={newCharName}
+              onFocus={() => setFocusSection('new-char')}
+              onChange={(e) => setNewCharName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  startNewCharacter(selectedClassId);
+                }
+              }}
+            />
+          </label>
+        </div>
+
+        <div
+          className={`class-grid ${activeSection === 'new-char' ? 'section-focused' : ''}`}
+          role="radiogroup"
+          aria-label="Choose Class"
+        >
           {CLASS_LIST.map((cls) => {
-            const isSelected = cls.id === selectedClassId;
+            const isSelected = cls.id === selectedClassId && activeSection === 'new-char';
+            const isChosenClass = cls.id === selectedClassId;
             return (
               <button
                 key={cls.id}
                 type="button"
-                className={`class-card ${isSelected ? 'selected' : ''}`}
+                className={`class-card ${isSelected ? 'selected' : ''} ${isChosenClass && !isSelected ? 'chosen-dim' : ''}`}
                 style={{ '--accent': cls.accentColor } as React.CSSProperties}
-                onClick={() => onSelect(cls.id)}
-                onDoubleClick={() => requestStartNewRun(cls.id)}
+                onClick={() => {
+                  setFocusSection('new-char');
+                  onSelect(cls.id);
+                }}
+                onDoubleClick={() => startNewCharacter(cls.id)}
               >
                 <div className="class-card-top">
                   <span className="class-badge" style={{ background: cls.accentColor }} />
@@ -149,11 +371,17 @@ export function ClassSelect({
           <div className="control-hints">
             {isGamepad ? (
               <span>
-                <kbd>D-Pad / Stick</kbd> Choose &nbsp;·&nbsp; <kbd>A</kbd> Enter Courtyard
+                <kbd>D-Pad / Stick</kbd> Navigate &nbsp;·&nbsp; <kbd>A</kbd> Confirm
+                {hasSaves ? (
+                  <>
+                    {' '}
+                    &nbsp;·&nbsp; <kbd>Y</kbd> Quick Continue
+                  </>
+                ) : null}
               </span>
             ) : (
               <span>
-                <kbd>Click</kbd> or <kbd>← / →</kbd> Choose &nbsp;·&nbsp; <kbd>Enter</kbd> Start
+                <kbd>↑ / ↓ / ← / →</kbd> Navigate &nbsp;·&nbsp; <kbd>Enter</kbd> Confirm
               </span>
             )}
             {gamepadConnected && <span className="pad-pill">Controller Connected</span>}
@@ -167,37 +395,24 @@ export function ClassSelect({
           <button
             type="button"
             className="primary-btn"
-            onClick={() => requestStartNewRun(selectedClassId)}
+            onClick={() => startNewCharacter(selectedClassId)}
           >
-            Enter as {CLASS_LIST.find((c) => c.id === selectedClassId)?.name}
+            Create {newCharName.trim() || selectedClassDef.name}
             <span className="btn-glyph">{isGamepad ? 'A' : 'Enter'}</span>
           </button>
         </footer>
       </div>
 
-      {pendingAction?.kind === 'delete-save' && savedRun && savedClass && (
+      {pendingDeleteSave && CLASS_BY_ID[pendingDeleteSave.classId] && (
         <ConfirmDialog
-          title="Delete Saved Progress?"
-          message={`This will permanently delete your saved Lv.${savedRun.level ?? 1} ${savedClass.name} run on Floor ${savedRun.mapIndex}, including all equipped gear, backpack items, and currencies.`}
+          title="Delete Saved Character?"
+          message={`This will permanently delete "${pendingDeleteSave.name || CLASS_BY_ID[pendingDeleteSave.classId].name}" (Lv.${pendingDeleteSave.level ?? 1} ${CLASS_BY_ID[pendingDeleteSave.classId].name}, Floor ${pendingDeleteSave.mapIndex}), including all equipped gear, backpack items, and currencies. Your Global Stash will not be affected.`}
           confirmLabel="Delete Save"
-          onCancel={() => setPendingAction(null)}
+          onCancel={() => setPendingDeleteSave(null)}
           onConfirm={() => {
-            setPendingAction(null);
-            onDeleteSave();
-          }}
-        />
-      )}
-
-      {pendingAction?.kind === 'overwrite-save' && savedRun && savedClass && (
-        <ConfirmDialog
-          title="Overwrite Saved Progress?"
-          message={`Starting a new run as ${CLASS_BY_ID[pendingAction.classId].name} will overwrite your saved Lv.${savedRun.level ?? 1} ${savedClass.name} progress on Floor ${savedRun.mapIndex}.`}
-          confirmLabel="Start New Run"
-          onCancel={() => setPendingAction(null)}
-          onConfirm={() => {
-            const targetClass = pendingAction.classId;
-            setPendingAction(null);
-            onConfirm(targetClass);
+            const id = pendingDeleteSave.id;
+            setPendingDeleteSave(null);
+            onDeleteSave(id);
           }}
         />
       )}

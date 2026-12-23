@@ -10,10 +10,11 @@ import type {
 } from '../sim/types';
 import {
   clearMapRunsFromDb,
-  clearRunFromDb,
+  deleteRunFromDb,
+  loadAllRunsFromDb,
   loadGlobalStashFromDb,
   loadMapRunsFromDb,
-  loadRunFromDb,
+  renameRunInDb,
   type RunSaveData,
 } from '../storage/saveDb';
 
@@ -24,6 +25,7 @@ let activeMenuNavHandler: MenuNavHandler | null = null;
 let activeWaygateNavHandler: MenuNavHandler | null = null;
 let activeStashNavHandler: MenuNavHandler | null = null;
 let activeNpcNavHandler: MenuNavHandler | null = null;
+let activeClassSelectNavHandler: MenuNavHandler | null = null;
 
 export function registerInventoryNavHandler(handler: MenuNavHandler | null): void {
   activeMenuNavHandler = handler;
@@ -57,6 +59,14 @@ export function dispatchNpcNav(events: MenuNavEvents): void {
   activeNpcNavHandler?.(events);
 }
 
+export function registerClassSelectNavHandler(handler: MenuNavHandler | null): void {
+  activeClassSelectNavHandler = handler;
+}
+
+export function dispatchClassSelectNav(events: MenuNavEvents): void {
+  activeClassSelectNavHandler?.(events);
+}
+
 export const MIN_CAMERA_ZOOM = 0.6;
 export const MAX_CAMERA_ZOOM = 1.8;
 export const DEFAULT_CAMERA_ZOOM = 1.0;
@@ -64,13 +74,14 @@ const CAMERA_ZOOM_STEP = 0.15;
 
 interface GameStore {
   snapshot: UiSnapshot;
-  savedRun: RunSaveData | null;
+  savedRuns: RunSaveData[];
   mapRuns: MapRunRecord[];
   showMapStats: boolean;
   confirmDialogOpen: boolean;
   cameraZoom: number;
   setSnapshot: (snapshot: UiSnapshot) => void;
-  setSavedRun: (save: RunSaveData | null) => void;
+  setSavedRuns: (saves: RunSaveData[]) => void;
+  upsertSavedRun: (save: RunSaveData) => void;
   setMapRuns: (runs: MapRunRecord[]) => void;
   upsertMapRun: (run: MapRunRecord) => void;
   setShowMapStats: (show: boolean) => void;
@@ -79,9 +90,10 @@ interface GameStore {
   resetCameraZoom: () => void;
   clearMapRuns: () => void;
   selectClass: (classId: ClassId) => void;
-  startGame: (classId?: ClassId) => void;
-  continueSavedRun: () => void;
-  deleteSavedRun: () => void;
+  startGame: (classId?: ClassId, characterName?: string) => void;
+  continueSavedRun: (saveId?: string) => void;
+  deleteSavedRun: (saveId: string) => void;
+  renameSavedRun: (saveId: string, name: string) => void;
   respawn: () => void;
   continueEndless: () => void;
   toggleMute: () => void;
@@ -115,13 +127,20 @@ interface GameStore {
 
 export const useGameStore = create<GameStore>((set, get) => ({
   snapshot: gameEngine.getSnapshot(),
-  savedRun: null,
+  savedRuns: [],
   mapRuns: [],
   showMapStats: false,
   confirmDialogOpen: false,
   cameraZoom: DEFAULT_CAMERA_ZOOM,
   setSnapshot: (snapshot) => set({ snapshot }),
-  setSavedRun: (savedRun) => set({ savedRun }),
+  setSavedRuns: (savedRuns) => set({ savedRuns }),
+  upsertSavedRun: (save) =>
+    set((state) => {
+      const filtered = state.savedRuns.filter((r) => r.id !== save.id);
+      const next = [save, ...filtered];
+      next.sort((a, b) => b.savedAt - a.savedAt);
+      return { savedRuns: next };
+    }),
   setMapRuns: (mapRuns) => set({ mapRuns }),
   upsertMapRun: (run) =>
     set((state) => {
@@ -147,14 +166,25 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ mapRuns: [] });
   },
   selectClass: (classId) => gameEngine.selectClass(classId),
-  startGame: (classId) => gameEngine.startGame(classId),
-  continueSavedRun: () => {
-    const save = get().savedRun;
-    if (save) gameEngine.loadFromSave(save);
+  startGame: (classId, characterName) => gameEngine.startGame(classId, 1, false, characterName),
+  continueSavedRun: (saveId) => {
+    const runs = get().savedRuns;
+    const target = saveId ? runs.find((r) => r.id === saveId) : runs[0];
+    if (target) gameEngine.loadFromSave(target);
   },
-  deleteSavedRun: () => {
-    void clearRunFromDb();
-    set({ savedRun: null });
+  deleteSavedRun: (saveId) => {
+    void deleteRunFromDb(saveId);
+    set((state) => ({
+      savedRuns: state.savedRuns.filter((r) => r.id !== saveId),
+    }));
+  },
+  renameSavedRun: (saveId, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    void renameRunInDb(saveId, trimmed);
+    set((state) => ({
+      savedRuns: state.savedRuns.map((r) => (r.id === saveId ? { ...r, name: trimmed } : r)),
+    }));
   },
   respawn: () => gameEngine.respawn(),
   continueEndless: () => gameEngine.continueEndless(),
@@ -192,24 +222,24 @@ gameEngine.subscribe((snapshot) => {
 });
 
 gameEngine.setOnSaveUpdated((save) => {
-  useGameStore.getState().setSavedRun(save);
+  useGameStore.getState().upsertSavedRun(save);
 });
 
 gameEngine.setOnMapRunUpdated((run) => {
   useGameStore.getState().upsertMapRun(run);
 });
 
-// Hydrate saved run, global stash & map run history from IndexedDB on startup
+// Hydrate saved runs, global stash & map run history from IndexedDB on startup
 void loadGlobalStashFromDb().then((stash) => {
   if (stash) {
     gameEngine.hydrateGlobalStash(stash.tabs);
   }
 });
 
-void loadRunFromDb().then((save) => {
-  if (save) {
-    useGameStore.getState().setSavedRun(save);
-    gameEngine.selectClass(save.classId);
+void loadAllRunsFromDb().then((saves) => {
+  useGameStore.getState().setSavedRuns(saves);
+  if (saves.length > 0) {
+    gameEngine.selectClass(saves[0].classId);
   }
 });
 

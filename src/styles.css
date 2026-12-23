@@ -1664,16 +1664,68 @@ kbd {
   color: #fef08a;
 }
 
-/* ---------- Saved Run Banner on Class Select ---------- */
-.saved-run-banner {
+/* ---------- Saved Characters List on Class Select ---------- */
+.saved-runs-section {
   margin-bottom: 18px;
-  padding: 14px 18px;
+  padding: 12px 14px;
+  border-color: rgba(197, 159, 99, 0.55);
+}
+
+.saved-runs-section.section-focused {
+  border-color: rgba(235, 198, 128, 0.9);
+}
+
+.saved-runs-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  margin-bottom: 8px;
   flex-wrap: wrap;
-  border-color: rgba(197, 159, 99, 0.75);
+}
+
+.saved-runs-hint {
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.saved-runs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 224px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.saved-run-row {
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(197, 159, 99, 0.25);
+  background: rgba(12, 14, 20, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.saved-run-row:hover {
+  border-color: rgba(197, 159, 99, 0.55);
+  background: rgba(20, 23, 33, 0.86);
+}
+
+.saved-run-row.selected {
+  border-color: var(--accent, var(--bronze-bright));
+  background: rgba(26, 29, 42, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.saved-run-info {
+  min-width: 0;
+  flex: 1 1 280px;
 }
 
 .saved-run-eyebrow {
@@ -1681,13 +1733,34 @@ kbd {
   font-size: 10px;
   letter-spacing: 0.16em;
   color: var(--bronze-bright);
-  margin-bottom: 3px;
 }
 
 .saved-run-title {
-  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
   color: #f3e5c8;
   font-weight: 600;
+}
+
+.saved-run-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.saved-run-class-tag {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.saved-run-time {
+  font-size: 11px;
+  font-weight: 400;
+  color: #8b93a7;
 }
 
 .saved-run-meta {
@@ -1699,7 +1772,59 @@ kbd {
 .saved-run-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+}
+
+.saved-run-continue-btn {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.saved-run-delete-btn:hover {
+  border-color: rgba(239, 68, 68, 0.7);
+  color: #fca5a5;
+}
+
+.saved-run-rename-input,
+.char-name-input {
+  background: rgba(9, 11, 16, 0.9);
+  border: 1px solid rgba(197, 159, 99, 0.5);
+  border-radius: 4px;
+  color: #f3e5c8;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 4px 8px;
+  outline: none;
+}
+
+.saved-run-rename-input:focus,
+.char-name-input:focus {
+  border-color: var(--bronze-bright);
+}
+
+.new-char-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.char-name-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #b7becf;
+}
+
+.char-name-input {
+  width: 220px;
+}
+
+.class-card.chosen-dim {
+  border-color: rgba(197, 159, 99, 0.45);
 }
 
 /* ---------- Map Statistics Log Modal ---------- */

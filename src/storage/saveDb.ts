@@ -10,7 +10,10 @@ import type {
 } from '../sim/types';
 
 export interface RunSaveData {
+  id: string;
+  name: string;
   version: 1;
+  createdAt?: number;
   savedAt: number;
   classId: ClassId;
   level: number;
@@ -43,12 +46,39 @@ export interface GlobalStashData {
 }
 
 const DB_NAME = 'ashen-path-db';
-const DB_VERSION = 4;
-const SAVES_STORE = 'saves';
+const DB_VERSION = 5;
+const LEGACY_SAVES_STORE = 'saves';
+const SAVE_SLOTS_STORE = 'save_slots';
 const MAP_RUNS_STORE = 'map_runs';
 const STASH_STORE = 'stash';
-const ACTIVE_KEY = 'active-run';
+const LEGACY_ACTIVE_KEY = 'active-run';
 const GLOBAL_STASH_KEY = 'global-stash';
+
+export function createSaveId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `save-${crypto.randomUUID()}`;
+  }
+  return `save-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function defaultNameForClass(classId: ClassId): string {
+  return classId.charAt(0).toUpperCase() + classId.slice(1);
+}
+
+function normalizeSave(raw: Partial<RunSaveData>, fallbackId?: string): RunSaveData | null {
+  if (!raw || raw.version !== 1 || !raw.classId) return null;
+  const savedAt = typeof raw.savedAt === 'number' ? raw.savedAt : Date.now();
+  return {
+    ...(raw as RunSaveData),
+    id: raw.id && typeof raw.id === 'string' ? raw.id : (fallbackId ?? createSaveId()),
+    name:
+      raw.name && typeof raw.name === 'string' && raw.name.trim().length > 0
+        ? raw.name.trim()
+        : defaultNameForClass(raw.classId),
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : savedAt,
+    savedAt,
+  };
+}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -61,8 +91,12 @@ function openDb(): Promise<IDBDatabase> {
 
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(SAVES_STORE)) {
-        db.createObjectStore(SAVES_STORE);
+      if (!db.objectStoreNames.contains(LEGACY_SAVES_STORE)) {
+        db.createObjectStore(LEGACY_SAVES_STORE);
+      }
+      if (!db.objectStoreNames.contains(SAVE_SLOTS_STORE)) {
+        const slots = db.createObjectStore(SAVE_SLOTS_STORE, { keyPath: 'id' });
+        slots.createIndex('savedAt', 'savedAt', { unique: false });
       }
       if (!db.objectStoreNames.contains(MAP_RUNS_STORE)) {
         const runs = db.createObjectStore(MAP_RUNS_STORE, { keyPath: 'id' });
@@ -80,10 +114,12 @@ function openDb(): Promise<IDBDatabase> {
 
 export async function saveRunToDb(data: RunSaveData): Promise<void> {
   try {
+    const normalized = normalizeSave(data);
+    if (!normalized) return;
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(SAVES_STORE, 'readwrite');
-      tx.objectStore(SAVES_STORE).put(data, ACTIVE_KEY);
+      const tx = db.transaction(SAVE_SLOTS_STORE, 'readwrite');
+      tx.objectStore(SAVE_SLOTS_STORE).put(normalized);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to write save.'));
     });
@@ -93,37 +129,97 @@ export async function saveRunToDb(data: RunSaveData): Promise<void> {
   }
 }
 
-export async function loadRunFromDb(): Promise<RunSaveData | null> {
+export async function loadAllRunsFromDb(): Promise<RunSaveData[]> {
   try {
     const db = await openDb();
-    const data = await new Promise<RunSaveData | null>((resolve, reject) => {
-      const tx = db.transaction(SAVES_STORE, 'readonly');
-      const req = tx.objectStore(SAVES_STORE).get(ACTIVE_KEY);
-      req.onsuccess = () => {
-        const val = req.result as RunSaveData | undefined;
-        resolve(val && val.version === 1 ? val : null);
+    const stores = db.objectStoreNames.contains(LEGACY_SAVES_STORE)
+      ? [SAVE_SLOTS_STORE, LEGACY_SAVES_STORE]
+      : [SAVE_SLOTS_STORE];
+
+    const rows = await new Promise<RunSaveData[]>((resolve, reject) => {
+      const tx = db.transaction(stores, 'readwrite');
+      const slotStore = tx.objectStore(SAVE_SLOTS_STORE);
+      const allReq = slotStore.getAll();
+
+      let slotSaves: RunSaveData[] = [];
+      let legacyMigrated: RunSaveData | null = null;
+
+      allReq.onsuccess = () => {
+        const rawList = (allReq.result as Partial<RunSaveData>[]) ?? [];
+        slotSaves = rawList
+          .map((item) => normalizeSave(item))
+          .filter((item): item is RunSaveData => item !== null);
+
+        if (db.objectStoreNames.contains(LEGACY_SAVES_STORE)) {
+          const legacyStore = tx.objectStore(LEGACY_SAVES_STORE);
+          const legacyReq = legacyStore.get(LEGACY_ACTIVE_KEY);
+          legacyReq.onsuccess = () => {
+            const legacyRaw = legacyReq.result as Partial<RunSaveData> | undefined;
+            if (legacyRaw) {
+              const migrated = normalizeSave(legacyRaw, 'legacy-active-run');
+              if (migrated && !slotSaves.some((s) => s.id === migrated.id)) {
+                slotStore.put(migrated);
+                legacyMigrated = migrated;
+              }
+              legacyStore.delete(LEGACY_ACTIVE_KEY);
+            }
+          };
+        }
       };
-      req.onerror = () => reject(req.error ?? new Error('Failed to read save.'));
+
+      tx.oncomplete = () => {
+        const combined = legacyMigrated ? [legacyMigrated, ...slotSaves] : slotSaves;
+        combined.sort((a, b) => b.savedAt - a.savedAt);
+        resolve(combined);
+      };
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to read saves.'));
     });
+
     db.close();
-    return data;
+    return rows;
   } catch {
-    return null;
+    return [];
   }
 }
 
-export async function clearRunFromDb(): Promise<void> {
+export async function deleteRunFromDb(id: string): Promise<void> {
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(SAVES_STORE, 'readwrite');
-      tx.objectStore(SAVES_STORE).delete(ACTIVE_KEY);
+      const tx = db.transaction(SAVE_SLOTS_STORE, 'readwrite');
+      tx.objectStore(SAVE_SLOTS_STORE).delete(id);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Failed to clear save.'));
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to delete save.'));
     });
     db.close();
   } catch {
     // Ignore
+  }
+}
+
+export async function renameRunInDb(id: string, name: string): Promise<RunSaveData | null> {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  try {
+    const db = await openDb();
+    const updated = await new Promise<RunSaveData | null>((resolve, reject) => {
+      const tx = db.transaction(SAVE_SLOTS_STORE, 'readwrite');
+      const store = tx.objectStore(SAVE_SLOTS_STORE);
+      const req = store.get(id);
+      let nextRecord: RunSaveData | null = null;
+      req.onsuccess = () => {
+        const existing = normalizeSave(req.result as Partial<RunSaveData>);
+        if (!existing) return;
+        nextRecord = { ...existing, name: trimmed };
+        store.put(nextRecord);
+      };
+      tx.oncomplete = () => resolve(nextRecord);
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to rename save.'));
+    });
+    db.close();
+    return updated;
+  } catch {
+    return null;
   }
 }
 
@@ -202,7 +298,7 @@ export async function loadGlobalStashFromDb(): Promise<GlobalStashData | null> {
         const val = req.result as GlobalStashData | undefined;
         resolve(val && val.version === 1 && Array.isArray(val.tabs) ? val : null);
       };
-      req.onerror = () => reject(req.error ?? new Error('Failed to read global stash.'));
+      req.onerror = () => reject(tx.error ?? new Error('Failed to read global stash.'));
     });
     db.close();
     return data;

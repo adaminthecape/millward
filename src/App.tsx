@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { IsoRenderer } from './render/isoRenderer';
-import { CLASS_LIST } from './sim/data/classes';
 import { InputManager } from './sim/input/inputManager';
 import { ClassSelect } from './ui/ClassSelect';
 import { GameHud } from './ui/GameHud';
 import { MapStatsModal } from './ui/MapStatsModal';
 import {
+  dispatchClassSelectNav,
   dispatchInventoryNav,
   dispatchNpcNav,
   dispatchStashNav,
@@ -17,7 +17,7 @@ import {
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const snapshot = useGameStore((s) => s.snapshot);
-  const savedRun = useGameStore((s) => s.savedRun);
+  const savedRuns = useGameStore((s) => s.savedRuns);
   const mapRuns = useGameStore((s) => s.mapRuns);
   const showMapStats = useGameStore((s) => s.showMapStats);
   const setShowMapStats = useGameStore((s) => s.setShowMapStats);
@@ -29,6 +29,7 @@ export function App() {
   const startGame = useGameStore((s) => s.startGame);
   const continueSavedRun = useGameStore((s) => s.continueSavedRun);
   const deleteSavedRun = useGameStore((s) => s.deleteSavedRun);
+  const renameSavedRun = useGameStore((s) => s.renameSavedRun);
   const respawn = useGameStore((s) => s.respawn);
   const continueEndless = useGameStore((s) => s.continueEndless);
   const toggleMute = useGameStore((s) => s.toggleMute);
@@ -90,17 +91,19 @@ export function App() {
           }
         } else if (gameEngine.screen === 'class-select') {
           const nav = input.pollMenuNav(dt);
-          if (nav.left || nav.right) {
-            const idx = CLASS_LIST.findIndex((c) => c.id === gameEngine.selectedClassId);
-            const delta = nav.right ? 1 : -1;
-            const next = CLASS_LIST[(idx + delta + CLASS_LIST.length) % CLASS_LIST.length];
-            gameEngine.selectClass(next.id);
-          }
-          if (nav.confirm && !useGameStore.getState().savedRun) {
-            gameEngine.startGame(gameEngine.selectedClassId);
-          }
-          if (nav.actionY && useGameStore.getState().savedRun) {
-            useGameStore.getState().continueSavedRun();
+          if (
+            nav.left ||
+            nav.right ||
+            nav.up ||
+            nav.down ||
+            nav.confirm ||
+            nav.cancel ||
+            nav.actionX ||
+            nav.actionY ||
+            nav.lb ||
+            nav.rb
+          ) {
+            dispatchClassSelectNav(nav);
           }
           const pads = navigator.getGamepads ? navigator.getGamepads() : [];
           const activePad = Array.from(pads).find((p) => p && p.connected) ?? null;
@@ -224,12 +227,13 @@ export function App() {
           selectedClassId={snapshot.selectedClassId}
           inputMode={snapshot.inputMode}
           gamepadConnected={snapshot.gamepadConnected}
-          savedRun={savedRun}
+          savedRuns={savedRuns}
           mapRunsCount={mapRuns.length}
           onSelect={selectClass}
           onConfirm={startGame}
           onContinueSave={continueSavedRun}
           onDeleteSave={deleteSavedRun}
+          onRenameSave={renameSavedRun}
           onOpenMapStats={() => setShowMapStats(true)}
         />
       ) : (

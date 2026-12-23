@@ -1,5 +1,6 @@
 import { sfx } from '../audio/sfx';
 import {
+  createSaveId,
   saveGlobalStashToDb,
   saveMapRunToDb,
   saveRunToDb,
@@ -160,6 +161,9 @@ export class GameEngine {
     null;
   private campRespawnTimers = new Map<string, number>();
   private saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeSaveId: string | null = null;
+  private activeCharacterName = '';
+  private activeSaveCreatedAt = 0;
   private onSaveUpdated: ((save: RunSaveData) => void) | null = null;
   private onMapRunUpdated: ((run: MapRunRecord) => void) | null = null;
   private currentMapRun: MapRunRecord | null = null;
@@ -297,9 +301,21 @@ export class GameEngine {
     for (const [zoneId, encoded] of this.overworldExplored.entries()) {
       overworldExploredObj[zoneId] = encoded;
     }
+    const now = Date.now();
+    if (!this.activeSaveId) {
+      this.activeSaveId = createSaveId();
+    }
+    if (!this.activeSaveCreatedAt) {
+      this.activeSaveCreatedAt = now;
+    }
+    const fallbackName = CLASS_BY_ID[this.player.classId]?.name ?? this.player.classId;
+    const name = this.activeCharacterName.trim() || fallbackName;
     return {
+      id: this.activeSaveId,
+      name,
       version: 1,
-      savedAt: Date.now(),
+      createdAt: this.activeSaveCreatedAt,
+      savedAt: now,
       classId: this.player.classId,
       level: this.player.level,
       xp: this.player.xp,
@@ -336,7 +352,23 @@ export class GameEngine {
     }, 220);
   }
 
+  private flushPersist(): void {
+    if (this.screen !== 'playing') return;
+    if (this.saveDebounceTimer !== null) {
+      clearTimeout(this.saveDebounceTimer);
+      this.saveDebounceTimer = null;
+    }
+    const data = this.exportSaveData();
+    this.onSaveUpdated?.(data);
+    void saveRunToDb(data);
+  }
+
   loadFromSave(save: RunSaveData): void {
+    this.activeSaveId = save.id || createSaveId();
+    this.activeCharacterName =
+      save.name?.trim() || CLASS_BY_ID[save.classId]?.name || save.classId;
+    this.activeSaveCreatedAt = save.createdAt ?? save.savedAt ?? Date.now();
+    this.sanctuaryReturnPoint = null;
     this.selectedClassId = save.classId;
     this.equipped = {
       ...createEmptyEquipment(),
@@ -414,9 +446,14 @@ export class GameEngine {
     return repaired;
   }
 
-  startGame(classId?: ClassId, _mapIndex = 1, keepGear = false): void {
+  startGame(classId?: ClassId, _mapIndex = 1, keepGear = false, characterName?: string): void {
     if (classId) this.selectedClassId = classId;
     if (!keepGear) {
+      this.activeSaveId = createSaveId();
+      this.activeCharacterName =
+        characterName?.trim() || CLASS_BY_ID[this.selectedClassId]?.name || this.selectedClassId;
+      this.activeSaveCreatedAt = Date.now();
+      this.sanctuaryReturnPoint = null;
       this.equipped = createEmptyEquipment();
       this.equipped.leftHand = createStarterWeapon(this.selectedClassId);
       this.backpack = [];
@@ -1237,6 +1274,7 @@ export class GameEngine {
   }
 
   returnToClassSelect(): void {
+    this.flushPersist();
     this.finalizeCurrentMapRun('abandoned');
     this.screen = 'class-select';
     this.player.path = [];
