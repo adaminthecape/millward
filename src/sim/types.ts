@@ -34,6 +34,17 @@ export interface BaseStats {
   moveSpeed: number; // tiles per second
 }
 
+/** Resolved modifier bonuses (populated by Phase 4 equipment; defaults to 0/1 in Phase 2) */
+export interface CombatModifiers {
+  extraProjectiles: number;
+  extraPierce: number;
+  aoeMultiplier: number;
+  damageMultiplier: number;
+  cooldownMultiplier: number;
+  explodeOnDeath: boolean;
+  lifeOnKill: number;
+}
+
 export interface ClassDefinition {
   id: ClassId;
   name: string;
@@ -62,13 +73,117 @@ export interface PlayerState {
   classId: ClassId;
   pos: Vec2;
   vel: Vec2;
-  facingAngle: number; // radians in screen/world space
+  facingAngle: number; // radians in tile-space
   radius: number; // in tile units
   hp: number;
   maxHp: number;
+  armor: number;
+  power: number;
   moveSpeed: number;
+  invulnTimer: number;
+  hitFlashTimer: number;
+  isDead: boolean;
   path: Vec2[];
   clickTarget: Vec2 | null;
+}
+
+export type EnemyTier = 'normal' | 'magic' | 'rare';
+export type EnemyArchetype = 'shambler' | 'archer' | 'brute';
+export type EnemyModifier = 'swift' | 'volley' | 'nova' | 'juggernaut';
+
+export interface EnemyTelegraph {
+  kind: 'circle';
+  targetPos: Vec2;
+  radius: number;
+  elapsed: number;
+  duration: number;
+  damage: number;
+}
+
+export interface EnemyState {
+  id: number;
+  archetype: EnemyArchetype;
+  tier: EnemyTier;
+  name: string;
+  spriteId: string;
+  modifiers: EnemyModifier[];
+  pos: Vec2;
+  vel: Vec2;
+  knockbackVel: Vec2;
+  facingAngle: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  moveSpeed: number;
+  damage: number;
+  aggroRange: number;
+  attackRange: number;
+  attackCooldown: number;
+  attackTimer: number;
+  telegraph: EnemyTelegraph | null;
+  hitFlashTimer: number;
+  chillTimer: number;
+  burnTimer: number;
+  burnDps: number;
+  alerted: boolean;
+}
+
+export interface ProjectileState {
+  id: number;
+  owner: 'player' | 'enemy';
+  pos: Vec2;
+  vel: Vec2;
+  radius: number;
+  damage: number;
+  color: number;
+  life: number;
+  maxLife: number;
+  pierceLeft: number;
+  hitIds: Set<number>;
+  tags: SkillTag[];
+  applyBurn?: boolean;
+  applyChill?: boolean;
+  knockback?: number;
+}
+
+export interface AoEZoneState {
+  id: number;
+  owner: 'player' | 'enemy';
+  kind: 'instant' | 'delayed' | 'cone';
+  pos: Vec2;
+  radius: number;
+  angle: number;
+  coneHalfAngle: number;
+  damage: number;
+  color: number;
+  elapsed: number;
+  duration: number;
+  triggered: boolean;
+  tags: SkillTag[];
+  applyBurn?: boolean;
+  applyChill?: boolean;
+  knockback?: number;
+}
+
+export interface FloatingText {
+  id: number;
+  pos: Vec2;
+  text: string;
+  color: string;
+  age: number;
+  maxAge: number;
+  scale: number;
+}
+
+export interface ParticleState {
+  pos: Vec2;
+  vel: Vec2;
+  z: number;
+  vz: number;
+  color: number;
+  size: number;
+  age: number;
+  maxAge: number;
 }
 
 export type InputMode = 'keyboard' | 'gamepad';
@@ -108,6 +223,14 @@ export interface UiSkillState {
   xboxLabel: string;
 }
 
+export interface UiEnemyTarget {
+  name: string;
+  tier: EnemyTier;
+  modifiers: EnemyModifier[];
+  hp: number;
+  maxHp: number;
+}
+
 export interface UiSnapshot {
   screen: GameScreen;
   inputMode: InputMode;
@@ -117,10 +240,14 @@ export interface UiSnapshot {
   playerName: string;
   playerHp: number;
   playerMaxHp: number;
+  playerDead: boolean;
   playerPos: Vec2;
   mapName: string;
   regionName: string;
   skills: UiSkillState[];
   showMinimap: boolean;
   nearPortal: boolean;
+  enemiesRemaining: number;
+  enemiesTotal: number;
+  focusedEnemy: UiEnemyTarget | null;
 }

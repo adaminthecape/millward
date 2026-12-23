@@ -11,6 +11,7 @@ export function App() {
   const snapshot = useGameStore((s) => s.snapshot);
   const selectClass = useGameStore((s) => s.selectClass);
   const startGame = useGameStore((s) => s.startGame);
+  const respawn = useGameStore((s) => s.respawn);
   const returnToClassSelect = useGameStore((s) => s.returnToClassSelect);
 
   useEffect(() => {
@@ -47,7 +48,6 @@ export function App() {
           if (nav.confirm) {
             gameEngine.startGame(gameEngine.selectedClassId);
           }
-          // Keep input mode synced on class select too
           const pads = navigator.getGamepads ? navigator.getGamepads() : [];
           const activePad = Array.from(pads).find((p) => p && p.connected) ?? null;
           gameEngine.setInputMeta(
@@ -55,6 +55,13 @@ export function App() {
             Boolean(activePad),
             activePad ? activePad.id : null,
           );
+        } else if (gameEngine.player.isDead) {
+          const nav = input.pollMenuNav(dt);
+          if (nav.confirm) {
+            gameEngine.respawn();
+          } else if (nav.cancel) {
+            gameEngine.returnToClassSelect();
+          }
         } else {
           const intent = input.pollGameplay();
           gameEngine.step(dt, intent);
@@ -88,7 +95,11 @@ export function App() {
           onConfirm={startGame}
         />
       ) : (
-        <GameHud snapshot={snapshot} onChangeClass={returnToClassSelect} />
+        <GameHud
+          snapshot={snapshot}
+          onRespawn={respawn}
+          onChangeClass={returnToClassSelect}
+        />
       )}
     </div>
   );

@@ -140,6 +140,42 @@ export const ASSET_MANIFEST: Record<string, VisualAssetEntry> = {
       height: 37,
     },
   },
+  'enemy.shambler': {
+    id: 'enemy.shambler',
+    anchor: { x: 0.5, y: 0.85 },
+    fallback: {
+      kind: 'character',
+      bodyColor: 0x3d3a46,
+      cloakColor: 0x6b7280,
+      accentColor: 0xef4444,
+      headColor: 0x9ca3af,
+      height: 31,
+    },
+  },
+  'enemy.archer': {
+    id: 'enemy.archer',
+    anchor: { x: 0.5, y: 0.85 },
+    fallback: {
+      kind: 'character',
+      bodyColor: 0x4a2525,
+      cloakColor: 0xb91c1c,
+      accentColor: 0xfca5a5,
+      headColor: 0xd1d5db,
+      height: 33,
+    },
+  },
+  'enemy.brute': {
+    id: 'enemy.brute',
+    anchor: { x: 0.5, y: 0.85 },
+    fallback: {
+      kind: 'character',
+      bodyColor: 0x3f2e24,
+      cloakColor: 0x78350f,
+      accentColor: 0xf59e0b,
+      headColor: 0xa8a29e,
+      height: 44,
+    },
+  },
 };
 
 const loadedTextures = new Map<string, Texture>();

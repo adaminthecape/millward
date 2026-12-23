@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Text } from 'pixi.js';
 import {
   ASSET_MANIFEST,
   getLoadedTexture,
@@ -8,7 +8,7 @@ import {
 } from '../assets/manifest';
 import { CLASS_BY_ID } from '../sim/data/classes';
 import type { GameEngine } from '../sim/gameEngine';
-import type { TileKind, Vec2, WorldMap } from '../sim/types';
+import type { EnemyState, TileKind, Vec2, WorldMap } from '../sim/types';
 import {
   HALF_TILE_H,
   HALF_TILE_W,
@@ -32,10 +32,17 @@ function tileKindToAssetId(kind: TileKind): string {
   }
 }
 
+interface EnemyVisualNode {
+  container: Container;
+  bodyGraphics: Graphics;
+  hpBar: Graphics;
+}
+
 /**
  * PixiJS v8 2:1 Isometric Renderer:
- * - Renders floor tiles on a flat layer and extruded walls/pillars + player on a depth-sorted layer.
- * - Supports seamless sprite overrides via ASSET_MANIFEST with crisp procedural fallbacks.
+ * - Renders floor tiles, ground telegraphs/AoEs, depth-sorted walls/pillars/enemies/player,
+ *   projectiles, particles, and floating damage numbers.
+ * - Safe under React StrictMode async init/destroy.
  */
 export class IsoRenderer {
   private app: Application;
@@ -43,11 +50,18 @@ export class IsoRenderer {
   private floorLayer: Container;
   private overlayLayer: Container;
   private entityLayer: Container;
+  private vfxLayer: Container;
+  private textLayer: Container;
 
   private pathGraphics: Graphics;
   private portalGlow: Graphics;
+  private telegraphGraphics: Graphics;
+  private vfxGraphics: Graphics;
+
   private playerContainer: Container;
   private playerVisualClassId: string | null = null;
+  private enemyNodes = new Map<number, EnemyVisualNode>();
+  private textNodes = new Map<number, Text>();
 
   private cameraIso: Vec2 = { x: 0, y: 0 };
   private builtMapId: string | null = null;
@@ -62,9 +76,13 @@ export class IsoRenderer {
     this.overlayLayer = new Container();
     this.entityLayer = new Container();
     this.entityLayer.sortableChildren = true;
+    this.vfxLayer = new Container();
+    this.textLayer = new Container();
 
     this.pathGraphics = new Graphics();
     this.portalGlow = new Graphics();
+    this.telegraphGraphics = new Graphics();
+    this.vfxGraphics = new Graphics();
     this.playerContainer = new Container();
   }
 
@@ -96,10 +114,14 @@ export class IsoRenderer {
     this.worldContainer.addChild(this.floorLayer);
     this.worldContainer.addChild(this.overlayLayer);
     this.worldContainer.addChild(this.entityLayer);
+    this.worldContainer.addChild(this.vfxLayer);
+    this.worldContainer.addChild(this.textLayer);
 
     this.overlayLayer.addChild(this.pathGraphics);
     this.overlayLayer.addChild(this.portalGlow);
+    this.overlayLayer.addChild(this.telegraphGraphics);
     this.entityLayer.addChild(this.playerContainer);
+    this.vfxLayer.addChild(this.vfxGraphics);
 
     this.app.stage.addChild(this.worldContainer);
 
@@ -114,7 +136,6 @@ export class IsoRenderer {
     }
   }
 
-  /** Convert client viewport coordinates into logical tile coordinates */
   screenToTile(clientX: number, clientY: number): Vec2 | null {
     const rect = this.app.canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return null;
@@ -128,12 +149,12 @@ export class IsoRenderer {
 
   private buildMapVisuals(map: WorldMap): void {
     this.floorLayer.removeChildren();
-    // Keep playerContainer, clear old walls/pillars
     for (const child of [...this.entityLayer.children]) {
       if (child !== this.playerContainer) {
         this.entityLayer.removeChild(child);
       }
     }
+    this.enemyNodes.clear();
 
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
@@ -142,7 +163,6 @@ export class IsoRenderer {
 
         const iso = tileToIso(x + 0.5, y + 0.5);
 
-        // Always draw floor underneath walls/pillars too for clean seams
         const floorEntry = ASSET_MANIFEST[tileKindToAssetId(
           kind === 'wall' || kind === 'pillar' ? 'floor' : kind,
         )];
@@ -176,10 +196,8 @@ export class IsoRenderer {
     const style = entry.fallback as TileFallbackStyle;
     const g = new Graphics();
 
-    // Subtle checkerboard variation on floor tiles
     const isAlt = (tx + ty) % 2 === 1;
-    const topColor =
-      assetId === 'ashen.floor' && isAlt ? 0x2a303d : style.topColor;
+    const topColor = assetId === 'ashen.floor' && isAlt ? 0x2a303d : style.topColor;
     const h = style.elevation;
     const isPillar = assetId === 'ashen.pillar';
     const inset = isPillar ? 0.65 : 1.0;
@@ -187,20 +205,19 @@ export class IsoRenderer {
     const w = HALF_TILE_W * inset;
     const th = HALF_TILE_H * inset;
 
-    // Top diamond face (shifted up by elevation h)
     g.poly([0, -th - h, w, -h, 0, th - h, -w, -h])
       .fill(topColor)
       .stroke({ color: style.strokeColor, width: 1, alpha: 0.65 });
 
-    // Left extruded face
     g.poly([-w, -h, 0, th - h, 0, th, -w, 0]).fill(style.leftColor);
-
-    // Right extruded face
     g.poly([0, th - h, w, -h, w, 0, 0, th]).fill(style.rightColor);
 
     if (style.accentGlow) {
-      g.ellipse(0, -h, w * 0.52, th * 0.52)
-        .stroke({ color: style.accentGlow, width: 2, alpha: 0.85 });
+      g.ellipse(0, -h, w * 0.52, th * 0.52).stroke({
+        color: style.accentGlow,
+        width: 2,
+        alpha: 0.85,
+      });
     }
 
     return g;
@@ -213,7 +230,6 @@ export class IsoRenderer {
     const entry = ASSET_MANIFEST[assetId];
     const texture = getLoadedTexture(assetId);
 
-    // Contact shadow
     const shadow = new Graphics();
     shadow.ellipse(0, 2, 16, 8).fill({ color: 0x000000, alpha: 0.45 });
     this.playerContainer.addChild(shadow);
@@ -227,12 +243,10 @@ export class IsoRenderer {
       const style = entry.fallback as EntityFallbackStyle;
       const body = new Graphics();
 
-      // Subtle class aura ring on ground
       body
         .ellipse(0, 0, 18, 9)
         .stroke({ color: style.cloakColor, width: 1.5, alpha: 0.55 });
 
-      // Cloak / torso silhouette
       body
         .poly([
           -11, -6,
@@ -245,18 +259,20 @@ export class IsoRenderer {
         .fill(style.bodyColor)
         .stroke({ color: style.cloakColor, width: 2 });
 
-      // Shoulder mantle accent
       body
-        .poly([-10, -style.height + 13, 0, -style.height + 18, 10, -style.height + 13, 0, -style.height + 8])
+        .poly([
+          -10, -style.height + 13,
+          0, -style.height + 18,
+          10, -style.height + 13,
+          0, -style.height + 8,
+        ])
         .fill(style.cloakColor);
 
-      // Head
       body
         .circle(0, -style.height + 2, 7.5)
         .fill(style.headColor)
         .stroke({ color: 0x111827, width: 1.5 });
 
-      // Class emblem crest on head/hood
       body
         .poly([-6, -style.height - 2, 0, -style.height - 9, 6, -style.height - 2])
         .fill(style.accentColor);
@@ -265,6 +281,87 @@ export class IsoRenderer {
     }
 
     this.playerVisualClassId = classId;
+  }
+
+  private getOrCreateEnemyNode(enemy: EnemyState): EnemyVisualNode {
+    const existing = this.enemyNodes.get(enemy.id);
+    if (existing) return existing;
+
+    const container = new Container();
+    const shadow = new Graphics();
+    const scale = enemy.tier === 'rare' ? 1.28 : enemy.tier === 'magic' ? 1.08 : 1.0;
+    shadow.ellipse(0, 2, 15 * scale, 7.5 * scale).fill({ color: 0x000000, alpha: 0.45 });
+    container.addChild(shadow);
+
+    const bodyGraphics = new Graphics();
+    container.addChild(bodyGraphics);
+
+    const hpBar = new Graphics();
+    container.addChild(hpBar);
+
+    this.entityLayer.addChild(container);
+    const node: EnemyVisualNode = { container, bodyGraphics, hpBar };
+    this.enemyNodes.set(enemy.id, node);
+    return node;
+  }
+
+  private drawEnemyBody(node: EnemyVisualNode, enemy: EnemyState): void {
+    const entry = ASSET_MANIFEST[enemy.spriteId] ?? ASSET_MANIFEST['enemy.shambler'];
+    const style = entry.fallback as EntityFallbackStyle;
+    const scale = enemy.tier === 'rare' ? 1.28 : enemy.tier === 'magic' ? 1.08 : 1.0;
+    const h = style.height * scale;
+    const w = (enemy.archetype === 'brute' ? 14 : 10) * scale;
+
+    const tierColor =
+      enemy.tier === 'rare' ? 0xfacc15 : enemy.tier === 'magic' ? 0x60a5fa : 0x64748b;
+
+    const g = node.bodyGraphics;
+    g.clear();
+
+    // Tier aura ring
+    if (enemy.tier === 'rare') {
+      const pulse = 1 + Math.sin(this.elapsed * 5) * 0.08;
+      g.ellipse(0, 0, 22 * scale * pulse, 11 * scale * pulse)
+        .fill({ color: 0xfacc15, alpha: 0.14 })
+        .stroke({ color: 0xfacc15, width: 2, alpha: 0.85 });
+    } else if (enemy.tier === 'magic') {
+      g.ellipse(0, 0, 18 * scale, 9 * scale)
+        .stroke({ color: 0x60a5fa, width: 1.5, alpha: 0.7 });
+    }
+
+    const isFlash = enemy.hitFlashTimer > 0;
+    const isChilled = enemy.chillTimer > 0;
+    const fillCol = isFlash ? 0xffffff : isChilled ? 0x38bdf8 : style.bodyColor;
+    const trimCol = isFlash ? 0xffffff : enemy.tier === 'normal' ? style.cloakColor : tierColor;
+
+    // Torso
+    g.poly([-w, -5, -w * 0.85, -h + 10, 0, -h + 5, w * 0.85, -h + 10, w, -5, 0, 0])
+      .fill(fillCol)
+      .stroke({ color: trimCol, width: enemy.tier === 'rare' ? 2.5 : 1.8 });
+
+    // Head
+    g.circle(0, -h + 2, (enemy.archetype === 'brute' ? 8.5 : 6.5) * scale)
+      .fill(isFlash ? 0xffffff : style.headColor)
+      .stroke({ color: 0x0f172a, width: 1.5 });
+
+    // Burning ember indicator
+    if (enemy.burnTimer > 0) {
+      g.circle(0, -h * 0.5, 4).fill({ color: 0xf97316, alpha: 0.85 });
+    }
+
+    // Overhead HP bar (always for Rare/Magic, or when damaged)
+    const hpG = node.hpBar;
+    hpG.clear();
+    if (enemy.tier !== 'normal' || enemy.hp < enemy.maxHp) {
+      const barW = enemy.tier === 'rare' ? 46 : 32;
+      const barH = enemy.tier === 'rare' ? 6 : 4;
+      const topY = -h - 16;
+      const pct = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
+      hpG.rect(-barW / 2 - 1, topY - 1, barW + 2, barH + 2).fill({ color: 0x090d16, alpha: 0.85 });
+      hpG.rect(-barW / 2, topY, barW * pct, barH).fill(
+        enemy.tier === 'rare' ? 0xfacc15 : enemy.tier === 'magic' ? 0x60a5fa : 0xef4444,
+      );
+    }
   }
 
   render(engine: GameEngine, dt: number): void {
@@ -280,27 +377,54 @@ export class IsoRenderer {
       this.rebuildPlayerVisual(engine.player.classId);
     }
 
-    // Update player position & depth sorting
+    // Update player position, hit flash, & depth sorting
     const playerIso = tileToIso(engine.player.pos.x, engine.player.pos.y);
     const moving = Math.hypot(engine.player.vel.x, engine.player.vel.y) > 0.2;
     const bob = moving ? Math.abs(Math.sin(this.elapsed * 14)) * 3.5 : 0;
 
+    this.playerContainer.visible = !engine.player.isDead;
+    this.playerContainer.alpha = engine.player.hitFlashTimer > 0 ? 0.55 : 1.0;
     this.playerContainer.position.set(playerIso.x, playerIso.y - 6 - bob);
     this.playerContainer.zIndex = isoDepth(engine.player.pos.x, engine.player.pos.y, 10);
 
-    // Smooth camera follow
+    // Smooth camera follow + screen shake
     const lerp = 1 - Math.exp(-8.5 * Math.min(dt, 0.05));
     this.cameraIso.x += (playerIso.x - this.cameraIso.x) * lerp;
     this.cameraIso.y += (playerIso.y - this.cameraIso.y) * lerp;
 
+    const shakeMag = engine.screenShake * 10;
+    const shakeX = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
+    const shakeY = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
+
     const screenW = this.app.screen.width;
     const screenH = this.app.screen.height;
     this.worldContainer.position.set(
-      Math.round(screenW / 2 - this.cameraIso.x),
-      Math.round(screenH / 2 - this.cameraIso.y),
+      Math.round(screenW / 2 - this.cameraIso.x + shakeX),
+      Math.round(screenH / 2 - this.cameraIso.y + shakeY),
     );
 
-    // Draw active click-to-move path + click ripple
+    // Sync enemy visuals
+    const aliveIds = new Set<number>();
+    for (const enemy of engine.enemies) {
+      aliveIds.add(enemy.id);
+      const node = this.getOrCreateEnemyNode(enemy);
+      const eIso = tileToIso(enemy.pos.x, enemy.pos.y);
+      const eMoving = Math.hypot(enemy.vel.x, enemy.vel.y) > 0.2;
+      const eBob = eMoving ? Math.abs(Math.sin(this.elapsed * 11 + enemy.id)) * 2.5 : 0;
+      node.container.position.set(eIso.x, eIso.y - 6 - eBob);
+      node.container.zIndex = isoDepth(enemy.pos.x, enemy.pos.y, 10);
+      this.drawEnemyBody(node, enemy);
+    }
+
+    for (const [id, node] of this.enemyNodes) {
+      if (!aliveIds.has(id)) {
+        this.entityLayer.removeChild(node.container);
+        node.container.destroy({ children: true });
+        this.enemyNodes.delete(id);
+      }
+    }
+
+    // Draw click-to-move path + click ripple
     this.pathGraphics.clear();
     if (engine.player.path.length > 0) {
       this.pathGraphics.moveTo(playerIso.x, playerIso.y - 6);
@@ -334,5 +458,132 @@ export class IsoRenderer {
       .ellipse(portalIso.x, portalIso.y - 10, 20 * pulse, 10 * pulse)
       .fill({ color: 0x8b5cf6, alpha: 0.28 })
       .stroke({ color: 0xc4b5fd, width: 2, alpha: 0.9 });
+
+    // Ground telegraphs (enemy slams/novas) & player AoE zones
+    this.telegraphGraphics.clear();
+    for (const enemy of engine.enemies) {
+      if (!enemy.telegraph) continue;
+      const tg = enemy.telegraph;
+      const tIso = tileToIso(tg.targetPos.x, tg.targetPos.y);
+      const rx = tg.radius * HALF_TILE_W * 1.35;
+      const ry = tg.radius * HALF_TILE_H * 1.35;
+      const progress = Math.min(1, tg.elapsed / tg.duration);
+
+      // Outer warning ring
+      this.telegraphGraphics
+        .ellipse(tIso.x, tIso.y - 6, rx, ry)
+        .fill({ color: 0xef4444, alpha: 0.14 })
+        .stroke({ color: 0xf87171, width: 2, alpha: 0.85 });
+
+      // Inner filling progress ring
+      this.telegraphGraphics
+        .ellipse(tIso.x, tIso.y - 6, rx * progress, ry * progress)
+        .fill({ color: 0xef4444, alpha: 0.34 });
+    }
+
+    for (const zone of engine.aoeZones) {
+      const zIso = tileToIso(zone.pos.x, zone.pos.y);
+      const progress = Math.min(1, zone.elapsed / zone.duration);
+      const rx = zone.radius * HALF_TILE_W * 1.35;
+      const ry = zone.radius * HALF_TILE_H * 1.35;
+
+      if (zone.kind === 'delayed') {
+        const impactPct = Math.min(1, zone.elapsed / (zone.duration * 0.72));
+        this.telegraphGraphics
+          .ellipse(zIso.x, zIso.y - 6, rx, ry)
+          .fill({ color: zone.color, alpha: zone.triggered ? (1 - progress) * 0.55 : 0.14 })
+          .stroke({ color: zone.color, width: 2, alpha: 0.9 });
+        if (!zone.triggered) {
+          this.telegraphGraphics
+            .ellipse(zIso.x, zIso.y - 6, rx * impactPct, ry * impactPct)
+            .fill({ color: zone.color, alpha: 0.32 });
+        }
+      } else if (zone.kind === 'cone') {
+        // Draw isometric slash arc polygon
+        const pts: number[] = [zIso.x, zIso.y - 6];
+        const segs = 10;
+        for (let s = 0; s <= segs; s++) {
+          const a = zone.angle - zone.coneHalfAngle + (s / segs) * zone.coneHalfAngle * 2;
+          const p = tileToIso(
+            zone.pos.x + Math.cos(a) * zone.radius,
+            zone.pos.y + Math.sin(a) * zone.radius,
+          );
+          pts.push(p.x, p.y - 6);
+        }
+        this.telegraphGraphics
+          .poly(pts)
+          .fill({ color: zone.color, alpha: (1 - progress) * 0.45 })
+          .stroke({ color: 0xfef3c7, width: 2, alpha: (1 - progress) * 0.9 });
+      } else {
+        // Instant expanding ring
+        const expand = 0.35 + progress * 0.65;
+        this.telegraphGraphics
+          .ellipse(zIso.x, zIso.y - 6, rx * expand, ry * expand)
+          .fill({ color: zone.color, alpha: (1 - progress) * 0.28 })
+          .stroke({ color: zone.color, width: 3, alpha: (1 - progress) * 0.95 });
+      }
+    }
+
+    // Projectiles & Particles
+    this.vfxGraphics.clear();
+    for (const proj of engine.projectiles) {
+      const pIso = tileToIso(proj.pos.x, proj.pos.y);
+      const tailIso = tileToIso(
+        proj.pos.x - proj.vel.x * 0.035,
+        proj.pos.y - proj.vel.y * 0.035,
+      );
+
+      this.vfxGraphics
+        .moveTo(tailIso.x, tailIso.y - 18)
+        .lineTo(pIso.x, pIso.y - 18)
+        .stroke({ color: proj.color, width: proj.radius > 0.25 ? 5 : 3, alpha: 0.85 });
+
+      this.vfxGraphics
+        .circle(pIso.x, pIso.y - 18, proj.radius > 0.25 ? 5.5 : 4)
+        .fill(0xffffff)
+        .stroke({ color: proj.color, width: 2 });
+    }
+
+    for (const part of engine.particles) {
+      const pIso = tileToIso(part.pos.x, part.pos.y);
+      const alpha = Math.max(0, 1 - part.age / part.maxAge);
+      this.vfxGraphics
+        .circle(pIso.x, pIso.y - 6 - part.z, part.size * alpha)
+        .fill({ color: part.color, alpha });
+    }
+
+    // Floating Damage Numbers
+    const activeTextIds = new Set<number>();
+    for (const ft of engine.floatingTexts) {
+      activeTextIds.add(ft.id);
+      let txt = this.textNodes.get(ft.id);
+      if (!txt) {
+        txt = new Text({
+          text: ft.text,
+          style: {
+            fontFamily: 'Inter, system-ui, sans-serif',
+            fontSize: Math.round(15 * ft.scale),
+            fontWeight: '800',
+            fill: ft.color,
+            stroke: { color: 0x090d16, width: 3 },
+          },
+        });
+        txt.anchor.set(0.5);
+        this.textLayer.addChild(txt);
+        this.textNodes.set(ft.id, txt);
+      }
+      const fIso = tileToIso(ft.pos.x, ft.pos.y);
+      const progress = ft.age / ft.maxAge;
+      txt.position.set(fIso.x, fIso.y - 38 - progress * 28);
+      txt.alpha = progress > 0.65 ? Math.max(0, 1 - (progress - 0.65) / 0.35) : 1;
+    }
+
+    for (const [id, txt] of this.textNodes) {
+      if (!activeTextIds.has(id)) {
+        this.textLayer.removeChild(txt);
+        txt.destroy();
+        this.textNodes.delete(id);
+      }
+    }
   }
 }

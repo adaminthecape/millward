@@ -2,12 +2,14 @@ import type { UiSnapshot } from '../sim/types';
 
 interface GameHudProps {
   snapshot: UiSnapshot;
+  onRespawn: () => void;
   onChangeClass: () => void;
 }
 
-export function GameHud({ snapshot, onChangeClass }: GameHudProps) {
+export function GameHud({ snapshot, onRespawn, onChangeClass }: GameHudProps) {
   const isGamepad = snapshot.inputMode === 'gamepad';
   const hpPct = Math.max(0, Math.min(100, (snapshot.playerHp / snapshot.playerMaxHp) * 100));
+  const target = snapshot.focusedEnemy;
 
   return (
     <div className="hud-layer">
@@ -17,8 +19,10 @@ export function GameHud({ snapshot, onChangeClass }: GameHudProps) {
           <div className="hud-region">{snapshot.regionName}</div>
           <div className="hud-map-name">{snapshot.mapName}</div>
           <div className="hud-coords">
-            Tile ({snapshot.playerPos.x.toFixed(1)}, {snapshot.playerPos.y.toFixed(1)}) ·{' '}
-            {snapshot.playerName}
+            {snapshot.playerName} · Monsters Remaining:{' '}
+            <strong>
+              {snapshot.enemiesRemaining} / {snapshot.enemiesTotal}
+            </strong>
           </div>
         </div>
 
@@ -27,6 +31,33 @@ export function GameHud({ snapshot, onChangeClass }: GameHudProps) {
         </button>
       </div>
 
+      {/* Top-Center PoE-style Enemy Target Frame */}
+      {target && !snapshot.playerDead && (
+        <div className={`hud-target-card tier-${target.tier}`}>
+          <div className="target-header">
+            <span className="target-name">{target.name}</span>
+            <span className="target-hp-num">
+              {target.hp} / {target.maxHp}
+            </span>
+          </div>
+          <div className="target-hp-track">
+            <div
+              className="target-hp-fill"
+              style={{ width: `${Math.max(0, Math.min(100, (target.hp / target.maxHp) * 100))}%` }}
+            />
+          </div>
+          {target.modifiers.length > 0 && (
+            <div className="target-mods">
+              {target.modifiers.map((mod) => (
+                <span key={mod} className="target-mod-pill">
+                  {mod}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Top-Right Input Mode & Compass */}
       <div className="hud-top-right">
         <div className="hud-mode-badge">
@@ -34,15 +65,15 @@ export function GameHud({ snapshot, onChangeClass }: GameHudProps) {
           {isGamepad ? 'Xbox / Controller' : 'Mouse & Keyboard'}
         </div>
         <div className="hud-objective">
-          Head <strong>Northwest (↖)</strong> to the Portal
+          Clear enemies &amp; head <strong>Northwest (↖)</strong>
         </div>
       </div>
 
       {/* Portal Proximity Banner */}
-      {snapshot.nearPortal && (
+      {snapshot.nearPortal && !snapshot.playerDead && (
         <div className="hud-portal-prompt">
           <span className="prompt-key">{isGamepad ? 'A' : 'F'}</span>
-          <span>Ashen Portal (Region transitions arrive in Phase 3)</span>
+          <span>Ashen Portal (Procedural NW maps arrive in Phase 3)</span>
         </div>
       )}
 
@@ -87,15 +118,39 @@ export function GameHud({ snapshot, onChangeClass }: GameHudProps) {
         <div className="hud-move-tip">
           {isGamepad ? (
             <>
-              <kbd>LS</kbd> Move · <kbd>B</kbd> Dash · <kbd>X/Y/RB</kbd> Skills
+              <kbd>LS</kbd> Move · <kbd>RS</kbd> Aim · <kbd>X/Y/RB</kbd> Skills · <kbd>B</kbd> Dash
             </>
           ) : (
             <>
-              <kbd>LMB</kbd> Move · <kbd>Space</kbd> Dash · <kbd>Q/W/E</kbd> Skills
+              <kbd>LMB</kbd> Move · <kbd>Shift</kbd> Stand Still · <kbd>Q/W/E</kbd> Skills ·{' '}
+              <kbd>Space</kbd> Dash
             </>
           )}
         </div>
       </div>
+
+      {/* Death / Respawn Overlay */}
+      {snapshot.playerDead && (
+        <div className="death-backdrop">
+          <div className="death-panel">
+            <h2>You Have Fallen</h2>
+            <p>
+              The guardians of the {snapshot.mapName} overwhelmed you. Dodge red floor
+              telegraphs with {isGamepad ? 'B' : 'Space'} and try again.
+            </p>
+            <div className="death-actions">
+              <button type="button" className="primary-btn" onClick={onRespawn}>
+                Respawn
+                <span className="btn-glyph">{isGamepad ? 'A' : 'Enter'}</span>
+              </button>
+              <button type="button" className="secondary-btn" onClick={onChangeClass}>
+                Switch Class
+                <span className="btn-glyph">{isGamepad ? 'B' : 'Esc'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

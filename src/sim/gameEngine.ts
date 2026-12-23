@@ -1,11 +1,25 @@
+import {
+  createBurstParticles,
+  DEFAULT_MODIFIERS,
+  executeSkill,
+} from './combat/skillRunner';
 import { CLASS_BY_ID } from './data/classes';
+import { updateEnemies } from './entities/enemyAi';
+import { spawnStarterEnemies } from './entities/enemySpawner';
 import type {
+  AoEZoneState,
   ClassId,
+  CombatModifiers,
+  EnemyState,
+  FloatingText,
   GameScreen,
   InputIntent,
   InputMode,
+  ParticleState,
   PlayerState,
+  ProjectileState,
   SkillSlotKey,
+  UiEnemyTarget,
   UiSkillState,
   UiSnapshot,
   Vec2,
@@ -25,15 +39,33 @@ const SLOT_GLYPHS: Record<SkillSlotKey, { keyLabel: string; xboxLabel: string }>
 
 export type SnapshotListener = (snapshot: UiSnapshot) => void;
 
+function normalizeAngleDiff(a: number, b: number): number {
+  let diff = a - b;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
 /**
  * Pure TypeScript game simulation engine.
- * Zero React or PixiJS imports — owns world state, movement, collision, and UI snapshots.
+ * Zero React or PixiJS imports — owns world state, combat, AI, particles, and UI snapshots.
  */
 export class GameEngine {
   screen: GameScreen = 'class-select';
   selectedClassId: ClassId = 'ranger';
   map: WorldMap = createStarterMap();
   player: PlayerState;
+  modifiers: CombatModifiers = { ...DEFAULT_MODIFIERS };
+
+  enemies: EnemyState[] = [];
+  enemiesTotal = 0;
+  projectiles: ProjectileState[] = [];
+  aoeZones: AoEZoneState[] = [];
+  floatingTexts: FloatingText[] = [];
+  particles: ParticleState[] = [];
+
+  private nextEntityId = 1;
+  private lastDamagedEnemyId: number | null = null;
 
   private skillCooldowns: Record<SkillSlotKey, number> = {
     primary: 0,
@@ -54,10 +86,13 @@ export class GameEngine {
   /** Visual pulse timer when a click-to-move target is set (consumed by renderer) */
   clickRippleAge = 1;
   clickRipplePos: Vec2 | null = null;
+  screenShake = 0;
 
   constructor() {
     this.player = this.createPlayer('ranger');
   }
+
+  private allocateId = (): number => this.nextEntityId++;
 
   private createPlayer(classId: ClassId): PlayerState {
     const cls = CLASS_BY_ID[classId];
@@ -72,7 +107,12 @@ export class GameEngine {
       radius: 0.28,
       hp: cls.baseStats.maxHp,
       maxHp: cls.baseStats.maxHp,
+      armor: cls.baseStats.armor,
+      power: cls.baseStats.power,
       moveSpeed: cls.baseStats.moveSpeed,
+      invulnTimer: 0,
+      hitFlashTimer: 0,
+      isDead: false,
       path: [],
       clickTarget: null,
     };
@@ -100,11 +140,23 @@ export class GameEngine {
     if (classId) this.selectedClassId = classId;
     this.map = createStarterMap();
     this.player = this.createPlayer(this.selectedClassId);
+    this.enemies = spawnStarterEnemies(this.map);
+    this.enemiesTotal = this.enemies.length;
+    this.projectiles = [];
+    this.aoeZones = [];
+    this.floatingTexts = [];
+    this.particles = [];
+    this.lastDamagedEnemyId = null;
     this.skillCooldowns = { primary: 0, secondary: 0, heavy: 0, dash: 0 };
     this.screen = 'playing';
     this.clickRipplePos = null;
     this.clickRippleAge = 1;
+    this.screenShake = 0;
     this.emitSnapshot();
+  }
+
+  respawn(): void {
+    this.startGame(this.player.classId);
   }
 
   returnToClassSelect(): void {
@@ -139,6 +191,17 @@ export class GameEngine {
       this.emitSnapshot();
     }
 
+    if (this.screenShake > 0) {
+      this.screenShake = Math.max(0, this.screenShake - clampedDt * 2.8);
+    }
+
+    if (this.player.invulnTimer > 0) {
+      this.player.invulnTimer = Math.max(0, this.player.invulnTimer - clampedDt);
+    }
+    if (this.player.hitFlashTimer > 0) {
+      this.player.hitFlashTimer = Math.max(0, this.player.hitFlashTimer - clampedDt);
+    }
+
     // Tick cooldowns
     for (const slot of SLOT_ORDER) {
       if (this.skillCooldowns[slot] > 0) {
@@ -146,24 +209,40 @@ export class GameEngine {
       }
     }
 
-    // Phase 1 skill cooldown preview (full combat primitives arrive in Phase 2)
-    const cls = CLASS_BY_ID[this.player.classId];
-    for (const slot of SLOT_ORDER) {
-      if (intent.skillsPressed[slot] && this.skillCooldowns[slot] <= 0) {
-        this.skillCooldowns[slot] = cls.skills[slot].cooldown;
-        // Quick dash burst in Phase 1 so Space / B already feels responsive!
-        if (slot === 'dash') {
-          this.performSimpleDash(intent);
+    if (!this.player.isDead) {
+      // Execute skills
+      for (const slot of SLOT_ORDER) {
+        if (intent.skillsPressed[slot] && this.skillCooldowns[slot] <= 0) {
+          const cd = executeSkill(slot, intent, {
+            player: this.player,
+            enemies: this.enemies,
+            modifiers: this.modifiers,
+            nextId: this.allocateId,
+            spawnProjectile: (p) => this.projectiles.push(p),
+            spawnAoE: (a) => this.aoeZones.push(a),
+            spawnBurst: (pos, color, count, speed) =>
+              this.particles.push(...createBurstParticles(pos, color, count, speed)),
+            dashMove: (dx, dy, dist) => this.performDashMove(dx, dy, dist),
+          });
+          this.skillCooldowns[slot] = cd;
+          this.emitSnapshot();
         }
-        this.emitSnapshot();
       }
+
+      this.updateMovement(clampedDt, intent);
     }
 
     if (this.clickRippleAge < 1) {
       this.clickRippleAge = Math.min(1, this.clickRippleAge + clampedDt * 2.4);
     }
 
-    this.updateMovement(clampedDt, intent);
+    this.updateProjectiles(clampedDt);
+    this.updateAoEZones(clampedDt);
+    this.updateEnemiesStep(clampedDt);
+    this.updateParticlesAndTexts(clampedDt);
+
+    // Clean up dead enemies
+    this.enemies = this.enemies.filter((e) => e.hp > 0);
 
     // Throttled UI updates (~12Hz)
     this.uiEmitTimer += clampedDt;
@@ -173,43 +252,256 @@ export class GameEngine {
     }
   }
 
-  private performSimpleDash(intent: InputIntent): void {
-    let dx = Math.cos(this.player.facingAngle);
-    let dy = Math.sin(this.player.facingAngle);
-
-    if (Math.hypot(intent.moveVector.x, intent.moveVector.y) > 0.1) {
-      const len = Math.hypot(intent.moveVector.x, intent.moveVector.y);
-      dx = intent.moveVector.x / len;
-      dy = intent.moveVector.y / len;
-    } else if (intent.mode === 'keyboard' && intent.mouseWorldPos) {
-      const mx = intent.mouseWorldPos.x - this.player.pos.x;
-      const my = intent.mouseWorldPos.y - this.player.pos.y;
-      const len = Math.hypot(mx, my);
-      if (len > 0.05) {
-        dx = mx / len;
-        dy = my / len;
-      }
-    }
-
-    // Step forward up to 2.4 tiles, stopping cleanly before walls
-    const dashDistance = 2.4;
-    const steps = 12;
+  private performDashMove(dx: number, dy: number, distance: number): void {
+    const steps = 14;
     for (let i = 0; i < steps; i++) {
-      this.moveWithCollision(
-        (dx * dashDistance) / steps,
-        (dy * dashDistance) / steps,
-      );
+      this.moveWithCollision((dx * distance) / steps, (dy * distance) / steps);
     }
-    this.player.facingAngle = Math.atan2(dy, dx);
     this.player.path = [];
     this.player.clickTarget = null;
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      p.pos.x += p.vel.x * dt;
+      p.pos.y += p.vel.y * dt;
+
+      // Wall hit
+      if (!isCellWalkable(this.map, Math.floor(p.pos.x), Math.floor(p.pos.y))) {
+        this.particles.push(...createBurstParticles(p.pos, p.color, 5, 2.2));
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      if (p.owner === 'player') {
+        let consumed = false;
+        for (const enemy of this.enemies) {
+          if (enemy.hp <= 0 || p.hitIds.has(enemy.id)) continue;
+          const dist = Math.hypot(enemy.pos.x - p.pos.x, enemy.pos.y - p.pos.y);
+          if (dist <= enemy.radius + p.radius) {
+            p.hitIds.add(enemy.id);
+            const kbDirLen = Math.hypot(p.vel.x, p.vel.y) || 1;
+            const kb = p.knockback ?? 2.0;
+            enemy.knockbackVel.x += (p.vel.x / kbDirLen) * kb;
+            enemy.knockbackVel.y += (p.vel.y / kbDirLen) * kb;
+
+            if (p.applyBurn) {
+              enemy.burnTimer = 2.5;
+              enemy.burnDps = Math.max(enemy.burnDps, this.player.power * 0.45);
+            }
+            if (p.applyChill) {
+              enemy.chillTimer = 2.5;
+            }
+
+            this.damageEnemy(enemy, p.damage);
+            this.particles.push(...createBurstParticles(enemy.pos, p.color, 6, 3.0));
+
+            if (p.pierceLeft > 0) {
+              p.pierceLeft--;
+            } else {
+              consumed = true;
+              break;
+            }
+          }
+        }
+        if (consumed) {
+          this.projectiles.splice(i, 1);
+        }
+      } else if (!this.player.isDead) {
+        const dist = Math.hypot(this.player.pos.x - p.pos.x, this.player.pos.y - p.pos.y);
+        if (dist <= this.player.radius + p.radius) {
+          this.damagePlayer(p.damage, p.pos);
+          this.particles.push(...createBurstParticles(p.pos, p.color, 6, 2.5));
+          this.projectiles.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  private updateAoEZones(dt: number): void {
+    for (let i = this.aoeZones.length - 1; i >= 0; i--) {
+      const zone = this.aoeZones[i];
+      zone.elapsed += dt;
+
+      const shouldTrigger =
+        !zone.triggered &&
+        (zone.kind !== 'delayed' || zone.elapsed >= zone.duration * 0.72);
+
+      if (shouldTrigger) {
+        zone.triggered = true;
+        if (zone.kind === 'delayed') {
+          this.screenShake = Math.max(this.screenShake, 0.35);
+          this.particles.push(...createBurstParticles(zone.pos, zone.color, 20, 5.2));
+        }
+
+        if (zone.owner === 'player') {
+          for (const enemy of this.enemies) {
+            if (enemy.hp <= 0) continue;
+            const dx = enemy.pos.x - zone.pos.x;
+            const dy = enemy.pos.y - zone.pos.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > zone.radius + enemy.radius) continue;
+
+            if (zone.kind === 'cone') {
+              const ang = Math.atan2(dy, dx);
+              if (Math.abs(normalizeAngleDiff(ang, zone.angle)) > zone.coneHalfAngle) {
+                continue;
+              }
+            }
+
+            const kb = zone.knockback ?? 3.5;
+            const len = Math.max(dist, 0.01);
+            enemy.knockbackVel.x += (dx / len) * kb;
+            enemy.knockbackVel.y += (dy / len) * kb;
+
+            if (zone.applyBurn) {
+              enemy.burnTimer = 3.0;
+              enemy.burnDps = Math.max(enemy.burnDps, this.player.power * 0.55);
+            }
+            if (zone.applyChill) {
+              enemy.chillTimer = 3.2;
+            }
+
+            this.damageEnemy(enemy, zone.damage);
+          }
+        }
+      }
+
+      if (zone.elapsed >= zone.duration) {
+        this.aoeZones.splice(i, 1);
+      }
+    }
+  }
+
+  private updateEnemiesStep(dt: number): void {
+    updateEnemies(dt, {
+      map: this.map,
+      player: this.player,
+      enemies: this.enemies,
+      nextId: this.allocateId,
+      spawnEnemyProjectile: (proj) => this.projectiles.push(proj),
+      damagePlayer: (amt, src) => this.damagePlayer(amt, src),
+      damageEnemy: (enemy, amt, isBurn) => this.damageEnemy(enemy, amt, isBurn),
+      spawnBurst: (pos, color, count, speed) =>
+        this.particles.push(...createBurstParticles(pos, color, count, speed)),
+    });
+  }
+
+  private damageEnemy(enemy: EnemyState, amount: number, isBurn = false): void {
+    if (enemy.hp <= 0) return;
+    enemy.hp -= amount;
+    enemy.alerted = true;
+    this.lastDamagedEnemyId = enemy.id;
+
+    if (!isBurn) {
+      enemy.hitFlashTimer = 0.1;
+      const shown = Math.max(1, Math.round(amount));
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: {
+          x: enemy.pos.x + (Math.random() - 0.5) * 0.35,
+          y: enemy.pos.y + (Math.random() - 0.5) * 0.35,
+        },
+        text: `${shown}`,
+        color: enemy.tier === 'rare' ? '#fde047' : '#f8fafc',
+        age: 0,
+        maxAge: 0.65,
+        scale: amount >= this.player.power * 1.8 ? 1.25 : 1.0,
+      });
+    }
+
+    if (enemy.hp <= 0) {
+      enemy.hp = 0;
+      const deathColor =
+        enemy.tier === 'rare' ? 0xfacc15 : enemy.tier === 'magic' ? 0x60a5fa : 0xef4444;
+      this.particles.push(
+        ...createBurstParticles(enemy.pos, deathColor, enemy.tier === 'rare' ? 22 : 12, 4.2),
+      );
+      if (enemy.tier === 'rare') {
+        this.screenShake = Math.max(this.screenShake, 0.3);
+      }
+      if (this.modifiers.lifeOnKill > 0) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + this.modifiers.lifeOnKill);
+      }
+      this.emitSnapshot();
+    }
+  }
+
+  private damagePlayer(rawAmount: number, sourcePos: Vec2): void {
+    if (this.player.isDead || this.player.invulnTimer > 0) return;
+
+    // Simple Armor mitigation (armor / (armor + 50))
+    const reduction = this.player.armor / (this.player.armor + 50);
+    const finalDmg = Math.max(1, Math.round(rawAmount * (1 - reduction)));
+
+    this.player.hp = Math.max(0, this.player.hp - finalDmg);
+    this.player.invulnTimer = 0.25;
+    this.player.hitFlashTimer = 0.14;
+    this.screenShake = Math.max(this.screenShake, 0.28);
+
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: this.player.pos.x, y: this.player.pos.y },
+      text: `-${finalDmg}`,
+      color: '#f87171',
+      age: 0,
+      maxAge: 0.75,
+      scale: 1.15,
+    });
+    this.particles.push(...createBurstParticles(this.player.pos, 0xf87171, 8, 3.0));
+
+    // Tiny knockback nudge away from hit source
+    const dx = this.player.pos.x - sourcePos.x;
+    const dy = this.player.pos.y - sourcePos.y;
+    const len = Math.hypot(dx, dy) || 1;
+    this.moveWithCollision((dx / len) * 0.18, (dy / len) * 0.18);
+
+    if (this.player.hp <= 0) {
+      this.player.isDead = true;
+      this.player.path = [];
+      this.player.vel = { x: 0, y: 0 };
+      this.particles.push(...createBurstParticles(this.player.pos, 0xef4444, 24, 4.5));
+    }
+
+    this.emitSnapshot();
+  }
+
+  private updateParticlesAndTexts(dt: number): void {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.pos.x += p.vel.x * dt;
+      p.pos.y += p.vel.y * dt;
+      p.vel.x *= Math.exp(-4 * dt);
+      p.vel.y *= Math.exp(-4 * dt);
+      p.z = Math.max(0, p.z + p.vz * dt);
+      p.vz -= 95 * dt;
+    }
+
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const t = this.floatingTexts[i];
+      t.age += dt;
+      if (t.age >= t.maxAge) {
+        this.floatingTexts.splice(i, 1);
+      }
+    }
   }
 
   private updateMovement(dt: number, intent: InputIntent): void {
     const stickMag = Math.hypot(intent.moveVector.x, intent.moveVector.y);
 
     if (stickMag > 0.01) {
-      // Direct analog Left Stick movement (cancels click-to-move path)
       this.player.path = [];
       this.player.clickTarget = null;
 
@@ -229,7 +521,6 @@ export class GameEngine {
       return;
     }
 
-    // Click / Hold-to-move with A* pathfinding
     this.pathRepathTimer = Math.max(0, this.pathRepathTimer - dt);
     if (intent.clickMoveWorldPos) {
       if (intent.clickMoveJustPressed || this.pathRepathTimer <= 0) {
@@ -259,7 +550,6 @@ export class GameEngine {
       return;
     }
 
-    // Follow active A* waypoints
     if (this.player.path.length > 0) {
       let remaining = this.player.moveSpeed * dt;
       let lastDirX = 0;
@@ -311,7 +601,6 @@ export class GameEngine {
     }
   }
 
-  /** Axis-separated circle-vs-tile collision for smooth wall sliding */
   private moveWithCollision(dx: number, dy: number): void {
     const r = this.player.radius;
 
@@ -340,6 +629,33 @@ export class GameEngine {
       }
     }
     return true;
+  }
+
+  private getFocusedEnemy(): UiEnemyTarget | null {
+    // Prefer recently damaged alive enemy, or nearest alerted Rare/Magic enemy
+    let target = this.enemies.find((e) => e.id === this.lastDamagedEnemyId && e.hp > 0) ?? null;
+
+    if (!target) {
+      let bestDist = 9.0;
+      for (const e of this.enemies) {
+        if (!e.alerted || e.hp <= 0) continue;
+        const d = Math.hypot(e.pos.x - this.player.pos.x, e.pos.y - this.player.pos.y);
+        const priorityBias = e.tier === 'rare' ? -3 : e.tier === 'magic' ? -1 : 0;
+        if (d + priorityBias < bestDist) {
+          bestDist = d + priorityBias;
+          target = e;
+        }
+      }
+    }
+
+    if (!target) return null;
+    return {
+      name: target.name,
+      tier: target.tier,
+      modifiers: target.modifiers,
+      hp: Math.ceil(target.hp),
+      maxHp: target.maxHp,
+    };
   }
 
   getSnapshot(): UiSnapshot {
@@ -373,12 +689,16 @@ export class GameEngine {
       playerName: cls.name,
       playerHp: this.player.hp,
       playerMaxHp: this.player.maxHp,
+      playerDead: this.player.isDead,
       playerPos: { x: this.player.pos.x, y: this.player.pos.y },
       mapName: this.map.name,
       regionName: 'Region I · Ashen Ruins',
       skills,
       showMinimap: this.showMinimap,
       nearPortal: portalDist < 1.6,
+      enemiesRemaining: this.enemies.length,
+      enemiesTotal: this.enemiesTotal,
+      focusedEnemy: this.getFocusedEnemy(),
     };
   }
 }

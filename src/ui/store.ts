@@ -9,6 +9,7 @@ interface GameStore {
   setSnapshot: (snapshot: UiSnapshot) => void;
   selectClass: (classId: ClassId) => void;
   startGame: (classId?: ClassId) => void;
+  respawn: () => void;
   returnToClassSelect: () => void;
 }
 
@@ -17,6 +18,7 @@ export const useGameStore = create<GameStore>((set) => ({
   setSnapshot: (snapshot) => set({ snapshot }),
   selectClass: (classId) => gameEngine.selectClass(classId),
   startGame: (classId) => gameEngine.startGame(classId),
+  respawn: () => gameEngine.respawn(),
   returnToClassSelect: () => gameEngine.returnToClassSelect(),
 }));
 
