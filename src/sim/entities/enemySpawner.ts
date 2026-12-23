@@ -552,11 +552,15 @@ export function spawnOverworldCamp(
   const theme = campThemes[themeHash % campThemes.length];
 
   for (let i = 0; i < camp.count; i++) {
+    const isNamedBoss = i === 0 && Boolean(camp.namedRare);
     const isLeader = i === 0 && camp.count >= 4;
-    const archetype: EnemyArchetype = isLeader
-      ? theme[0]
-      : theme[(i % (theme.length - 1)) + 1];
-    const tier: EnemyTier = isLeader ? 'magic' : 'normal';
+    const archetype: EnemyArchetype = isNamedBoss
+      ? camp.namedRare!.archetype
+      : isLeader
+        ? theme[0]
+        : theme[(i % (theme.length - 1)) + 1];
+    const tier: EnemyTier = isNamedBoss ? 'rare' : isLeader ? 'magic' : 'normal';
+    const mods: EnemyModifier[] = isNamedBoss ? ['nova', 'swift'] : [];
     const pos = findSpawnSpotNear(
       map,
       camp.pos,
@@ -566,7 +570,10 @@ export function spawnOverworldCamp(
     );
     if (!pos) continue;
 
-    const enemy = createEnemy(archetype, tier, pos, []);
+    const enemy = createEnemy(archetype, tier, pos, mods);
+    if (isNamedBoss && camp.namedRare) {
+      enemy.name = camp.namedRare.name;
+    }
     enemy.maxHp = Math.round(enemy.maxHp * tierScale);
     enemy.hp = enemy.maxHp;
     enemy.damage = Math.round(enemy.damage * (1 + (camp.difficultyTier - 1) * 0.16));

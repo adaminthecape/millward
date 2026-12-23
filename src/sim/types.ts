@@ -218,7 +218,13 @@ export type OverworldDirection = 'north' | 'south' | 'east' | 'west';
 
 export type OverworldBiomeId = 'meadow' | 'marsh' | 'highlands' | 'ruins';
 
-export type OverworldZoneId = 'havenbrook' | 'ashwood_road' | 'ruined_watchpost';
+export type OverworldZoneId =
+  | 'havenbrook'
+  | 'ashwood_road'
+  | 'ruined_watchpost'
+  | 'mistfen_bog'
+  | 'sunken_causeway'
+  | 'cragspire_pass';
 
 export interface ZoneExit {
   id: string;
@@ -252,6 +258,16 @@ export interface OverworldCampDef {
   count: number;
   difficultyTier: number;
   respawnSeconds: number;
+  /** Optional named Rare world monster leading this camp */
+  namedRare?: {
+    name: string;
+    archetype: EnemyArchetype;
+  };
+}
+
+export interface OverworldCacheDef {
+  pos: Vec2;
+  tier: 'standard' | 'ornate';
 }
 
 export type SanctuaryStationId =
@@ -428,6 +444,8 @@ export interface WorldMap {
   dungeonEntrances?: DungeonEntrance[];
   /** Respawning enemy camps in Overworld zones */
   overworldCamps?: OverworldCampDef[];
+  /** Hidden treasure caches tucked in off-road Overworld clearings */
+  overworldCaches?: OverworldCacheDef[];
   /** PoE-style randomized map-level modifiers active on this floor */
   mapMods: MapModifier[];
   /** Aggregated numerical effects & reward bonuses from mapMods */
@@ -675,8 +693,11 @@ export interface UiSnapshot {
   dockControllerFocused: boolean;
   showWaygate: boolean;
   showStash: boolean;
+  showWorldMap: boolean;
   activeNpc: WorldNpc | null;
   waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle';
+  currentOverworldZoneId: OverworldZoneId | null;
+  discoveredOverworldZones: OverworldZoneId[];
   nearStation: SanctuaryStation | null;
   nearNpc: WorldNpc | null;
   nearDungeonEntrance: DungeonEntrance | null;

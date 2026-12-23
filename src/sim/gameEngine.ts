@@ -126,6 +126,7 @@ export class GameEngine {
   private dockControllerFocused = false;
   private showWaygate = false;
   private showStash = false;
+  private showWorldMap = false;
   private activeNpc: WorldNpc | null = null;
   private waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle' = 'campaign';
   private runVictory = false;
@@ -153,6 +154,7 @@ export class GameEngine {
   private mapRunFlushTimer = 0;
   private zoneTransitionCooldown = 0;
   private overworldExplored = new Map<string, string>();
+  private discoveredOverworldZones = new Set<OverworldZoneId>(['havenbrook']);
   private overworldReturnPoint: { zoneId: OverworldZoneId; pos: Vec2 } | null = null;
   private sanctuaryReturnPoint: { zoneId: OverworldZoneId; zoneName: string; pos: Vec2 } | null =
     null;
@@ -317,6 +319,7 @@ export class GameEngine {
       currentOverworldZoneId:
         this.map.mode === 'overworld' ? (this.map.overworldZoneId ?? null) : null,
       overworldExplored: overworldExploredObj,
+      discoveredOverworldZones: Array.from(this.discoveredOverworldZones),
     };
   }
 
@@ -364,6 +367,11 @@ export class GameEngine {
         this.overworldExplored.set(k, v);
       }
     }
+    this.discoveredOverworldZones = new Set<OverworldZoneId>(
+      save.discoveredOverworldZones && save.discoveredOverworldZones.length > 0
+        ? save.discoveredOverworldZones
+        : ['havenbrook'],
+    );
     this.overworldReturnPoint = null;
     this.dockCollapsed = false;
     this.dockControllerFocused = false;
@@ -422,6 +430,7 @@ export class GameEngine {
       this.player.level = 1;
       this.player.xp = 0;
       this.overworldExplored.clear();
+      this.discoveredOverworldZones = new Set<OverworldZoneId>(['havenbrook']);
       this.overworldReturnPoint = null;
       this.dockCollapsed = false;
       this.dockControllerFocused = false;
@@ -491,9 +500,11 @@ export class GameEngine {
     this.currentMapRun = null;
     this.campRespawnTimers.clear();
     this.map = def.buildMap();
+    this.discoveredOverworldZones.add(zoneId);
     this.runVictory = false;
     this.showWaygate = false;
     this.showStash = false;
+    this.showWorldMap = false;
     this.activeNpc = null;
     this.dockControllerFocused = false;
     this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
@@ -505,7 +516,12 @@ export class GameEngine {
     for (const camp of this.map.overworldCamps ?? []) {
       this.enemies.push(...spawnOverworldCamp(this.map, camp, this.enemies));
     }
-    this.chests = [];
+    this.chests = (this.map.overworldCaches ?? []).map((c) => ({
+      id: this.allocateId(),
+      pos: { x: c.pos.x, y: c.pos.y },
+      opened: false,
+      tier: c.tier,
+    }));
     this.groundLoot = [];
     this.enemiesTotal = this.enemies.length;
     this.initFogOfWar();
@@ -740,6 +756,27 @@ export class GameEngine {
 
   isStashOpen(): boolean {
     return this.showStash;
+  }
+
+  toggleWorldMap(): void {
+    this.showWorldMap = !this.showWorldMap;
+    if (this.showWorldMap) {
+      this.showWaygate = false;
+      this.showStash = false;
+      this.activeNpc = null;
+      this.dockControllerFocused = false;
+    }
+    this.emitSnapshot();
+  }
+
+  closeWorldMap(): void {
+    if (!this.showWorldMap) return;
+    this.showWorldMap = false;
+    this.emitSnapshot();
+  }
+
+  isWorldMapOpen(): boolean {
+    return this.showWorldMap;
   }
 
   depositToStash(itemId: string, tabIndex: number): void {
@@ -1227,6 +1264,10 @@ export class GameEngine {
 
     const clampedDt = Math.min(dt, 0.05);
 
+    if (intent.toggleMinimapPressed) {
+      this.toggleWorldMap();
+      return;
+    }
     if (intent.toggleInventoryPressed) {
       if (intent.mode === 'gamepad') {
         this.dockCollapsed = false;
@@ -2557,8 +2598,12 @@ export class GameEngine {
       dockControllerFocused: this.dockControllerFocused,
       showWaygate: this.showWaygate,
       showStash: this.showStash,
+      showWorldMap: this.showWorldMap,
       activeNpc: this.activeNpc,
       waygateInitialTab: this.waygateInitialTab,
+      currentOverworldZoneId:
+        this.map.mode === 'overworld' ? (this.map.overworldZoneId ?? null) : null,
+      discoveredOverworldZones: Array.from(this.discoveredOverworldZones),
       nearStation,
       nearNpc: this.findNearestNpc(2.6),
       nearDungeonEntrance: this.findNearestDungeonEntrance(2.6),

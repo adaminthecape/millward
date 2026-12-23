@@ -6,6 +6,7 @@ import { RightDock } from './RightDock';
 import { StashModal } from './StashModal';
 import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from './store';
 import { WaygateModal } from './WaygateModal';
+import { WorldMapModal } from './WorldMapModal';
 
 interface GameHudProps {
   snapshot: UiSnapshot;
@@ -34,6 +35,8 @@ interface GameHudProps {
   onCloseWaygate: () => void;
   onOpenStash: () => void;
   onCloseStash: () => void;
+  onToggleWorldMap: () => void;
+  onCloseWorldMap: () => void;
   onDepositToStash: (itemId: string, tabIndex: number) => void;
   onWithdrawFromStash: (tabIndex: number, itemId: string) => void;
   onCloseNpcDialog: () => void;
@@ -72,6 +75,8 @@ export function GameHud({
   onCloseWaygate,
   onOpenStash,
   onCloseStash,
+  onToggleWorldMap,
+  onCloseWorldMap,
   onDepositToStash,
   onWithdrawFromStash,
   onCloseNpcDialog,
@@ -235,7 +240,7 @@ export function GameHud({
 
       {/* Top-Right Always-Visible Minimap, Camera Zoom & Input Mode */}
       <div className="hud-top-right">
-        <Minimap visible />
+        <Minimap visible isGamepad={isGamepad} onOpenWorldMap={onToggleWorldMap} />
         <div className="hud-zoom-bar" aria-label="Camera Zoom">
           <button
             type="button"
@@ -384,6 +389,7 @@ export function GameHud({
         !snapshot.runVictory &&
         !snapshot.showWaygate &&
         !snapshot.showStash &&
+        !snapshot.showWorldMap &&
         !snapshot.activeNpc && (
           <RightDock
           snapshot={snapshot}
@@ -396,6 +402,11 @@ export function GameHud({
           onSalvage={onSalvage}
           onCraft={onCraft}
         />
+      )}
+
+      {/* World Map Modal */}
+      {snapshot.showWorldMap && !snapshot.playerDead && (
+        <WorldMapModal snapshot={snapshot} onClose={onCloseWorldMap} />
       )}
 
       {/* Global Stash Modal (Equipment-only shared vault) */}

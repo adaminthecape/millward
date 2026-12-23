@@ -100,6 +100,8 @@ interface GameStore {
   closeWaygate: () => void;
   openStash: () => void;
   closeStash: () => void;
+  toggleWorldMap: () => void;
+  closeWorldMap: () => void;
   depositToStash: (itemId: string, tabIndex: number) => void;
   withdrawFromStash: (tabIndex: number, itemId: string) => void;
   closeNpcDialog: () => void;
@@ -172,6 +174,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   closeWaygate: () => gameEngine.closeWaygate(),
   openStash: () => gameEngine.openStash(),
   closeStash: () => gameEngine.closeStash(),
+  toggleWorldMap: () => gameEngine.toggleWorldMap(),
+  closeWorldMap: () => gameEngine.closeWorldMap(),
   depositToStash: (itemId, tabIndex) => gameEngine.depositToStash(itemId, tabIndex),
   withdrawFromStash: (tabIndex, itemId) => gameEngine.withdrawFromStash(tabIndex, itemId),
   closeNpcDialog: () => gameEngine.closeNpcDialog(),

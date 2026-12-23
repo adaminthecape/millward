@@ -3,13 +3,15 @@ import { gameEngine } from './store';
 
 interface MinimapProps {
   visible: boolean;
+  isGamepad?: boolean;
+  onOpenWorldMap?: () => void;
 }
 
 /**
- * Translucent Path-of-Exile-style Fog-of-War Minimap drawn in 2:1 isometric orientation.
+ * Translucent Fog-of-War Minimap drawn in 2:1 isometric orientation.
  * Reads directly from gameEngine at ~15Hz so React never re-renders on tile exploration.
  */
-export function Minimap({ visible }: MinimapProps) {
+export function Minimap({ visible, isGamepad = false, onOpenWorldMap }: MinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -41,6 +43,16 @@ export function Minimap({ visible }: MinimapProps) {
     <div className="minimap-frame">
       <div className="minimap-header">
         <span>MAP</span>
+        {onOpenWorldMap && (
+          <button
+            type="button"
+            className="minimap-world-btn"
+            onClick={onOpenWorldMap}
+            title={isGamepad ? 'Open World Map (View)' : 'Open World Map (M)'}
+          >
+            World ({isGamepad ? 'View' : 'M'})
+          </button>
+        )}
         <span className="minimap-nw">NW ↖</span>
       </div>
       <canvas ref={canvasRef} width={220} height={154} className="minimap-canvas" />

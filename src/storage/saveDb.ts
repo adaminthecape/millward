@@ -29,9 +29,10 @@ export interface RunSaveData {
   pinnacleClears?: number;
   waystones?: WaystoneItem[];
   bossFragments?: BossFragmentPouch;
-  /** Stage 3 open-world persistence fields */
+  /** Stage 3/C open-world persistence fields */
   currentOverworldZoneId?: OverworldZoneId | null;
   overworldExplored?: Record<string, string>;
+  discoveredOverworldZones?: OverworldZoneId[];
 }
 
 export interface GlobalStashData {

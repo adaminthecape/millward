@@ -48,6 +48,8 @@ export function App() {
   const closeWaygate = useGameStore((s) => s.closeWaygate);
   const openStash = useGameStore((s) => s.openStash);
   const closeStash = useGameStore((s) => s.closeStash);
+  const toggleWorldMap = useGameStore((s) => s.toggleWorldMap);
+  const closeWorldMap = useGameStore((s) => s.closeWorldMap);
   const depositToStash = useGameStore((s) => s.depositToStash);
   const withdrawFromStash = useGameStore((s) => s.withdrawFromStash);
   const closeNpcDialog = useGameStore((s) => s.closeNpcDialog);
@@ -120,6 +122,11 @@ export function App() {
             gameEngine.continueEndless();
           } else if (nav.cancel) {
             gameEngine.returnToClassSelect();
+          }
+        } else if (gameEngine.isWorldMapOpen()) {
+          const nav = input.pollMenuNav(dt);
+          if (nav.cancel || nav.toggleInventory) {
+            gameEngine.closeWorldMap();
           }
         } else if (gameEngine.isNpcDialogOpen()) {
           const nav = input.pollMenuNav(dt);
@@ -253,6 +260,8 @@ export function App() {
           onCloseWaygate={closeWaygate}
           onOpenStash={openStash}
           onCloseStash={closeStash}
+          onToggleWorldMap={toggleWorldMap}
+          onCloseWorldMap={closeWorldMap}
           onDepositToStash={depositToStash}
           onWithdrawFromStash={withdrawFromStash}
           onCloseNpcDialog={closeNpcDialog}
