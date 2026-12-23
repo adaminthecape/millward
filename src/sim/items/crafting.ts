@@ -64,7 +64,13 @@ export function applyCurrencyToItem(
         };
       }
       pouch.rejuvenationStone -= 1;
-      item.modifiers = rollModifiersForSlot(item.slot, 1);
+      item.modifiers = rollModifiersForSlot(
+        item.slot,
+        1,
+        undefined,
+        new Set(),
+        item.itemLevel ?? 1,
+      );
       return {
         consumed: true,
         success: true,
@@ -81,14 +87,15 @@ export function applyCurrencyToItem(
         };
       }
       pouch.transmutationStone -= 1;
+      const itemLevel = item.itemLevel ?? 1;
       const count = Math.random() < 0.45 ? 3 : 2;
       if (item.isWeapon) {
-        const dmgMod = rollModifiersForSlot(item.slot, 1, 'damage');
+        const dmgMod = rollModifiersForSlot(item.slot, 1, 'damage', new Set(), itemLevel);
         const used = new Set(dmgMod.map((m) => m.kind));
-        const rest = rollModifiersForSlot(item.slot, count - 1, undefined, used);
+        const rest = rollModifiersForSlot(item.slot, count - 1, undefined, used, itemLevel);
         item.modifiers = [...dmgMod, ...rest];
       } else {
-        item.modifiers = rollModifiersForSlot(item.slot, count);
+        item.modifiers = rollModifiersForSlot(item.slot, count, undefined, new Set(), itemLevel);
       }
       return {
         consumed: true,
@@ -116,7 +123,13 @@ export function applyCurrencyToItem(
       pouch.prayerStone -= 1;
       const nonDamage = item.modifiers.filter((m) => m.category !== 'damage');
       const used = new Set(nonDamage.map((m) => m.kind));
-      const newDamage = rollModifiersForSlot(item.slot, damageCount, 'damage', used);
+      const newDamage = rollModifiersForSlot(
+        item.slot,
+        damageCount,
+        'damage',
+        used,
+        item.itemLevel ?? 1,
+      );
       item.modifiers = [...newDamage, ...nonDamage];
       return {
         consumed: true,

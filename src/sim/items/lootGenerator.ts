@@ -28,11 +28,16 @@ export function createItemId(): string {
   return `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${nextItemUid++}`;
 }
 
+export function computeItemLevel(floorLevel: number, sourceBonus = 0): number {
+  return Math.max(1, Math.min(100, Math.round(1 + (floorLevel - 1) * 5.5 + sourceBonus)));
+}
+
 export function rollModifiersForSlot(
   slot: EquipSlot,
   count: number,
   categoryFilter?: ModCategory,
   excludeKinds = new Set<string>(),
+  itemLevel = 1,
 ): ItemModifier[] {
   const candidates = MODIFIER_POOL.filter(
     (m) =>
@@ -59,7 +64,7 @@ export function rollModifiersForSlot(
   for (let i = 0; i < count && pool.length > 0; i++) {
     const idx = Math.floor(Math.random() * pool.length);
     const tpl = pool.splice(idx, 1)[0];
-    picked.push(rollModifierFromTemplate(tpl));
+    picked.push(rollModifierFromTemplate(tpl, itemLevel));
   }
   return picked;
 }
@@ -68,8 +73,10 @@ export function generateEquipmentItem(
   floorLevel: number,
   forcedRarity?: ItemRarity,
   rarityBonus = 0,
+  sourceBonus = 0,
 ): EquipmentItem {
   const tpl = BASE_ITEM_TEMPLATES[Math.floor(Math.random() * BASE_ITEM_TEMPLATES.length)];
+  const itemLevel = computeItemLevel(floorLevel, sourceBonus);
 
   let rarity: ItemRarity = forcedRarity ?? 'common';
   if (!forcedRarity) {
@@ -98,7 +105,7 @@ export function generateEquipmentItem(
     const pre = MAGIC_PREFIXES[Math.floor(Math.random() * MAGIC_PREFIXES.length)];
     const suf = MAGIC_SUFFIXES[Math.floor(Math.random() * MAGIC_SUFFIXES.length)];
     name = Math.random() < 0.5 ? `${pre} ${tpl.baseType}` : `${tpl.baseType} ${suf}`;
-    modifiers = rollModifiersForSlot(tpl.slot, 1);
+    modifiers = rollModifiersForSlot(tpl.slot, 1, undefined, new Set(), itemLevel);
   } else if (rarity === 'rare') {
     const a = RARE_FIRST[Math.floor(Math.random() * RARE_FIRST.length)];
     const b = RARE_SECOND[Math.floor(Math.random() * RARE_SECOND.length)];
@@ -106,15 +113,15 @@ export function generateEquipmentItem(
     const modCount = Math.random() < 0.45 ? 3 : 2;
     // Guarantee at least 1 damage mod on Rare weapons so Prayer Stone always has something fun to target
     if (tpl.isWeapon) {
-      const dmgMod = rollModifiersForSlot(tpl.slot, 1, 'damage');
+      const dmgMod = rollModifiersForSlot(tpl.slot, 1, 'damage', new Set(), itemLevel);
       const used = new Set(dmgMod.map((m) => m.kind));
-      const rest = rollModifiersForSlot(tpl.slot, modCount - 1, undefined, used);
+      const rest = rollModifiersForSlot(tpl.slot, modCount - 1, undefined, used, itemLevel);
       modifiers = [...dmgMod, ...rest];
     } else {
-      modifiers = rollModifiersForSlot(tpl.slot, modCount);
+      modifiers = rollModifiersForSlot(tpl.slot, modCount, undefined, new Set(), itemLevel);
     }
   } else if (rarity === 'unique') {
-    return generateUniqueItem(floorLevel);
+    return generateUniqueItem(floorLevel, itemLevel);
   }
 
   return {
@@ -124,6 +131,7 @@ export function generateEquipmentItem(
     slot: tpl.slot,
     rarity,
     isWeapon: tpl.isWeapon,
+    itemLevel,
     enhancementLevel: 0,
     baseStats: scaledBase,
     modifiers,
@@ -131,8 +139,9 @@ export function generateEquipmentItem(
   };
 }
 
-function generateUniqueItem(floorLevel: number): EquipmentItem {
+function generateUniqueItem(floorLevel: number, itemLevel: number): EquipmentItem {
   const floorMult = 1 + (floorLevel - 1) * 0.14;
+  const lgohValue = Math.round(10 + ((itemLevel - 1) / 99) * 78);
   const itemId = createItemId();
   const uid = itemId.slice(5, 13);
   const presets: Array<Omit<EquipmentItem, 'id'>> = [
@@ -142,13 +151,14 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       slot: 'leftHand',
       rarity: 'unique',
       isWeapon: true,
+      itemLevel,
       enhancementLevel: 0,
       baseStats: { power: Math.round(11 * floorMult), attackSpeed: 0.1 },
       iconGlyph: '🏹',
       modifiers: [
         { id: `u-${uid}-1`, kind: 'extraProjectile', category: 'damage', label: '+2 Additional Projectiles', value: 2 },
         { id: `u-${uid}-2`, kind: 'applyBurn', category: 'damage', label: 'Hits Ignite Enemies (Burn DoT)', value: 1 },
-        { id: `u-${uid}-3`, kind: 'explodeOnDeath', category: 'damage', label: 'Enemies Explode in Fire on Death', value: 1 },
+        { id: `u-${uid}-3`, kind: 'damagePercent', category: 'damage', label: '+22% Increased Damage', value: 22 },
       ],
     },
     {
@@ -157,6 +167,7 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       slot: 'boots',
       rarity: 'unique',
       isWeapon: false,
+      itemLevel,
       enhancementLevel: 0,
       baseStats: { armor: Math.round(10 * floorMult), moveSpeed: 0.65 },
       iconGlyph: '🥾',
@@ -171,6 +182,7 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       slot: 'rightHand',
       rarity: 'unique',
       isWeapon: true,
+      itemLevel,
       enhancementLevel: 0,
       baseStats: { power: Math.round(10 * floorMult) },
       iconGlyph: '🔮',
@@ -185,6 +197,7 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       slot: 'body',
       rarity: 'unique',
       isWeapon: false,
+      itemLevel,
       enhancementLevel: 0,
       baseStats: { maxHp: Math.round(45 * floorMult), armor: Math.round(20 * floorMult) },
       iconGlyph: '🦺',
@@ -199,6 +212,7 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       slot: 'helmet',
       rarity: 'unique',
       isWeapon: false,
+      itemLevel,
       enhancementLevel: 0,
       baseStats: { maxHp: Math.round(28 * floorMult), armor: Math.round(14 * floorMult) },
       iconGlyph: '👑',
@@ -214,11 +228,12 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       slot: 'gloves',
       rarity: 'unique',
       isWeapon: false,
+      itemLevel,
       enhancementLevel: 0,
       baseStats: { power: Math.round(7 * floorMult), armor: Math.round(9 * floorMult) },
       iconGlyph: '🧤',
       modifiers: [
-        { id: `u-${uid}-13`, kind: 'lifeOnKill', category: 'defense', label: '+16 Life Restored on Kill', value: 16 },
+        { id: `u-${uid}-13`, kind: 'lifeOnHit', category: 'defense', label: `Gain +${lgohValue} Life on Hit`, value: lgohValue },
         { id: `u-${uid}-14`, kind: 'pierce', category: 'damage', label: 'Projectiles Pierce +2 Enemies', value: 2 },
       ],
     },
@@ -228,6 +243,7 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       slot: 'ring',
       rarity: 'unique',
       isWeapon: false,
+      itemLevel,
       enhancementLevel: 0,
       baseStats: { power: Math.round(6 * floorMult), maxHp: Math.round(22 * floorMult) },
       iconGlyph: '💍',
@@ -242,11 +258,12 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       slot: 'amulet',
       rarity: 'unique',
       isWeapon: false,
+      itemLevel,
       enhancementLevel: 0,
       baseStats: { maxHp: Math.round(36 * floorMult), armor: Math.round(15 * floorMult) },
       iconGlyph: '📿',
       modifiers: [
-        { id: `u-${uid}-17`, kind: 'explodeOnDeath', category: 'damage', label: 'Enemies Explode in Fire on Death', value: 1 },
+        { id: `u-${uid}-17`, kind: 'explodeOnDeath', category: 'damage', label: '5% Chance for Enemies to Explode in Fire on Death', value: 1 },
         { id: `u-${uid}-18`, kind: 'lifeOnKill', category: 'defense', label: '+14 Life Restored on Kill', value: 14 },
         { id: `u-${uid}-19`, kind: 'moveSpeedPercent', category: 'utility', label: '+14% Increased Movement Speed', value: 14 },
       ],
@@ -302,6 +319,7 @@ export function createStarterWeapon(classId: ClassId): EquipmentItem {
     slot: 'leftHand',
     rarity: 'magic',
     isWeapon: true,
+    itemLevel: 1,
     enhancementLevel: 0,
     baseStats: { power: 6 },
     modifiers: [
@@ -311,6 +329,15 @@ export function createStarterWeapon(classId: ClassId): EquipmentItem {
         category: 'damage',
         label: '+3 to Skill Power',
         value: 3,
+        tier: 1,
+      },
+      {
+        id: `start-lgoh-${itemId}`,
+        kind: 'lifeOnHit',
+        category: 'defense',
+        label: 'Gain +10 Life on Hit',
+        value: 10,
+        tier: 1,
       },
     ],
     iconGlyph: cfg.glyph,

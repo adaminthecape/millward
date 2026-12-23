@@ -374,6 +374,9 @@ export function InventoryPanel({
           <span>
             SPD <strong>{snapshot.playerMoveSpeed.toFixed(1)}</strong>
           </span>
+          {snapshot.activeModifiers.lifeOnHit > 0 && (
+            <span className="mod-chip">+{snapshot.activeModifiers.lifeOnHit} LGOH</span>
+          )}
           {snapshot.activeModifiers.extraProjectiles > 0 && (
             <span className="mod-chip">+{snapshot.activeModifiers.extraProjectiles} Proj</span>
           )}
@@ -381,7 +384,7 @@ export function InventoryPanel({
             <span className="mod-chip">Chain +{snapshot.activeModifiers.extraChain}</span>
           )}
           {snapshot.activeModifiers.explodeOnDeath && (
-            <span className="mod-chip">Explode</span>
+            <span className="mod-chip">5% Explode</span>
           )}
         </div>
 
@@ -639,7 +642,7 @@ function ItemTooltip({
           )}
         </div>
         <div className="tt-basetype">
-          {item.baseType} · {SLOT_LABELS[item.slot]}
+          {item.baseType} · {SLOT_LABELS[item.slot]} · iLvl {item.itemLevel ?? 1}
           {isEquipped ? ' (Equipped)' : ''}
         </div>
       </div>
@@ -659,7 +662,12 @@ function ItemTooltip({
             <div className="tt-mods">
               {enhancedMods.map((mod) => (
                 <div key={mod.id} className="tt-mod-line">
-                  <span>{mod.label}</span>
+                  <span>
+                    {mod.tier !== undefined && (
+                      <span className="tt-tier-tag">[T{mod.tier}] </span>
+                    )}
+                    {mod.label}
+                  </span>
                   {item.isWeapon && mod.category === 'damage' && (
                     <span className="tt-dmg-tag">DMG</span>
                   )}

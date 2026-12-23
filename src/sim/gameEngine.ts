@@ -325,7 +325,7 @@ export class GameEngine {
     }
   }
 
-  /** Repair any colliding item IDs from older saves so UI keys and lookups stay unique */
+  /** Repair any colliding item IDs or missing itemLevel from older saves */
   private deduplicateItemIds(): boolean {
     const seen = new Set<string>();
     let repaired = false;
@@ -333,6 +333,10 @@ export class GameEngine {
       if (!item) return;
       if (!item.id || seen.has(item.id)) {
         item.id = createItemId();
+        repaired = true;
+      }
+      if (!item.itemLevel) {
+        item.itemLevel = 1;
         repaired = true;
       }
       seen.add(item.id);
@@ -1333,6 +1337,9 @@ export class GameEngine {
 
     if (!isBurn) {
       enemy.hitFlashTimer = 0.1;
+      if (!this.player.isDead && this.modifiers.lifeOnHit > 0) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + this.modifiers.lifeOnHit);
+      }
       sfx.playHit(mitigated >= this.player.power * 1.6);
       const shown = Math.max(1, Math.round(mitigated));
       this.floatingTexts.push({
@@ -1367,8 +1374,8 @@ export class GameEngine {
         this.screenShake = Math.max(this.screenShake, isBoss ? 0.55 : 0.3);
       }
 
-      // Fun Modifier: Enemies Explode in Fire on Death
-      if (this.modifiers.explodeOnDeath) {
+      // 5% Chance for Enemies to Explode in Fire on Death
+      if (this.modifiers.explodeOnDeath && Math.random() < 0.05) {
         this.aoeZones.push({
           id: this.allocateId(),
           owner: 'player',
@@ -1759,8 +1766,8 @@ export class GameEngine {
     if (enemy.tier === 'boss') {
       // Pinnacle Sovereign: guaranteed Unique + high-tier Waystone + Currency shower!
       if (this.map.mode === 'pinnacle') {
-        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex + 2, 'unique', rb));
-        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex + 2, 'rare', rb));
+        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex + 2, 'unique', rb, 8));
+        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex + 2, 'rare', rb, 8));
         this.spawnGroundWaystone(
           enemy.pos,
           generateWaystone(Math.min(16, this.highestWaystoneTier + 2), 'rare'),
@@ -1794,9 +1801,9 @@ export class GameEngine {
       // Region/Vault/Waystone Boss: 25% Unique chance + guaranteed Rare + Currency
       const bossUniqueChance = Math.min(0.55, 0.25 + rb * 0.003);
       const topRarity = Math.random() < bossUniqueChance ? 'unique' : 'rare';
-      this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, topRarity, rb));
+      this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, topRarity, rb, 5));
       if (Math.random() < 0.55 * qtyMult) {
-        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, 'rare', rb));
+        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, 'rare', rb, 5));
       }
       this.spawnGroundCurrency(enemy.pos, 'spiritStone', Math.round(2 * curMult));
       this.spawnGroundCurrency(enemy.pos, 'prayerStone', 1);
@@ -1813,7 +1820,7 @@ export class GameEngine {
       if (Math.random() < Math.min(0.95, 0.62 * qtyMult)) {
         const uniqueChance = 0.04 + rb * 0.0008;
         const rarity = Math.random() < uniqueChance ? 'unique' : 'rare';
-        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb));
+        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb, 2));
         dropped = true;
       }
       if (Math.random() < Math.min(0.95, 0.72 * curMult)) {
@@ -1921,7 +1928,7 @@ export class GameEngine {
       const ornateUnique = 0.06 + rb * 0.001;
       this.spawnGroundItem(
         chest.pos,
-        generateEquipmentItem(this.map.mapIndex, Math.random() < ornateUnique ? 'unique' : 'rare', rb),
+        generateEquipmentItem(this.map.mapIndex, Math.random() < ornateUnique ? 'unique' : 'rare', rb, 3),
       );
       this.spawnGroundCurrency(chest.pos, 'spiritStone', Math.round(2 * curMult));
       this.spawnGroundCurrency(chest.pos, rollRandomCurrency(), 1);

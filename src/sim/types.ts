@@ -49,6 +49,7 @@ export interface CombatModifiers {
   triggerNovaOnHit: boolean;
   hitsApplyBurn: boolean;
   hitsApplyChill: boolean;
+  lifeOnHit: number;
   lifeOnKill: number;
   lootRarityBonus: number;
 }
@@ -79,6 +80,7 @@ export type ModifierKind =
   | 'applyBurn'
   | 'applyChill'
   | 'explodeOnDeath'
+  | 'lifeOnHit'
   | 'lifeOnKill'
   | 'moveSpeedPercent'
   | 'dashCooldownPercent'
@@ -94,6 +96,7 @@ export interface ItemModifier {
   category: ModCategory;
   label: string;
   value: number;
+  tier?: number;
 }
 
 export interface ItemBaseStats {
@@ -111,6 +114,8 @@ export interface EquipmentItem {
   slot: EquipSlot;
   rarity: ItemRarity;
   isWeapon: boolean;
+  /** Item Level (1..100) determines which property tiers can roll */
+  itemLevel: number;
   /** +0 to +9 (Spirit Stone enhancement; scales base stats & golden glow) */
   enhancementLevel: number;
   baseStats: ItemBaseStats;

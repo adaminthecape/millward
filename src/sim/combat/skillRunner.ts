@@ -36,6 +36,7 @@ export const DEFAULT_MODIFIERS: CombatModifiers = {
   triggerNovaOnHit: false,
   hitsApplyBurn: false,
   hitsApplyChill: false,
+  lifeOnHit: 0,
   lifeOnKill: 0,
   lootRarityBonus: 0,
 };

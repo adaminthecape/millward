@@ -89,6 +89,7 @@ export function computePlayerBuild(
     triggerNovaOnHit: false,
     hitsApplyBurn: false,
     hitsApplyChill: false,
+    lifeOnHit: 0,
     lifeOnKill: 0,
     lootRarityBonus: 0,
   };
@@ -133,6 +134,9 @@ export function computePlayerBuild(
           break;
         case 'explodeOnDeath':
           modifiers.explodeOnDeath = true;
+          break;
+        case 'lifeOnHit':
+          modifiers.lifeOnHit += mod.value;
           break;
         case 'lifeOnKill':
           modifiers.lifeOnKill += mod.value;
