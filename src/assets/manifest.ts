@@ -188,6 +188,18 @@ export const ASSET_MANIFEST: Record<string, VisualAssetEntry> = {
       height: 44,
     },
   },
+  'enemy.boss': {
+    id: 'enemy.boss',
+    anchor: { x: 0.5, y: 0.85 },
+    fallback: {
+      kind: 'character',
+      bodyColor: 0x2b0f14,
+      cloakColor: 0xdc2626,
+      accentColor: 0xfacc15,
+      headColor: 0xe5e7eb,
+      height: 54,
+    },
+  },
 };
 
 const loadedTextures = new Map<string, Texture>();

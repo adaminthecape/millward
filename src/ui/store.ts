@@ -10,6 +10,8 @@ interface GameStore {
   selectClass: (classId: ClassId) => void;
   startGame: (classId?: ClassId) => void;
   respawn: () => void;
+  continueEndless: () => void;
+  toggleMute: () => void;
   returnToClassSelect: () => void;
   toggleInventory: () => void;
   equipItem: (itemId: string) => void;
@@ -24,6 +26,8 @@ export const useGameStore = create<GameStore>((set) => ({
   selectClass: (classId) => gameEngine.selectClass(classId),
   startGame: (classId) => gameEngine.startGame(classId),
   respawn: () => gameEngine.respawn(),
+  continueEndless: () => gameEngine.continueEndless(),
+  toggleMute: () => gameEngine.toggleMute(),
   returnToClassSelect: () => gameEngine.returnToClassSelect(),
   toggleInventory: () => gameEngine.toggleInventory(),
   equipItem: (itemId) => gameEngine.equipItem(itemId),

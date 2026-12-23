@@ -1,3 +1,4 @@
+import { sfx } from '../audio/sfx';
 import {
   createBurstParticles,
   DEFAULT_MODIFIERS,
@@ -85,6 +86,7 @@ export class GameEngine {
   backpack: EquipmentItem[] = [];
   currencies: CurrencyPouch = createStarterCurrencies();
   private showInventory = false;
+  private runVictory = false;
   private craftFeedback: { text: string; success: boolean; seq: number } | null = null;
   private craftSeq = 1;
 
@@ -199,6 +201,7 @@ export class GameEngine {
       this.craftFeedback = null;
     }
 
+    this.runVictory = false;
     this.player = this.createPlayer(this.selectedClassId);
     this.recomputePlayerStats(true);
 
@@ -222,8 +225,35 @@ export class GameEngine {
   }
 
   advanceToNextMap(): void {
+    if (this.isBossAlive()) return;
+    sfx.playPortal();
+    // Completing Region III Boss (Map 6) triggers the Run Victory celebration!
+    if (this.map.mapIndex === 6 && !this.runVictory) {
+      this.runVictory = true;
+      this.emitSnapshot();
+      return;
+    }
     const nextIdx = this.map.mapIndex + 1;
     this.startGame(this.player.classId, nextIdx, true);
+  }
+
+  continueEndless(): void {
+    this.runVictory = false;
+    sfx.playPortal();
+    this.startGame(this.player.classId, this.map.mapIndex + 1, true);
+  }
+
+  toggleMute(): void {
+    sfx.muted = !sfx.muted;
+    this.emitSnapshot();
+  }
+
+  private getActiveBoss(): EnemyState | null {
+    return this.enemies.find((e) => e.tier === 'boss' && e.hp > 0) ?? null;
+  }
+
+  private isBossAlive(): boolean {
+    return Boolean(this.getActiveBoss());
   }
 
   respawn(): void {
@@ -313,6 +343,9 @@ export class GameEngine {
     if (!target) return;
 
     const result = applyCurrencyToItem(currencyId, target, this.currencies);
+    if (result.consumed) {
+      sfx.playCraft(result.success);
+    }
     this.craftFeedback = {
       text: result.message,
       success: result.success,
@@ -345,6 +378,7 @@ export class GameEngine {
         scale: 1.05,
       });
       this.particles.push(...createBurstParticles(loot.pos, def.hexColor, 8, 2.8));
+      sfx.playPickup();
       this.groundLoot.splice(idx, 1);
       this.emitSnapshot();
       return;
@@ -380,6 +414,7 @@ export class GameEngine {
         maxAge: 1.0,
         scale: 1.0,
       });
+      sfx.playPickup();
       this.groundLoot.splice(idx, 1);
       this.emitSnapshot();
     }
@@ -439,7 +474,7 @@ export class GameEngine {
       }
     }
 
-    if (!this.player.isDead) {
+    if (!this.player.isDead && !this.runVictory) {
       // Gentle out-of-combat health regeneration after 3s without taking damage
       this.outOfCombatTimer += clampedDt;
       if (this.outOfCombatTimer >= 3.0 && this.player.hp < this.player.maxHp) {
@@ -461,6 +496,7 @@ export class GameEngine {
             dashMove: (dx, dy, dist) => this.performDashMove(dx, dy, dist),
           });
           this.skillCooldowns[slot] = cd;
+          sfx.playSkill(slot);
           this.emitSnapshot();
         }
       }
@@ -741,6 +777,7 @@ export class GameEngine {
 
     if (!isBurn) {
       enemy.hitFlashTimer = 0.1;
+      sfx.playHit(amount >= this.player.power * 1.6);
       const shown = Math.max(1, Math.round(amount));
       this.floatingTexts.push({
         id: this.allocateId(),
@@ -749,7 +786,7 @@ export class GameEngine {
           y: enemy.pos.y + (Math.random() - 0.5) * 0.35,
         },
         text: `${shown}`,
-        color: enemy.tier === 'rare' ? '#fde047' : '#f8fafc',
+        color: enemy.tier === 'boss' ? '#fb923c' : enemy.tier === 'rare' ? '#fde047' : '#f8fafc',
         age: 0,
         maxAge: 0.65,
         scale: amount >= this.player.power * 1.8 ? 1.25 : 1.0,
@@ -758,13 +795,20 @@ export class GameEngine {
 
     if (enemy.hp <= 0) {
       enemy.hp = 0;
-      const deathColor =
-        enemy.tier === 'rare' ? 0xfacc15 : enemy.tier === 'magic' ? 0x60a5fa : 0xef4444;
+      const isBoss = enemy.tier === 'boss';
+      const deathColor = isBoss
+        ? 0xf97316
+        : enemy.tier === 'rare'
+          ? 0xfacc15
+          : enemy.tier === 'magic'
+            ? 0x60a5fa
+            : 0xef4444;
       this.particles.push(
-        ...createBurstParticles(enemy.pos, deathColor, enemy.tier === 'rare' ? 22 : 12, 4.2),
+        ...createBurstParticles(enemy.pos, deathColor, isBoss ? 34 : enemy.tier === 'rare' ? 22 : 12, 4.4),
       );
-      if (enemy.tier === 'rare') {
-        this.screenShake = Math.max(this.screenShake, 0.3);
+      sfx.playEnemyDeath(isBoss || enemy.tier === 'rare');
+      if (isBoss || enemy.tier === 'rare') {
+        this.screenShake = Math.max(this.screenShake, isBoss ? 0.55 : 0.3);
       }
 
       // Fun Modifier: Enemies Explode in Fire on Death
@@ -812,6 +856,7 @@ export class GameEngine {
     this.player.hitFlashTimer = 0.14;
     this.outOfCombatTimer = 0;
     this.screenShake = Math.max(this.screenShake, 0.28);
+    sfx.playPlayerHit();
 
     this.floatingTexts.push({
       id: this.allocateId(),
@@ -1017,8 +1062,12 @@ export class GameEngine {
   }
 
   private getFocusedEnemy(): UiEnemyTarget | null {
-    // Prefer recently damaged alive enemy, or nearest alerted Rare/Magic enemy
-    let target = this.enemies.find((e) => e.id === this.lastDamagedEnemyId && e.hp > 0) ?? null;
+    // Always prioritize an alerted Region Boss!
+    const activeBoss = this.enemies.find((e) => e.tier === 'boss' && e.alerted && e.hp > 0) ?? null;
+    let target =
+      activeBoss ??
+      this.enemies.find((e) => e.id === this.lastDamagedEnemyId && e.hp > 0) ??
+      null;
 
     if (!target) {
       let bestDist = 9.0;
@@ -1086,6 +1135,16 @@ export class GameEngine {
 
   private rollEnemyDrops(enemy: EnemyState): void {
     const rb = this.modifiers.lootRarityBonus;
+    if (enemy.tier === 'boss') {
+      // Region Boss guaranteed Unique + Rare + Currency shower!
+      this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, 'unique', rb));
+      this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, 'rare', rb));
+      this.spawnGroundCurrency(enemy.pos, 'spiritStone', 3);
+      this.spawnGroundCurrency(enemy.pos, 'prayerStone', 1);
+      this.spawnGroundCurrency(enemy.pos, 'transmutationStone', 1);
+      sfx.playLootDrop(true);
+      return;
+    }
     if (enemy.tier === 'rare') {
       const rarity = Math.random() < 0.16 + rb * 0.002 ? 'unique' : 'rare';
       this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb));
@@ -1093,24 +1152,31 @@ export class GameEngine {
       if (Math.random() < 0.65) {
         this.spawnGroundCurrency(enemy.pos, 'spiritStone', 1);
       }
+      sfx.playLootDrop(true);
       return;
     }
     if (enemy.tier === 'magic') {
+      let dropped = false;
       if (Math.random() < 0.42) {
         const rarity = Math.random() < 0.3 ? 'rare' : 'magic';
         this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb));
+        dropped = true;
       }
       if (Math.random() < 0.35) {
         this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
+        dropped = true;
       }
+      if (dropped) sfx.playLootDrop(false);
       return;
     }
     // Normal fodder
     const roll = Math.random();
     if (roll < 0.11) {
       this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
+      sfx.playLootDrop(false);
     } else if (roll < 0.19) {
       this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, undefined, rb));
+      sfx.playLootDrop(false);
     }
   }
 
@@ -1129,6 +1195,7 @@ export class GameEngine {
 
   private openChest(chest: ChestState): void {
     chest.opened = true;
+    sfx.playChestOpen();
     const heal = chest.tier === 'ornate' ? 45 : 25;
     this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
     this.particles.push(
@@ -1196,6 +1263,8 @@ export class GameEngine {
         : nearLoot.item?.name ?? null
       : null;
 
+    const activeBoss = this.getActiveBoss();
+
     return {
       screen: this.screen,
       inputMode: this.inputMode,
@@ -1211,7 +1280,13 @@ export class GameEngine {
       playerDead: this.player.isDead,
       playerPos: { x: this.player.pos.x, y: this.player.pos.y },
       mapName: this.map.name,
-      regionName: 'Region I · Ashen Ruins',
+      regionName: this.map.regionName,
+      regionIndex: this.map.regionIndex,
+      isBossMap: this.map.isBossMap,
+      bossAlive: Boolean(activeBoss),
+      bossName: activeBoss?.name ?? null,
+      runVictory: this.runVictory,
+      sfxMuted: sfx.muted,
       skills,
       showMinimap: this.showMinimap,
       showInventory: this.showInventory,

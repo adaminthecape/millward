@@ -171,7 +171,11 @@ export interface WorldMap {
   id: string;
   name: string;
   regionId: string;
-  mapIndex: number;
+  regionName: string;
+  regionIndex: number; // 0, 1, 2
+  mapInRegion: number; // 1 or 2 (2 = Boss map)
+  isBossMap: boolean;
+  mapIndex: number; // global floor counter 1..N
   width: number;
   height: number;
   tiles: TileKind[][];
@@ -198,9 +202,9 @@ export interface PlayerState {
   clickTarget: Vec2 | null;
 }
 
-export type EnemyTier = 'normal' | 'magic' | 'rare';
-export type EnemyArchetype = 'shambler' | 'archer' | 'brute';
-export type EnemyModifier = 'swift' | 'volley' | 'nova' | 'juggernaut';
+export type EnemyTier = 'normal' | 'magic' | 'rare' | 'boss';
+export type EnemyArchetype = 'shambler' | 'archer' | 'brute' | 'boss';
+export type EnemyModifier = 'swift' | 'volley' | 'nova' | 'juggernaut' | 'barrage';
 
 export interface EnemyTelegraph {
   kind: 'circle';
@@ -369,6 +373,12 @@ export interface UiSnapshot {
   playerPos: Vec2;
   mapName: string;
   regionName: string;
+  regionIndex: number;
+  isBossMap: boolean;
+  bossAlive: boolean;
+  bossName: string | null;
+  runVictory: boolean;
+  sfxMuted: boolean;
   skills: UiSkillState[];
   showMinimap: boolean;
   showInventory: boolean;

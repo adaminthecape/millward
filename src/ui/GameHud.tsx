@@ -5,6 +5,8 @@ import { Minimap } from './Minimap';
 interface GameHudProps {
   snapshot: UiSnapshot;
   onRespawn: () => void;
+  onContinueEndless: () => void;
+  onToggleMute: () => void;
   onChangeClass: () => void;
   onToggleInventory: () => void;
   onEquip: (itemId: string) => void;
@@ -16,6 +18,8 @@ interface GameHudProps {
 export function GameHud({
   snapshot,
   onRespawn,
+  onContinueEndless,
+  onToggleMute,
   onChangeClass,
   onToggleInventory,
   onEquip,
@@ -49,6 +53,9 @@ export function GameHud({
         <div className="hud-top-buttons">
           <button type="button" className="hud-small-btn" onClick={onToggleInventory}>
             Inventory ({isGamepad ? 'Menu' : 'I'})
+          </button>
+          <button type="button" className="hud-small-btn" onClick={onToggleMute}>
+            {snapshot.sfxMuted ? 'SFX: Off' : 'SFX: On'}
           </button>
           <button type="button" className="hud-small-btn" onClick={onChangeClass}>
             Switch Class
@@ -99,6 +106,7 @@ export function GameHud({
 
       {/* Interact Prompt (Loot -> Chest -> NW Portal) */}
       {!snapshot.playerDead &&
+        !snapshot.runVictory &&
         !snapshot.showInventory &&
         (snapshot.nearLootLabel || snapshot.nearChest || snapshot.nearPortal) && (
           <div className="hud-portal-prompt">
@@ -108,7 +116,9 @@ export function GameHud({
                 ? `Pick up ${snapshot.nearLootLabel}`
                 : snapshot.nearChest
                   ? 'Open Treasure Cache (or click)'
-                  : `Enter Ashen Portal → Floor ${snapshot.mapIndex + 1}`}
+                  : snapshot.bossAlive
+                    ? `Defeat ${snapshot.bossName ?? 'Region Boss'} to unlock Portal`
+                    : `Enter Portal → Floor ${snapshot.mapIndex + 1}`}
             </span>
           </div>
         )}
@@ -181,6 +191,31 @@ export function GameHud({
           onDrop={onDrop}
           onCraft={onCraft}
         />
+      )}
+
+      {/* Run Victory Overlay (after defeating Region III Boss) */}
+      {snapshot.runVictory && (
+        <div className="death-backdrop">
+          <div className="victory-panel ornate-panel">
+            <p className="eyebrow">ALL THREE REGIONS CONQUERED</p>
+            <h2>Victory</h2>
+            <p>
+              You have vanquished the guardians of the Ashen Ruins, Sunken Crypt, and
+              Obsidian Citadel. Keep pushing your build into Endless Floors or start a new
+              class!
+            </p>
+            <div className="death-actions">
+              <button type="button" className="primary-btn" onClick={onContinueEndless}>
+                Continue Endless (Floor {snapshot.mapIndex + 1})
+                <span className="btn-glyph">{isGamepad ? 'A' : 'Enter'}</span>
+              </button>
+              <button type="button" className="secondary-btn" onClick={onChangeClass}>
+                New Class
+                <span className="btn-glyph">{isGamepad ? 'B' : 'Esc'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Death / Respawn Overlay */}

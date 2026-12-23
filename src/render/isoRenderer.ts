@@ -7,6 +7,7 @@ import {
   type TileFallbackStyle,
 } from '../assets/manifest';
 import { CLASS_BY_ID } from '../sim/data/classes';
+import { getRegionForMapIndex, type RegionPalette } from '../sim/data/regions';
 import type { GameEngine } from '../sim/gameEngine';
 import { CURRENCY_BY_ID } from '../sim/items/itemData';
 import type { ChestState, EnemyState, GroundLoot, TileKind, Vec2, WorldMap } from '../sim/types';
@@ -70,6 +71,7 @@ export class IsoRenderer {
 
   private cameraIso: Vec2 = { x: 0, y: 0 };
   private builtMapId: string | null = null;
+  private activePalette: RegionPalette = getRegionForMapIndex(1).region.palette;
   private elapsed = 0;
   private initialized = false;
   private destroyed = false;
@@ -153,6 +155,10 @@ export class IsoRenderer {
   }
 
   private buildMapVisuals(map: WorldMap): void {
+    const { region } = getRegionForMapIndex(map.mapIndex);
+    this.activePalette = region.palette;
+    this.app.renderer.background.color = this.activePalette.background;
+
     this.floorLayer.removeChildren();
     for (const child of [...this.entityLayer.children]) {
       if (child !== this.playerContainer) {
@@ -204,10 +210,37 @@ export class IsoRenderer {
     }
 
     const style = entry.fallback as TileFallbackStyle;
+    const pal = this.activePalette;
     const g = new Graphics();
 
     const isAlt = (tx + ty) % 2 === 1;
-    const topColor = assetId === 'ashen.floor' && isAlt ? 0x2a303d : style.topColor;
+    let topColor = style.topColor;
+    let leftColor = style.leftColor;
+    let rightColor = style.rightColor;
+    let strokeColor = style.strokeColor;
+
+    if (assetId === 'ashen.floor') {
+      topColor = isAlt ? pal.floorAlt : pal.floorTop;
+      leftColor = pal.floorLeft;
+      rightColor = pal.floorRight;
+      strokeColor = pal.floorStroke;
+    } else if (assetId === 'ashen.wall') {
+      topColor = pal.wallTop;
+      leftColor = pal.wallLeft;
+      rightColor = pal.wallRight;
+      strokeColor = pal.wallStroke;
+    } else if (assetId === 'ashen.pillar') {
+      topColor = pal.pillarTop;
+      leftColor = pal.pillarLeft;
+      rightColor = pal.pillarRight;
+      strokeColor = pal.pillarStroke;
+    } else if (assetId === 'ashen.blocker') {
+      topColor = pal.blockerTop;
+      leftColor = pal.blockerLeft;
+      rightColor = pal.blockerRight;
+      strokeColor = pal.blockerStroke;
+    }
+
     const h = style.elevation;
     const isPillar = assetId === 'ashen.pillar';
     const inset = isPillar ? 0.65 : 1.0;
@@ -217,10 +250,10 @@ export class IsoRenderer {
 
     g.poly([0, -th - h, w, -h, 0, th - h, -w, -h])
       .fill(topColor)
-      .stroke({ color: style.strokeColor, width: 1, alpha: 0.65 });
+      .stroke({ color: strokeColor, width: 1, alpha: 0.65 });
 
-    g.poly([-w, -h, 0, th - h, 0, th, -w, 0]).fill(style.leftColor);
-    g.poly([0, th - h, w, -h, w, 0, 0, th]).fill(style.rightColor);
+    g.poly([-w, -h, 0, th - h, 0, th, -w, 0]).fill(leftColor);
+    g.poly([0, th - h, w, -h, w, 0, 0, th]).fill(rightColor);
 
     if (style.accentGlow) {
       g.ellipse(0, -h, w * 0.52, th * 0.52).stroke({
@@ -318,18 +351,29 @@ export class IsoRenderer {
   private drawEnemyBody(node: EnemyVisualNode, enemy: EnemyState): void {
     const entry = ASSET_MANIFEST[enemy.spriteId] ?? ASSET_MANIFEST['enemy.shambler'];
     const style = entry.fallback as EntityFallbackStyle;
-    const scale = enemy.tier === 'rare' ? 1.28 : enemy.tier === 'magic' ? 1.08 : 1.0;
-    const h = style.height * scale;
-    const w = (enemy.archetype === 'brute' ? 14 : 10) * scale;
+    const isBoss = enemy.tier === 'boss';
+    const scale = isBoss ? 1.45 : enemy.tier === 'rare' ? 1.28 : enemy.tier === 'magic' ? 1.08 : 1.0;
+    const h = style.height * (isBoss ? 1.15 : scale);
+    const w = (isBoss ? 17 : enemy.archetype === 'brute' ? 14 : 10) * (isBoss ? 1.15 : scale);
 
-    const tierColor =
-      enemy.tier === 'rare' ? 0xfacc15 : enemy.tier === 'magic' ? 0x60a5fa : 0x64748b;
+    const tierColor = isBoss
+      ? 0xf97316
+      : enemy.tier === 'rare'
+        ? 0xfacc15
+        : enemy.tier === 'magic'
+          ? 0x60a5fa
+          : 0x64748b;
 
     const g = node.bodyGraphics;
     g.clear();
 
     // Tier aura ring
-    if (enemy.tier === 'rare') {
+    if (isBoss) {
+      const pulse = 1 + Math.sin(this.elapsed * 4.5) * 0.1;
+      g.ellipse(0, 0, 30 * pulse, 15 * pulse)
+        .fill({ color: 0xdc2626, alpha: 0.22 })
+        .stroke({ color: 0xfacc15, width: 2.5, alpha: 0.95 });
+    } else if (enemy.tier === 'rare') {
       const pulse = 1 + Math.sin(this.elapsed * 5) * 0.08;
       g.ellipse(0, 0, 22 * scale * pulse, 11 * scale * pulse)
         .fill({ color: 0xfacc15, alpha: 0.14 })
@@ -347,29 +391,36 @@ export class IsoRenderer {
     // Torso
     g.poly([-w, -5, -w * 0.85, -h + 10, 0, -h + 5, w * 0.85, -h + 10, w, -5, 0, 0])
       .fill(fillCol)
-      .stroke({ color: trimCol, width: enemy.tier === 'rare' ? 2.5 : 1.8 });
+      .stroke({ color: trimCol, width: isBoss ? 3 : enemy.tier === 'rare' ? 2.5 : 1.8 });
 
     // Head
-    g.circle(0, -h + 2, (enemy.archetype === 'brute' ? 8.5 : 6.5) * scale)
+    g.circle(0, -h + 2, (isBoss ? 10 : enemy.archetype === 'brute' ? 8.5 : 6.5) * (isBoss ? 1.1 : scale))
       .fill(isFlash ? 0xffffff : style.headColor)
       .stroke({ color: 0x0f172a, width: 1.5 });
+
+    // Boss crown horns
+    if (isBoss) {
+      g.poly([-10, -h - 4, -5, -h - 15, 0, -h - 7, 5, -h - 15, 10, -h - 4])
+        .fill(0xfacc15)
+        .stroke({ color: 0x7f1d1d, width: 1.2 });
+    }
 
     // Burning ember indicator
     if (enemy.burnTimer > 0) {
       g.circle(0, -h * 0.5, 4).fill({ color: 0xf97316, alpha: 0.85 });
     }
 
-    // Overhead HP bar (always for Rare/Magic, or when damaged)
+    // Overhead HP bar (always for Boss/Rare/Magic, or when damaged)
     const hpG = node.hpBar;
     hpG.clear();
     if (enemy.tier !== 'normal' || enemy.hp < enemy.maxHp) {
-      const barW = enemy.tier === 'rare' ? 46 : 32;
-      const barH = enemy.tier === 'rare' ? 6 : 4;
-      const topY = -h - 16;
+      const barW = isBoss ? 68 : enemy.tier === 'rare' ? 46 : 32;
+      const barH = isBoss ? 7 : enemy.tier === 'rare' ? 6 : 4;
+      const topY = -h - (isBoss ? 24 : 16);
       const pct = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
       hpG.rect(-barW / 2 - 1, topY - 1, barW + 2, barH + 2).fill({ color: 0x090d16, alpha: 0.85 });
       hpG.rect(-barW / 2, topY, barW * pct, barH).fill(
-        enemy.tier === 'rare' ? 0xfacc15 : enemy.tier === 'magic' ? 0x60a5fa : 0xef4444,
+        isBoss ? 0xf97316 : enemy.tier === 'rare' ? 0xfacc15 : enemy.tier === 'magic' ? 0x60a5fa : 0xef4444,
       );
     }
   }
@@ -483,14 +534,15 @@ export class IsoRenderer {
         .stroke({ color: 0xa7f3d0, width: 2, alpha });
     }
 
-    // Animated NW Exit Portal beacon
+    // Animated NW Exit Portal beacon (colored by Region palette)
     this.portalGlow.clear();
     const portalIso = tileToIso(engine.map.exitTile.x + 0.5, engine.map.exitTile.y + 0.5);
     const pulse = 0.75 + Math.sin(this.elapsed * 3.5) * 0.25;
+    const portalColor = this.activePalette.portalGlow;
     this.portalGlow
       .ellipse(portalIso.x, portalIso.y - 10, 20 * pulse, 10 * pulse)
-      .fill({ color: 0x8b5cf6, alpha: 0.28 })
-      .stroke({ color: 0xc4b5fd, width: 2, alpha: 0.9 });
+      .fill({ color: portalColor, alpha: 0.3 })
+      .stroke({ color: 0xf8fafc, width: 2, alpha: 0.85 });
 
     // Ground telegraphs (enemy slams/novas) & player AoE zones
     this.telegraphGraphics.clear();

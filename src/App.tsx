@@ -12,6 +12,8 @@ export function App() {
   const selectClass = useGameStore((s) => s.selectClass);
   const startGame = useGameStore((s) => s.startGame);
   const respawn = useGameStore((s) => s.respawn);
+  const continueEndless = useGameStore((s) => s.continueEndless);
+  const toggleMute = useGameStore((s) => s.toggleMute);
   const returnToClassSelect = useGameStore((s) => s.returnToClassSelect);
   const toggleInventory = useGameStore((s) => s.toggleInventory);
   const equipItem = useGameStore((s) => s.equipItem);
@@ -67,6 +69,13 @@ export function App() {
           } else if (nav.cancel) {
             gameEngine.returnToClassSelect();
           }
+        } else if (gameEngine.getSnapshot().runVictory) {
+          const nav = input.pollMenuNav(dt);
+          if (nav.confirm) {
+            gameEngine.continueEndless();
+          } else if (nav.cancel) {
+            gameEngine.returnToClassSelect();
+          }
         } else {
           const intent = input.pollGameplay();
           gameEngine.step(dt, intent);
@@ -103,6 +112,8 @@ export function App() {
         <GameHud
           snapshot={snapshot}
           onRespawn={respawn}
+          onContinueEndless={continueEndless}
+          onToggleMute={toggleMute}
           onChangeClass={returnToClassSelect}
           onToggleInventory={toggleInventory}
           onEquip={equipItem}

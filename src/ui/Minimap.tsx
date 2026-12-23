@@ -121,9 +121,10 @@ function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): voi
     if (!explored[ty]?.[tx]) continue;
     if (enemy.tier === 'normal') continue;
     const p = toMini(enemy.pos.x, enemy.pos.y);
-    ctx.fillStyle = enemy.tier === 'rare' ? '#fde047' : '#60a5fa';
+    ctx.fillStyle =
+      enemy.tier === 'boss' ? '#f97316' : enemy.tier === 'rare' ? '#fde047' : '#60a5fa';
     ctx.beginPath();
-    ctx.arc(p.x, p.y, enemy.tier === 'rare' ? 3.2 : 2.1, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, enemy.tier === 'boss' ? 4.4 : enemy.tier === 'rare' ? 3.2 : 2.1, 0, Math.PI * 2);
     ctx.fill();
   }
 

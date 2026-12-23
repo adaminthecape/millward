@@ -1,12 +1,5 @@
+import { getRegionForMapIndex } from '../data/regions';
 import type { SectorInfo, TileKind, Vec2, WorldMap } from '../types';
-
-const MAP_NAMES = [
-  'Ashen Courtyard',
-  'Sunken Cloister',
-  'Shattered Sanctum',
-  'Weeping Catacombs',
-  'Blighted Causeway',
-];
 
 const SECTOR_GRID = 5; // 5x5 predefined macro-sectors
 const SECTOR_SIZE = 7; // 7x7 interior per sector (+ 1-tile shared wall = 8 stride)
@@ -286,12 +279,17 @@ export function generateNorthwestMap(mapIndex = 1): WorldMap {
   tiles[startTile.y][startTile.x] = 'start';
   tiles[exitTile.y][exitTile.x] = 'portal';
 
-  const name = MAP_NAMES[(mapIndex - 1) % MAP_NAMES.length];
+  const { region, regionIndex, mapInRegion, isBossMap } = getRegionForMapIndex(mapIndex);
+  const mapTitle = region.mapNames[mapInRegion - 1];
 
   return {
     id: `map-${mapIndex}-${Math.floor(Math.random() * 1e6)}`,
-    name: `${name} · Floor ${mapIndex}`,
-    regionId: 'ashen-ruins',
+    name: `${mapTitle}${isBossMap ? ' · Boss' : ''}`,
+    regionId: region.id,
+    regionName: `Region ${region.roman} · ${region.name}`,
+    regionIndex,
+    mapInRegion,
+    isBossMap,
     mapIndex,
     width,
     height,

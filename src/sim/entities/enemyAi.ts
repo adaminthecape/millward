@@ -158,6 +158,49 @@ function performEnemyAttack(
 ): void {
   const angle = Math.atan2(dy, dx);
 
+  // Region Boss alternates between heavy telegraphed Slam/Nova and a 5-bolt Barrage!
+  if (enemy.archetype === 'boss') {
+    if (dist < 3.4 || Math.random() < 0.55) {
+      const isNova = dist < 2.8;
+      enemy.telegraph = {
+        kind: 'circle',
+        targetPos: isNova ? { ...enemy.pos } : { ...ctx.player.pos },
+        radius: isNova ? 3.1 : 2.15,
+        elapsed: 0,
+        duration: 0.95,
+        damage: Math.round(enemy.damage * 1.35),
+      };
+    } else {
+      const count = 5;
+      const spread = 0.72;
+      for (let i = 0; i < count; i++) {
+        const offset = (i / (count - 1) - 0.5) * spread;
+        const a = angle + offset;
+        ctx.spawnEnemyProjectile({
+          id: ctx.nextId(),
+          owner: 'enemy',
+          pos: {
+            x: enemy.pos.x + Math.cos(a) * 0.55,
+            y: enemy.pos.y + Math.sin(a) * 0.55,
+          },
+          vel: { x: Math.cos(a) * 6.4, y: Math.sin(a) * 6.4 },
+          radius: 0.24,
+          damage: Math.round(enemy.damage * 0.85),
+          color: 0xf97316,
+          life: 0,
+          maxLife: 2.0,
+          pierceLeft: 0,
+          chainLeft: 0,
+          canFork: false,
+          hitIds: new Set(),
+          tags: ['projectile'],
+        });
+      }
+      enemy.attackTimer = enemy.attackCooldown;
+    }
+    return;
+  }
+
   // Rare/Elite Nova or Brute heavy slam uses a clear crimson ground telegraph!
   if (enemy.archetype === 'brute' || enemy.modifiers.includes('nova')) {
     const isNova = enemy.modifiers.includes('nova') && dist < 3.2;

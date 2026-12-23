@@ -1,3 +1,4 @@
+import { getRegionForMapIndex } from '../data/regions';
 import type {
   ChestState,
   EnemyArchetype,
@@ -55,6 +56,17 @@ const ARCHETYPES: Record<EnemyArchetype, ArchetypeTemplate> = {
     attackRange: 2.1,
     attackCooldown: 2.5,
   },
+  boss: {
+    name: 'Region Boss',
+    spriteId: 'enemy.boss',
+    hp: 340,
+    moveSpeed: 2.05,
+    damage: 18,
+    radius: 0.48,
+    aggroRange: 8.5,
+    attackRange: 5.5,
+    attackCooldown: 1.9,
+  },
 };
 
 const RARE_PREFIXES = ['Dread', 'Cinder', 'Ruin', 'Ashen', 'Grim', 'Hollow'];
@@ -69,9 +81,9 @@ export function createEnemy(
   modifiers: EnemyModifier[] = [],
 ): EnemyState {
   const base = ARCHETYPES[archetype];
-  const hpMult = tier === 'rare' ? 2.6 : tier === 'magic' ? 1.5 : 1.0;
-  const dmgMult = tier === 'rare' ? 1.3 : tier === 'magic' ? 1.15 : 1.0;
-  const radiusMult = tier === 'rare' ? 1.22 : tier === 'magic' ? 1.08 : 1.0;
+  const hpMult = tier === 'boss' ? 1.0 : tier === 'rare' ? 2.6 : tier === 'magic' ? 1.5 : 1.0;
+  const dmgMult = tier === 'boss' ? 1.0 : tier === 'rare' ? 1.3 : tier === 'magic' ? 1.15 : 1.0;
+  const radiusMult = tier === 'boss' ? 1.1 : tier === 'rare' ? 1.22 : tier === 'magic' ? 1.08 : 1.0;
 
   const hasSwift = modifiers.includes('swift');
   const hasJuggernaut = modifiers.includes('juggernaut');
@@ -156,15 +168,28 @@ export function spawnMapEncounters(map: WorldMap): {
     const center = { x: sector.centerTile.x + 0.5, y: sector.centerTile.y + 0.5 };
 
     if (sector.isExit) {
-      // NW Portal Guardian (Rare Brute + 3 fodder)
-      const guardianPos = findSpawnSpotNear(map, { x: center.x + 1.4, y: center.y + 1.4 }, 1.0);
-      if (guardianPos) {
-        const elite = createEnemy('brute', 'rare', guardianPos, ['nova', 'swift']);
-        elite.maxHp = Math.round(elite.maxHp * levelScale);
-        elite.hp = elite.maxHp;
-        enemies.push(elite);
+      if (map.isBossMap) {
+        // Region Boss guarding the NW Portal!
+        const { region } = getRegionForMapIndex(map.mapIndex);
+        const bossPos =
+          findSpawnSpotNear(map, { x: center.x + 1.4, y: center.y + 1.4 }, 1.0) ?? center;
+        const boss = createEnemy('boss', 'boss', bossPos, ['nova', 'barrage']);
+        boss.name = region.bossName;
+        boss.maxHp = Math.round(boss.maxHp * levelScale);
+        boss.hp = boss.maxHp;
+        enemies.push(boss);
+        spawnGroup(center, 'shambler', 'normal', 3);
+      } else {
+        // Map 1: Rare Portal Guardian + 3 fodder
+        const guardianPos = findSpawnSpotNear(map, { x: center.x + 1.4, y: center.y + 1.4 }, 1.0);
+        if (guardianPos) {
+          const elite = createEnemy('brute', 'rare', guardianPos, ['nova', 'swift']);
+          elite.maxHp = Math.round(elite.maxHp * levelScale);
+          elite.hp = elite.maxHp;
+          enemies.push(elite);
+        }
+        spawnGroup(center, 'shambler', 'normal', 3);
       }
-      spawnGroup(center, 'shambler', 'normal', 3);
       continue;
     }
 
