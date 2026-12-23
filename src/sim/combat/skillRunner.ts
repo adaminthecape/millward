@@ -25,11 +25,19 @@ export interface SkillContext {
 export const DEFAULT_MODIFIERS: CombatModifiers = {
   extraProjectiles: 0,
   extraPierce: 0,
+  extraChain: 0,
+  forkProjectiles: false,
   aoeMultiplier: 1.0,
   damageMultiplier: 1.0,
   cooldownMultiplier: 1.0,
+  dashCooldownMultiplier: 1.0,
+  dashFireTrail: false,
   explodeOnDeath: false,
+  triggerNovaOnHit: false,
+  hitsApplyBurn: false,
+  hitsApplyChill: false,
   lifeOnKill: 0,
+  lootRarityBonus: 0,
 };
 
 function normalizeAngleDiff(a: number, b: number): number {
@@ -151,10 +159,40 @@ export function executeSkill(
         life: 0,
         maxLife: opts?.maxLife ?? 1.1,
         pierceLeft: pierce + mods.extraPierce,
+        chainLeft: mods.extraChain,
+        canFork: mods.forkProjectiles,
         hitIds: new Set(),
         tags: skill.tags,
-        applyBurn: opts?.applyBurn,
+        applyBurn: opts?.applyBurn || mods.hitsApplyBurn,
+        applyChill: mods.hitsApplyChill,
         knockback: opts?.knockback ?? 2.0,
+      });
+    }
+  };
+
+  const spawnDashFireTrail = (startPos: Vec2, endPos: Vec2) => {
+    if (!mods.dashFireTrail) return;
+    for (let i = 0; i < 3; i++) {
+      const t = (i + 0.5) / 3;
+      ctx.spawnAoE({
+        id: ctx.nextId(),
+        owner: 'player',
+        kind: 'instant',
+        pos: {
+          x: startPos.x + (endPos.x - startPos.x) * t,
+          y: startPos.y + (endPos.y - startPos.y) * t,
+        },
+        radius: 1.35 * mods.aoeMultiplier,
+        angle: 0,
+        coneHalfAngle: Math.PI,
+        damage: Math.round(baseDmg * 0.9),
+        color: 0xf97316,
+        elapsed: 0,
+        duration: 0.4,
+        triggered: false,
+        tags: ['area', 'fire'],
+        applyBurn: true,
+        knockback: 1.5,
       });
     }
   };
@@ -179,10 +217,12 @@ export function executeSkill(
       break;
     }
     case 'tumble': {
+      const startPos = { ...ctx.player.pos };
       const dashDir = resolveDashDirection(intent, angle);
       ctx.player.invulnTimer = Math.max(ctx.player.invulnTimer, 0.32);
       ctx.spawnBurst(ctx.player.pos, 0x34d399, 10, 2.5);
       ctx.dashMove(dashDir.x, dashDir.y, 2.8);
+      spawnDashFireTrail(startPos, ctx.player.pos);
       break;
     }
 
@@ -234,9 +274,11 @@ export function executeSkill(
       break;
     }
     case 'leap-slam': {
+      const startPos = { ...ctx.player.pos };
       const dashDir = resolveDashDirection(intent, angle);
       ctx.player.invulnTimer = Math.max(ctx.player.invulnTimer, 0.35);
       ctx.dashMove(dashDir.x, dashDir.y, 3.0);
+      spawnDashFireTrail(startPos, ctx.player.pos);
       ctx.spawnAoE({
         id: ctx.nextId(),
         owner: 'player',
@@ -307,15 +349,20 @@ export function executeSkill(
       break;
     }
     case 'blink': {
+      const startPos = { ...ctx.player.pos };
       const dashDir = resolveDashDirection(intent, angle);
       ctx.player.invulnTimer = Math.max(ctx.player.invulnTimer, 0.28);
       ctx.spawnBurst(ctx.player.pos, 0x818cf8, 12, 3.2);
       ctx.dashMove(dashDir.x, dashDir.y, 3.4);
+      spawnDashFireTrail(startPos, ctx.player.pos);
       ctx.spawnBurst(ctx.player.pos, 0x93c5fd, 12, 3.2);
       break;
     }
   }
 
+  if (slot === 'dash') {
+    return skill.cooldown * mods.dashCooldownMultiplier;
+  }
   return skill.cooldown * mods.cooldownMultiplier;
 }
 

@@ -1,13 +1,28 @@
-import type { UiSnapshot } from '../sim/types';
+import type { CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
+import { InventoryPanel } from './InventoryPanel';
 import { Minimap } from './Minimap';
 
 interface GameHudProps {
   snapshot: UiSnapshot;
   onRespawn: () => void;
   onChangeClass: () => void;
+  onToggleInventory: () => void;
+  onEquip: (itemId: string) => void;
+  onUnequip: (slot: EquipSlot) => void;
+  onDrop: (itemId: string) => void;
+  onCraft: (currencyId: CurrencyId, itemId: string) => void;
 }
 
-export function GameHud({ snapshot, onRespawn, onChangeClass }: GameHudProps) {
+export function GameHud({
+  snapshot,
+  onRespawn,
+  onChangeClass,
+  onToggleInventory,
+  onEquip,
+  onUnequip,
+  onDrop,
+  onCraft,
+}: GameHudProps) {
   const isGamepad = snapshot.inputMode === 'gamepad';
   const hpPct = Math.max(0, Math.min(100, (snapshot.playerHp / snapshot.playerMaxHp) * 100));
   const target = snapshot.focusedEnemy;
@@ -31,9 +46,14 @@ export function GameHud({ snapshot, onRespawn, onChangeClass }: GameHudProps) {
           </div>
         </div>
 
-        <button type="button" className="hud-small-btn" onClick={onChangeClass}>
-          Switch Class
-        </button>
+        <div className="hud-top-buttons">
+          <button type="button" className="hud-small-btn" onClick={onToggleInventory}>
+            Inventory ({isGamepad ? 'Menu' : 'I'})
+          </button>
+          <button type="button" className="hud-small-btn" onClick={onChangeClass}>
+            Switch Class
+          </button>
+        </div>
       </div>
 
       {/* Top-Center PoE-style Enemy Target Frame */}
@@ -65,27 +85,33 @@ export function GameHud({ snapshot, onRespawn, onChangeClass }: GameHudProps) {
         </div>
       )}
 
-      {/* Top-Right Minimap & Input Mode */}
-      <div className="hud-top-right">
-        <Minimap visible={snapshot.showMinimap} />
-        <div className="hud-mode-badge">
-          <span className={`mode-dot ${isGamepad ? 'pad' : 'kb'}`} />
-          {isGamepad ? 'Xbox / Controller' : 'Mouse & Keyboard'} ·{' '}
-          <kbd>{isGamepad ? 'View' : 'M'}</kbd> Map
-        </div>
-      </div>
-
-      {/* Interact Prompt (Chest or NW Portal) */}
-      {!snapshot.playerDead && (snapshot.nearChest || snapshot.nearPortal) && (
-        <div className="hud-portal-prompt">
-          <span className="prompt-key">{isGamepad ? 'A' : 'F'}</span>
-          <span>
-            {snapshot.nearChest
-              ? 'Open Treasure Cache (or click)'
-              : `Enter Ashen Portal → Floor ${snapshot.mapIndex + 1}`}
-          </span>
+      {/* Top-Right Minimap & Input Mode (hidden while right-docked Inventory is open) */}
+      {!snapshot.showInventory && (
+        <div className="hud-top-right">
+          <Minimap visible={snapshot.showMinimap} />
+          <div className="hud-mode-badge">
+            <span className={`mode-dot ${isGamepad ? 'pad' : 'kb'}`} />
+            {isGamepad ? 'Xbox / Controller' : 'Mouse & Keyboard'} ·{' '}
+            <kbd>{isGamepad ? 'View' : 'M'}</kbd> Map
+          </div>
         </div>
       )}
+
+      {/* Interact Prompt (Loot -> Chest -> NW Portal) */}
+      {!snapshot.playerDead &&
+        !snapshot.showInventory &&
+        (snapshot.nearLootLabel || snapshot.nearChest || snapshot.nearPortal) && (
+          <div className="hud-portal-prompt">
+            <span className="prompt-key">{isGamepad ? 'A' : 'F'}</span>
+            <span>
+              {snapshot.nearLootLabel
+                ? `Pick up ${snapshot.nearLootLabel}`
+                : snapshot.nearChest
+                  ? 'Open Treasure Cache (or click)'
+                  : `Enter Ashen Portal → Floor ${snapshot.mapIndex + 1}`}
+            </span>
+          </div>
+        )}
 
       {/* Bottom-Left Glowing Glass Health Orb (PoE style) */}
       <div className="orb-corner-left">
@@ -133,17 +159,29 @@ export function GameHud({ snapshot, onRespawn, onChangeClass }: GameHudProps) {
         <div className="hud-move-tip">
           {isGamepad ? (
             <>
-              <kbd>LS</kbd> Move · <kbd>RS</kbd> Aim · <kbd>X/Y/RB</kbd> Skills ·{' '}
-              <kbd>B</kbd> Dash · <kbd>A</kbd> Interact
+              <kbd>LS</kbd> Move · <kbd>X/Y/RB</kbd> Skills · <kbd>B</kbd> Dash ·{' '}
+              <kbd>A</kbd> Loot · <kbd>Menu</kbd> Gear
             </>
           ) : (
             <>
-              <kbd>LMB</kbd> Move · <kbd>Shift</kbd> Stand Still · <kbd>Q/W/E</kbd> Skills ·{' '}
-              <kbd>Space</kbd> Dash · <kbd>F</kbd> Interact
+              <kbd>LMB</kbd> Move · <kbd>Q/W/E</kbd> Skills · <kbd>Space</kbd> Dash ·{' '}
+              <kbd>F</kbd> Loot · <kbd>I</kbd> Gear
             </>
           )}
         </div>
       </div>
+
+      {/* Right-Docked PoE-Style Inventory, Equipment & Currency Pouch */}
+      {snapshot.showInventory && !snapshot.playerDead && (
+        <InventoryPanel
+          snapshot={snapshot}
+          onClose={onToggleInventory}
+          onEquip={onEquip}
+          onUnequip={onUnequip}
+          onDrop={onDrop}
+          onCraft={onCraft}
+        />
+      )}
 
       {/* Death / Respawn Overlay */}
       {snapshot.playerDead && (
@@ -151,8 +189,8 @@ export function GameHud({ snapshot, onRespawn, onChangeClass }: GameHudProps) {
           <div className="death-panel ornate-panel">
             <h2>You Have Fallen</h2>
             <p>
-              The guardians of {snapshot.mapName} overwhelmed you. Dodge crimson floor
-              telegraphs with {isGamepad ? 'B' : 'Space'} and try again.
+              The guardians of {snapshot.mapName} overwhelmed you. Your gear and currencies
+              are safe — respawn and try again.
             </p>
             <div className="death-actions">
               <button type="button" className="primary-btn" onClick={onRespawn}>

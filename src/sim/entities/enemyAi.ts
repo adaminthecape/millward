@@ -192,6 +192,8 @@ function performEnemyAttack(
         life: 0,
         maxLife: 1.8,
         pierceLeft: 0,
+        chainLeft: 0,
+        canFork: false,
         hitIds: new Set(),
         tags: ['projectile'],
       });

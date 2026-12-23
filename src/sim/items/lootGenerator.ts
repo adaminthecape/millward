@@ -1,0 +1,226 @@
+import type {
+  ClassId,
+  CurrencyId,
+  EquipmentItem,
+  EquipSlot,
+  ItemModifier,
+  ItemRarity,
+  ModCategory,
+} from '../types';
+import {
+  BASE_ITEM_TEMPLATES,
+  MODIFIER_POOL,
+  rollModifierFromTemplate,
+} from './itemData';
+
+const MAGIC_PREFIXES = ['Honed', 'Ashen', 'Fierce', 'Gilded', 'Swift', 'Blazing', 'Warded'];
+const MAGIC_SUFFIXES = ['of the Ember', 'of Splitting', 'of Vigor', 'of the Gale', 'of Ruin'];
+const RARE_FIRST = ['Dread', 'Cinder', 'Blight', 'Storm', 'Iron', 'Soul', 'Viper', 'Oath'];
+const RARE_SECOND = ['Fang', 'Bane', 'Crest', 'Veil', 'Ward', 'Grasp', 'Stride', 'Spire'];
+
+let nextItemUid = 1;
+
+export function rollModifiersForSlot(
+  slot: EquipSlot,
+  count: number,
+  categoryFilter?: ModCategory,
+  excludeKinds = new Set<string>(),
+): ItemModifier[] {
+  const candidates = MODIFIER_POOL.filter(
+    (m) =>
+      m.slots.includes(slot) &&
+      (!categoryFilter || m.category === categoryFilter) &&
+      !excludeKinds.has(m.kind),
+  );
+
+  // Fallback if slot has fewer category-specific mods
+  const pool =
+    candidates.length >= count
+      ? [...candidates]
+      : [
+          ...candidates,
+          ...MODIFIER_POOL.filter(
+            (m) =>
+              (!categoryFilter || m.category === categoryFilter) &&
+              !excludeKinds.has(m.kind) &&
+              !candidates.includes(m),
+          ),
+        ];
+
+  const picked: ItemModifier[] = [];
+  for (let i = 0; i < count && pool.length > 0; i++) {
+    const idx = Math.floor(Math.random() * pool.length);
+    const tpl = pool.splice(idx, 1)[0];
+    picked.push(rollModifierFromTemplate(tpl));
+  }
+  return picked;
+}
+
+export function generateEquipmentItem(
+  floorLevel: number,
+  forcedRarity?: ItemRarity,
+  rarityBonus = 0,
+): EquipmentItem {
+  const tpl = BASE_ITEM_TEMPLATES[Math.floor(Math.random() * BASE_ITEM_TEMPLATES.length)];
+
+  let rarity: ItemRarity = forcedRarity ?? 'common';
+  if (!forcedRarity) {
+    const roll = Math.random() * 100;
+    const bonus = rarityBonus * 0.45;
+    if (roll < 5 + bonus * 0.25) rarity = 'unique';
+    else if (roll < 26 + bonus) rarity = 'rare';
+    else if (roll < 68 + bonus * 0.5) rarity = 'magic';
+    else rarity = 'common';
+  }
+
+  const floorMult = 1 + (floorLevel - 1) * 0.14;
+  const scaledBase = {
+    maxHp: tpl.baseStats.maxHp ? Math.round(tpl.baseStats.maxHp * floorMult) : undefined,
+    armor: tpl.baseStats.armor ? Math.round(tpl.baseStats.armor * floorMult) : undefined,
+    power: tpl.baseStats.power ? Math.round(tpl.baseStats.power * floorMult) : undefined,
+    attackSpeed: tpl.baseStats.attackSpeed,
+    moveSpeed: tpl.baseStats.moveSpeed,
+  };
+
+  let name = tpl.baseType;
+  let modifiers: ItemModifier[] = [];
+
+  if (rarity === 'magic') {
+    const pre = MAGIC_PREFIXES[Math.floor(Math.random() * MAGIC_PREFIXES.length)];
+    const suf = MAGIC_SUFFIXES[Math.floor(Math.random() * MAGIC_SUFFIXES.length)];
+    name = Math.random() < 0.5 ? `${pre} ${tpl.baseType}` : `${tpl.baseType} ${suf}`;
+    modifiers = rollModifiersForSlot(tpl.slot, 1);
+  } else if (rarity === 'rare') {
+    const a = RARE_FIRST[Math.floor(Math.random() * RARE_FIRST.length)];
+    const b = RARE_SECOND[Math.floor(Math.random() * RARE_SECOND.length)];
+    name = `${a} ${b}`;
+    const modCount = Math.random() < 0.45 ? 3 : 2;
+    // Guarantee at least 1 damage mod on Rare weapons so Prayer Stone always has something fun to target
+    if (tpl.isWeapon) {
+      const dmgMod = rollModifiersForSlot(tpl.slot, 1, 'damage');
+      const used = new Set(dmgMod.map((m) => m.kind));
+      const rest = rollModifiersForSlot(tpl.slot, modCount - 1, undefined, used);
+      modifiers = [...dmgMod, ...rest];
+    } else {
+      modifiers = rollModifiersForSlot(tpl.slot, modCount);
+    }
+  } else if (rarity === 'unique') {
+    return generateUniqueItem(floorLevel);
+  }
+
+  return {
+    id: `item-${nextItemUid++}`,
+    name,
+    baseType: tpl.baseType,
+    slot: tpl.slot,
+    rarity,
+    isWeapon: tpl.isWeapon,
+    enhancementLevel: 0,
+    baseStats: scaledBase,
+    modifiers,
+    iconGlyph: tpl.iconGlyph,
+  };
+}
+
+function generateUniqueItem(floorLevel: number): EquipmentItem {
+  const floorMult = 1 + (floorLevel - 1) * 0.14;
+  const presets: Array<Omit<EquipmentItem, 'id'>> = [
+    {
+      name: 'Sunfire Volley',
+      baseType: 'Recurve Bow',
+      slot: 'leftHand',
+      rarity: 'unique',
+      isWeapon: true,
+      enhancementLevel: 0,
+      baseStats: { power: Math.round(11 * floorMult), attackSpeed: 0.1 },
+      iconGlyph: '🏹',
+      modifiers: [
+        { id: `u-${nextItemUid}-1`, kind: 'extraProjectile', category: 'damage', label: '+2 Additional Projectiles', value: 2 },
+        { id: `u-${nextItemUid}-2`, kind: 'applyBurn', category: 'damage', label: 'Hits Ignite Enemies (Burn DoT)', value: 1 },
+        { id: `u-${nextItemUid}-3`, kind: 'explodeOnDeath', category: 'damage', label: 'Enemies Explode in Fire on Death', value: 1 },
+      ],
+    },
+    {
+      name: 'Cinderstep Treads',
+      baseType: 'Strider Boots',
+      slot: 'boots',
+      rarity: 'unique',
+      isWeapon: false,
+      enhancementLevel: 0,
+      baseStats: { armor: Math.round(10 * floorMult), moveSpeed: 0.65 },
+      iconGlyph: '🥾',
+      modifiers: [
+        { id: `u-${nextItemUid}-4`, kind: 'dashFireTrail', category: 'utility', label: 'Dash Leaves a Blazing Fire Trail', value: 1 },
+        { id: `u-${nextItemUid}-5`, kind: 'dashCooldownPercent', category: 'utility', label: '-30% Dash Cooldown', value: 30 },
+      ],
+    },
+    {
+      name: 'Stormchain Focus',
+      baseType: 'Grim Focus',
+      slot: 'rightHand',
+      rarity: 'unique',
+      isWeapon: true,
+      enhancementLevel: 0,
+      baseStats: { power: Math.round(10 * floorMult) },
+      iconGlyph: '🔮',
+      modifiers: [
+        { id: `u-${nextItemUid}-6`, kind: 'chain', category: 'damage', label: 'Projectiles Chain +2 Times', value: 2 },
+        { id: `u-${nextItemUid}-7`, kind: 'fork', category: 'damage', label: 'Projectiles Fork on Hit', value: 1 },
+      ],
+    },
+    {
+      name: 'Aegis of the Ashen King',
+      baseType: 'Brigandine',
+      slot: 'body',
+      rarity: 'unique',
+      isWeapon: false,
+      enhancementLevel: 0,
+      baseStats: { maxHp: Math.round(45 * floorMult), armor: Math.round(20 * floorMult) },
+      iconGlyph: '🦺',
+      modifiers: [
+        { id: `u-${nextItemUid}-8`, kind: 'novaOnHit', category: 'defense', label: 'Trigger Counter-Nova When Hit', value: 1 },
+        { id: `u-${nextItemUid}-9`, kind: 'aoePercent', category: 'damage', label: '+30% Increased Area of Effect', value: 30 },
+      ],
+    },
+  ];
+
+  const pick = presets[Math.floor(Math.random() * presets.length)];
+  return { ...pick, id: `item-${nextItemUid++}` };
+}
+
+export function createStarterWeapon(classId: ClassId): EquipmentItem {
+  const byClass: Record<ClassId, { name: string; baseType: string; glyph: string }> = {
+    ranger: { name: 'Worn Recurve Bow', baseType: 'Recurve Bow', glyph: '🏹' },
+    warrior: { name: 'Ironsworn Broadsword', baseType: 'Ironsworn Blade', glyph: '⚔' },
+    mage: { name: 'Apprentice Ember Staff', baseType: 'Ember Staff', glyph: '🪄' },
+  };
+  const cfg = byClass[classId];
+  return {
+    id: `item-${nextItemUid++}`,
+    name: cfg.name,
+    baseType: cfg.baseType,
+    slot: 'leftHand',
+    rarity: 'magic',
+    isWeapon: true,
+    enhancementLevel: 0,
+    baseStats: { power: 6 },
+    modifiers: [
+      {
+        id: `start-mod-${nextItemUid}`,
+        kind: 'flatPower',
+        category: 'damage',
+        label: '+3 to Skill Power',
+        value: 3,
+      },
+    ],
+    iconGlyph: cfg.glyph,
+  };
+}
+
+export function rollRandomCurrency(): CurrencyId {
+  const r = Math.random();
+  if (r < 0.44) return 'spiritStone';
+  if (r < 0.68) return 'rejuvenationStone';
+  if (r < 0.86) return 'transmutationStone';
+  return 'prayerStone';
+}

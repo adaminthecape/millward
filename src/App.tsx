@@ -13,6 +13,11 @@ export function App() {
   const startGame = useGameStore((s) => s.startGame);
   const respawn = useGameStore((s) => s.respawn);
   const returnToClassSelect = useGameStore((s) => s.returnToClassSelect);
+  const toggleInventory = useGameStore((s) => s.toggleInventory);
+  const equipItem = useGameStore((s) => s.equipItem);
+  const unequipSlot = useGameStore((s) => s.unequipSlot);
+  const dropItem = useGameStore((s) => s.dropItem);
+  const craftItem = useGameStore((s) => s.craftItem);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -99,6 +104,11 @@ export function App() {
           snapshot={snapshot}
           onRespawn={respawn}
           onChangeClass={returnToClassSelect}
+          onToggleInventory={toggleInventory}
+          onEquip={equipItem}
+          onUnequip={unequipSlot}
+          onDrop={dropItem}
+          onCraft={craftItem}
         />
       )}
     </div>

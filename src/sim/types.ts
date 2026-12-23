@@ -34,15 +34,106 @@ export interface BaseStats {
   moveSpeed: number; // tiles per second
 }
 
-/** Resolved modifier bonuses (populated by Phase 4 equipment; defaults to 0/1 in Phase 2) */
+/** Resolved modifier bonuses from equipped gear + base class stats */
 export interface CombatModifiers {
   extraProjectiles: number;
   extraPierce: number;
+  extraChain: number;
+  forkProjectiles: boolean;
   aoeMultiplier: number;
   damageMultiplier: number;
   cooldownMultiplier: number;
+  dashCooldownMultiplier: number;
+  dashFireTrail: boolean;
   explodeOnDeath: boolean;
+  triggerNovaOnHit: boolean;
+  hitsApplyBurn: boolean;
+  hitsApplyChill: boolean;
   lifeOnKill: number;
+  lootRarityBonus: number;
+}
+
+export type EquipSlot =
+  | 'helmet'
+  | 'body'
+  | 'pants'
+  | 'gloves'
+  | 'boots'
+  | 'leftHand'
+  | 'rightHand'
+  | 'ring'
+  | 'amulet';
+
+export type ItemRarity = 'common' | 'magic' | 'rare' | 'unique';
+
+export type ModCategory = 'damage' | 'utility' | 'defense';
+
+export type ModifierKind =
+  | 'extraProjectile'
+  | 'pierce'
+  | 'chain'
+  | 'fork'
+  | 'aoePercent'
+  | 'flatPower'
+  | 'damagePercent'
+  | 'applyBurn'
+  | 'applyChill'
+  | 'explodeOnDeath'
+  | 'lifeOnKill'
+  | 'moveSpeedPercent'
+  | 'dashCooldownPercent'
+  | 'dashFireTrail'
+  | 'lootRarityPercent'
+  | 'flatHp'
+  | 'flatArmor'
+  | 'novaOnHit';
+
+export interface ItemModifier {
+  id: string;
+  kind: ModifierKind;
+  category: ModCategory;
+  label: string;
+  value: number;
+}
+
+export interface ItemBaseStats {
+  maxHp?: number;
+  armor?: number;
+  power?: number;
+  attackSpeed?: number;
+  moveSpeed?: number;
+}
+
+export interface EquipmentItem {
+  id: string;
+  name: string;
+  baseType: string;
+  slot: EquipSlot;
+  rarity: ItemRarity;
+  isWeapon: boolean;
+  /** +0 to +9 (Spirit Stone enhancement; scales base stats & golden glow) */
+  enhancementLevel: number;
+  baseStats: ItemBaseStats;
+  modifiers: ItemModifier[];
+  iconGlyph: string;
+}
+
+export type CurrencyId =
+  | 'spiritStone'
+  | 'rejuvenationStone'
+  | 'transmutationStone'
+  | 'prayerStone';
+
+export type CurrencyPouch = Record<CurrencyId, number>;
+
+export interface GroundLoot {
+  id: number;
+  pos: Vec2;
+  kind: 'equipment' | 'currency';
+  item?: EquipmentItem;
+  currencyId?: CurrencyId;
+  amount?: number;
+  age: number;
 }
 
 export interface ClassDefinition {
@@ -159,6 +250,8 @@ export interface ProjectileState {
   life: number;
   maxLife: number;
   pierceLeft: number;
+  chainLeft: number;
+  canFork: boolean;
   hitIds: Set<number>;
   tags: SkillTag[];
   applyBurn?: boolean;
@@ -251,6 +344,15 @@ export interface UiEnemyTarget {
   maxHp: number;
 }
 
+export interface UiLootLabel {
+  id: number;
+  label: string;
+  rarity: ItemRarity | 'currency';
+  screenX: number;
+  screenY: number;
+  isHighlighted: boolean;
+}
+
 export interface UiSnapshot {
   screen: GameScreen;
   inputMode: InputMode;
@@ -260,18 +362,28 @@ export interface UiSnapshot {
   playerName: string;
   playerHp: number;
   playerMaxHp: number;
+  playerArmor: number;
+  playerPower: number;
+  playerMoveSpeed: number;
   playerDead: boolean;
   playerPos: Vec2;
   mapName: string;
   regionName: string;
   skills: UiSkillState[];
   showMinimap: boolean;
+  showInventory: boolean;
   nearPortal: boolean;
   nearChest: boolean;
+  nearLootLabel: string | null;
   mapIndex: number;
   chestsOpened: number;
   chestsTotal: number;
   enemiesRemaining: number;
   enemiesTotal: number;
   focusedEnemy: UiEnemyTarget | null;
+  equipped: Record<EquipSlot, EquipmentItem | null>;
+  backpack: EquipmentItem[];
+  currencies: CurrencyPouch;
+  activeModifiers: CombatModifiers;
+  craftFeedback: { text: string; success: boolean; seq: number } | null;
 }

@@ -6,14 +6,27 @@ import {
 import { CLASS_BY_ID } from './data/classes';
 import { updateEnemies } from './entities/enemyAi';
 import { spawnMapEncounters } from './entities/enemySpawner';
+import { applyCurrencyToItem } from './items/crafting';
+import { CURRENCY_BY_ID, CURRENCY_MAX_STACK } from './items/itemData';
+import { computePlayerBuild } from './items/itemStats';
+import {
+  createStarterWeapon,
+  generateEquipmentItem,
+  rollRandomCurrency,
+} from './items/lootGenerator';
 import type {
   AoEZoneState,
   ChestState,
   ClassId,
   CombatModifiers,
+  CurrencyId,
+  CurrencyPouch,
   EnemyState,
+  EquipmentItem,
+  EquipSlot,
   FloatingText,
   GameScreen,
+  GroundLoot,
   InputIntent,
   InputMode,
   ParticleState,
@@ -61,11 +74,19 @@ export class GameEngine {
   enemies: EnemyState[] = [];
   enemiesTotal = 0;
   chests: ChestState[] = [];
+  groundLoot: GroundLoot[] = [];
   explored: boolean[][] = [];
   projectiles: ProjectileState[] = [];
   aoeZones: AoEZoneState[] = [];
   floatingTexts: FloatingText[] = [];
   particles: ParticleState[] = [];
+
+  equipped: Record<EquipSlot, EquipmentItem | null> = createEmptyEquipment();
+  backpack: EquipmentItem[] = [];
+  currencies: CurrencyPouch = createStarterCurrencies();
+  private showInventory = false;
+  private craftFeedback: { text: string; success: boolean; seq: number } | null = null;
+  private craftSeq = 1;
 
   private nextEntityId = 1;
   private lastDamagedEnemyId: number | null = null;
@@ -165,13 +186,26 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
-  startGame(classId?: ClassId, mapIndex = 1): void {
+  startGame(classId?: ClassId, mapIndex = 1, keepGear = false): void {
     if (classId) this.selectedClassId = classId;
     this.map = generateNorthwestMap(mapIndex);
+
+    if (!keepGear) {
+      this.equipped = createEmptyEquipment();
+      this.equipped.leftHand = createStarterWeapon(this.selectedClassId);
+      this.backpack = [];
+      this.currencies = createStarterCurrencies();
+      this.showInventory = false;
+      this.craftFeedback = null;
+    }
+
     this.player = this.createPlayer(this.selectedClassId);
+    this.recomputePlayerStats(true);
+
     const encounters = spawnMapEncounters(this.map);
     this.enemies = encounters.enemies;
     this.chests = encounters.chests;
+    this.groundLoot = [];
     this.enemiesTotal = this.enemies.length;
     this.initFogOfWar();
     this.projectiles = [];
@@ -189,11 +223,166 @@ export class GameEngine {
 
   advanceToNextMap(): void {
     const nextIdx = this.map.mapIndex + 1;
-    this.startGame(this.player.classId, nextIdx);
+    this.startGame(this.player.classId, nextIdx, true);
   }
 
   respawn(): void {
-    this.startGame(this.player.classId, this.map.mapIndex);
+    this.startGame(this.player.classId, this.map.mapIndex, true);
+  }
+
+  toggleInventory(): void {
+    this.showInventory = !this.showInventory;
+    this.emitSnapshot();
+  }
+
+  setInventoryOpen(open: boolean): void {
+    if (this.showInventory === open) return;
+    this.showInventory = open;
+    this.emitSnapshot();
+  }
+
+  private recomputePlayerStats(refillHp = false): void {
+    const cls = CLASS_BY_ID[this.player.classId];
+    const prevMaxHp = this.player.maxHp;
+    const build = computePlayerBuild(cls.baseStats, this.equipped);
+    this.modifiers = build.modifiers;
+    this.player.maxHp = build.stats.maxHp;
+    this.player.armor = build.stats.armor;
+    this.player.power = build.stats.power;
+    this.player.moveSpeed = build.stats.moveSpeed;
+    if (refillHp) {
+      this.player.hp = this.player.maxHp;
+    } else if (this.player.maxHp > prevMaxHp) {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + (this.player.maxHp - prevMaxHp));
+    } else {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp);
+    }
+  }
+
+  equipItem(itemId: string): void {
+    const idx = this.backpack.findIndex((i) => i.id === itemId);
+    if (idx === -1) return;
+    const item = this.backpack[idx];
+    const current = this.equipped[item.slot];
+    this.backpack.splice(idx, 1);
+    if (current) {
+      this.backpack.splice(idx, 0, current);
+    }
+    this.equipped[item.slot] = item;
+    this.recomputePlayerStats();
+    this.emitSnapshot();
+  }
+
+  unequipSlot(slot: EquipSlot): void {
+    const current = this.equipped[slot];
+    if (!current || this.backpack.length >= 24) return;
+    this.equipped[slot] = null;
+    this.backpack.push(current);
+    this.recomputePlayerStats();
+    this.emitSnapshot();
+  }
+
+  dropItem(itemId: string): void {
+    const idx = this.backpack.findIndex((i) => i.id === itemId);
+    if (idx === -1) return;
+    const [removed] = this.backpack.splice(idx, 1);
+    this.groundLoot.push({
+      id: this.allocateId(),
+      pos: {
+        x: this.player.pos.x + (Math.random() - 0.5) * 0.7,
+        y: this.player.pos.y + (Math.random() - 0.5) * 0.7,
+      },
+      kind: 'equipment',
+      item: removed,
+      age: 0,
+    });
+    this.emitSnapshot();
+  }
+
+  craftItem(currencyId: CurrencyId, itemId: string): void {
+    let target: EquipmentItem | null =
+      this.backpack.find((i) => i.id === itemId) ?? null;
+    if (!target) {
+      for (const eq of Object.values(this.equipped)) {
+        if (eq && eq.id === itemId) {
+          target = eq;
+          break;
+        }
+      }
+    }
+    if (!target) return;
+
+    const result = applyCurrencyToItem(currencyId, target, this.currencies);
+    this.craftFeedback = {
+      text: result.message,
+      success: result.success,
+      seq: this.craftSeq++,
+    };
+    if (result.success) {
+      this.recomputePlayerStats();
+    }
+    this.emitSnapshot();
+  }
+
+  pickupLootById(lootId: number): void {
+    const idx = this.groundLoot.findIndex((l) => l.id === lootId);
+    if (idx === -1) return;
+    const loot = this.groundLoot[idx];
+
+    if (loot.kind === 'currency' && loot.currencyId) {
+      const cur = this.currencies[loot.currencyId] ?? 0;
+      const add = loot.amount ?? 1;
+      const next = Math.min(CURRENCY_MAX_STACK, cur + add);
+      this.currencies[loot.currencyId] = next;
+      const def = CURRENCY_BY_ID[loot.currencyId];
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { ...loot.pos },
+        text: `+${add} ${def.name}`,
+        color: def.color,
+        age: 0,
+        maxAge: 1.0,
+        scale: 1.05,
+      });
+      this.particles.push(...createBurstParticles(loot.pos, def.hexColor, 8, 2.8));
+      this.groundLoot.splice(idx, 1);
+      this.emitSnapshot();
+      return;
+    }
+
+    if (loot.kind === 'equipment' && loot.item) {
+      if (this.backpack.length >= 24) {
+        this.floatingTexts.push({
+          id: this.allocateId(),
+          pos: { ...loot.pos },
+          text: 'Backpack Full!',
+          color: '#f87171',
+          age: 0,
+          maxAge: 1.0,
+          scale: 1.05,
+        });
+        return;
+      }
+      this.backpack.push(loot.item);
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { ...loot.pos },
+        text: `Picked up ${loot.item.name}`,
+        color:
+          loot.item.rarity === 'unique'
+            ? '#fb923c'
+            : loot.item.rarity === 'rare'
+              ? '#fde047'
+              : loot.item.rarity === 'magic'
+                ? '#93c5fd'
+                : '#e5e7eb',
+        age: 0,
+        maxAge: 1.0,
+        scale: 1.0,
+      });
+      this.groundLoot.splice(idx, 1);
+      this.emitSnapshot();
+    }
   }
 
   returnToClassSelect(): void {
@@ -225,6 +414,10 @@ export class GameEngine {
 
     if (intent.toggleMinimapPressed) {
       this.showMinimap = !this.showMinimap;
+      this.emitSnapshot();
+    }
+    if (intent.toggleInventoryPressed) {
+      this.showInventory = !this.showInventory;
       this.emitSnapshot();
     }
 
@@ -272,38 +465,57 @@ export class GameEngine {
         }
       }
 
-      // Interact: open nearby chest or enter NW portal
+      // Interact: prioritize nearby ground loot -> chest -> NW portal
       if (intent.interactPressed) {
-        const chest = this.findNearestUnopenedChest(2.0);
-        if (chest) {
-          this.openChest(chest);
-        } else if (this.isNearPortal()) {
-          this.advanceToNextMap();
-          return;
+        const nearLoot = this.findNearestLoot(2.4);
+        if (nearLoot) {
+          this.pickupLootById(nearLoot.id);
+        } else {
+          const chest = this.findNearestUnopenedChest(2.0);
+          if (chest) {
+            this.openChest(chest);
+          } else if (this.isNearPortal()) {
+            this.advanceToNextMap();
+            return;
+          }
         }
       }
 
-      // Click directly on a nearby chest or portal to interact
+      // Click directly on nearby ground loot, chest, or portal to interact
       if (intent.clickMoveJustPressed && intent.clickMoveWorldPos) {
-        const clickedChest = this.chests.find(
-          (c) =>
-            !c.opened &&
-            Math.hypot(c.pos.x - intent.clickMoveWorldPos!.x, c.pos.y - intent.clickMoveWorldPos!.y) <
-              1.0 &&
-            Math.hypot(c.pos.x - this.player.pos.x, c.pos.y - this.player.pos.y) < 2.4,
+        const clickedLoot = this.groundLoot.find(
+          (l) =>
+            Math.hypot(l.pos.x - intent.clickMoveWorldPos!.x, l.pos.y - intent.clickMoveWorldPos!.y) <
+              0.95 &&
+            Math.hypot(l.pos.x - this.player.pos.x, l.pos.y - this.player.pos.y) < 3.0,
         );
-        if (clickedChest) {
-          this.openChest(clickedChest);
-        } else if (
-          this.isNearPortal() &&
-          Math.hypot(
-            this.map.exitTile.x + 0.5 - intent.clickMoveWorldPos.x,
-            this.map.exitTile.y + 0.5 - intent.clickMoveWorldPos.y,
-          ) < 1.2
-        ) {
-          this.advanceToNextMap();
-          return;
+        if (clickedLoot) {
+          this.pickupLootById(clickedLoot.id);
+        } else {
+          const clickedChest = this.chests.find(
+            (c) =>
+              !c.opened &&
+              Math.hypot(c.pos.x - intent.clickMoveWorldPos!.x, c.pos.y - intent.clickMoveWorldPos!.y) <
+                1.0 &&
+              Math.hypot(c.pos.x - this.player.pos.x, c.pos.y - this.player.pos.y) < 2.4,
+          );
+          if (clickedChest) {
+            this.openChest(clickedChest);
+          } else if (
+            this.isNearPortal() &&
+            Math.hypot(
+              this.map.exitTile.x + 0.5 - intent.clickMoveWorldPos.x,
+              this.map.exitTile.y + 0.5 - intent.clickMoveWorldPos.y,
+            ) < 1.2
+          ) {
+            this.advanceToNextMap();
+            return;
+          }
         }
+      }
+
+      for (const loot of this.groundLoot) {
+        loot.age += clampedDt;
       }
 
       this.updateMovement(clampedDt, intent);
@@ -381,8 +593,57 @@ export class GameEngine {
             this.damageEnemy(enemy, p.damage);
             this.particles.push(...createBurstParticles(enemy.pos, p.color, 6, 3.0));
 
+            // Fork on hit (spawns 2 angled child projectiles)
+            if (p.canFork) {
+              p.canFork = false;
+              const baseAngle = Math.atan2(p.vel.y, p.vel.x);
+              const speed = Math.hypot(p.vel.x, p.vel.y);
+              for (const delta of [-0.52, 0.52]) {
+                const a = baseAngle + delta;
+                this.projectiles.push({
+                  ...p,
+                  id: this.allocateId(),
+                  pos: { x: enemy.pos.x, y: enemy.pos.y },
+                  vel: { x: Math.cos(a) * speed, y: Math.sin(a) * speed },
+                  damage: Math.round(p.damage * 0.72),
+                  life: 0,
+                  maxLife: 0.65,
+                  pierceLeft: 0,
+                  chainLeft: 0,
+                  canFork: false,
+                  hitIds: new Set([enemy.id]),
+                });
+              }
+            }
+
             if (p.pierceLeft > 0) {
               p.pierceLeft--;
+            } else if (p.chainLeft > 0) {
+              // Chain to nearest unhit enemy within 5.5 tiles
+              let nextTarget: EnemyState | null = null;
+              let bestDist = 5.5;
+              for (const cand of this.enemies) {
+                if (cand.hp <= 0 || p.hitIds.has(cand.id)) continue;
+                const d = Math.hypot(cand.pos.x - enemy.pos.x, cand.pos.y - enemy.pos.y);
+                if (d < bestDist) {
+                  bestDist = d;
+                  nextTarget = cand;
+                }
+              }
+              if (nextTarget) {
+                p.chainLeft--;
+                const speed = Math.hypot(p.vel.x, p.vel.y);
+                const ang = Math.atan2(
+                  nextTarget.pos.y - enemy.pos.y,
+                  nextTarget.pos.x - enemy.pos.x,
+                );
+                p.vel.x = Math.cos(ang) * speed;
+                p.vel.y = Math.sin(ang) * speed;
+                p.life = 0;
+              } else {
+                consumed = true;
+                break;
+              }
             } else {
               consumed = true;
               break;
@@ -505,6 +766,31 @@ export class GameEngine {
       if (enemy.tier === 'rare') {
         this.screenShake = Math.max(this.screenShake, 0.3);
       }
+
+      // Fun Modifier: Enemies Explode in Fire on Death
+      if (this.modifiers.explodeOnDeath) {
+        this.aoeZones.push({
+          id: this.allocateId(),
+          owner: 'player',
+          kind: 'instant',
+          pos: { ...enemy.pos },
+          radius: 1.9 * this.modifiers.aoeMultiplier,
+          angle: 0,
+          coneHalfAngle: Math.PI,
+          damage: Math.round(this.player.power * 0.9),
+          color: 0xf97316,
+          elapsed: 0,
+          duration: 0.28,
+          triggered: false,
+          tags: ['area', 'fire'],
+          applyBurn: true,
+          knockback: 2.8,
+        });
+      }
+
+      // Drop loot & currencies
+      this.rollEnemyDrops(enemy);
+
       const baseHeal = enemy.tier === 'rare' ? 24 : enemy.tier === 'magic' ? 10 : 4;
       const totalHeal = baseHeal + this.modifiers.lifeOnKill;
       if (totalHeal > 0 && !this.player.isDead) {
@@ -549,6 +835,24 @@ export class GameEngine {
       this.player.path = [];
       this.player.vel = { x: 0, y: 0 };
       this.particles.push(...createBurstParticles(this.player.pos, 0xef4444, 24, 4.5));
+    } else if (this.modifiers.triggerNovaOnHit) {
+      // Fun Modifier: Counter-Nova When Hit
+      this.aoeZones.push({
+        id: this.allocateId(),
+        owner: 'player',
+        kind: 'instant',
+        pos: { ...this.player.pos },
+        radius: 2.5 * this.modifiers.aoeMultiplier,
+        angle: 0,
+        coneHalfAngle: Math.PI,
+        damage: Math.round(this.player.power * 1.1),
+        color: 0xfbbf24,
+        elapsed: 0,
+        duration: 0.3,
+        triggered: false,
+        tags: ['area'],
+        knockback: 4.5,
+      });
     }
 
     this.emitSnapshot();
@@ -753,6 +1057,76 @@ export class GameEngine {
     return best;
   }
 
+  private spawnGroundItem(pos: Vec2, item: EquipmentItem): void {
+    this.groundLoot.push({
+      id: this.allocateId(),
+      pos: {
+        x: pos.x + (Math.random() - 0.5) * 0.9,
+        y: pos.y + (Math.random() - 0.5) * 0.9,
+      },
+      kind: 'equipment',
+      item,
+      age: 0,
+    });
+  }
+
+  private spawnGroundCurrency(pos: Vec2, currencyId: CurrencyId, amount = 1): void {
+    this.groundLoot.push({
+      id: this.allocateId(),
+      pos: {
+        x: pos.x + (Math.random() - 0.5) * 0.9,
+        y: pos.y + (Math.random() - 0.5) * 0.9,
+      },
+      kind: 'currency',
+      currencyId,
+      amount,
+      age: 0,
+    });
+  }
+
+  private rollEnemyDrops(enemy: EnemyState): void {
+    const rb = this.modifiers.lootRarityBonus;
+    if (enemy.tier === 'rare') {
+      const rarity = Math.random() < 0.16 + rb * 0.002 ? 'unique' : 'rare';
+      this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb));
+      this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
+      if (Math.random() < 0.65) {
+        this.spawnGroundCurrency(enemy.pos, 'spiritStone', 1);
+      }
+      return;
+    }
+    if (enemy.tier === 'magic') {
+      if (Math.random() < 0.42) {
+        const rarity = Math.random() < 0.3 ? 'rare' : 'magic';
+        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb));
+      }
+      if (Math.random() < 0.35) {
+        this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
+      }
+      return;
+    }
+    // Normal fodder
+    const roll = Math.random();
+    if (roll < 0.11) {
+      this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
+    } else if (roll < 0.19) {
+      this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, undefined, rb));
+    }
+  }
+
+  findNearestLoot(maxDist: number): GroundLoot | null {
+    let best: GroundLoot | null = null;
+    let bestDist = maxDist;
+    for (const l of this.groundLoot) {
+      const d = Math.hypot(l.pos.x - this.player.pos.x, l.pos.y - this.player.pos.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = l;
+      }
+    }
+    return best;
+  }
+
   private openChest(chest: ChestState): void {
     chest.opened = true;
     const heal = chest.tier === 'ornate' ? 45 : 25;
@@ -765,13 +1139,25 @@ export class GameEngine {
         4.2,
       ),
     );
+    const rb = this.modifiers.lootRarityBonus;
+    if (chest.tier === 'ornate') {
+      this.spawnGroundItem(
+        chest.pos,
+        generateEquipmentItem(this.map.mapIndex, Math.random() < 0.2 ? 'unique' : 'rare', rb),
+      );
+      this.spawnGroundCurrency(chest.pos, 'spiritStone', 2);
+      this.spawnGroundCurrency(chest.pos, rollRandomCurrency(), 1);
+    } else {
+      this.spawnGroundItem(chest.pos, generateEquipmentItem(this.map.mapIndex, 'magic', rb));
+      this.spawnGroundCurrency(chest.pos, rollRandomCurrency(), 1);
+    }
     this.floatingTexts.push({
       id: this.allocateId(),
       pos: { x: chest.pos.x, y: chest.pos.y },
-      text: chest.tier === 'ornate' ? 'Ornate Cache! +HP' : 'Chest Opened! +HP',
+      text: chest.tier === 'ornate' ? 'Ornate Cache!' : 'Chest Opened!',
       color: '#fde047',
       age: 0,
-      maxAge: 1.1,
+      maxAge: 1.0,
       scale: 1.1,
     });
     this.emitSnapshot();
@@ -803,6 +1189,12 @@ export class GameEngine {
     });
 
     const chestsOpened = this.chests.filter((c) => c.opened).length;
+    const nearLoot = this.findNearestLoot(2.4);
+    const nearLootLabel = nearLoot
+      ? nearLoot.kind === 'currency' && nearLoot.currencyId
+        ? `${CURRENCY_BY_ID[nearLoot.currencyId].name} ×${nearLoot.amount ?? 1}`
+        : nearLoot.item?.name ?? null
+      : null;
 
     return {
       screen: this.screen,
@@ -813,20 +1205,53 @@ export class GameEngine {
       playerName: cls.name,
       playerHp: this.player.hp,
       playerMaxHp: this.player.maxHp,
+      playerArmor: this.player.armor,
+      playerPower: this.player.power,
+      playerMoveSpeed: this.player.moveSpeed,
       playerDead: this.player.isDead,
       playerPos: { x: this.player.pos.x, y: this.player.pos.y },
       mapName: this.map.name,
       regionName: 'Region I · Ashen Ruins',
       skills,
       showMinimap: this.showMinimap,
+      showInventory: this.showInventory,
       nearPortal: this.isNearPortal(),
       nearChest: Boolean(this.findNearestUnopenedChest(2.0)),
+      nearLootLabel,
       mapIndex: this.map.mapIndex,
       chestsOpened,
       chestsTotal: this.chests.length,
       enemiesRemaining: this.enemies.length,
       enemiesTotal: this.enemiesTotal,
       focusedEnemy: this.getFocusedEnemy(),
+      equipped: { ...this.equipped },
+      backpack: [...this.backpack],
+      currencies: { ...this.currencies },
+      activeModifiers: { ...this.modifiers },
+      craftFeedback: this.craftFeedback ? { ...this.craftFeedback } : null,
     };
   }
+}
+
+function createEmptyEquipment(): Record<EquipSlot, EquipmentItem | null> {
+  return {
+    helmet: null,
+    body: null,
+    pants: null,
+    gloves: null,
+    boots: null,
+    leftHand: null,
+    rightHand: null,
+    ring: null,
+    amulet: null,
+  };
+}
+
+function createStarterCurrencies(): CurrencyPouch {
+  return {
+    spiritStone: 5,
+    rejuvenationStone: 3,
+    transmutationStone: 2,
+    prayerStone: 2,
+  };
 }

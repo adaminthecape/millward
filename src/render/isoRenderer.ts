@@ -8,7 +8,8 @@ import {
 } from '../assets/manifest';
 import { CLASS_BY_ID } from '../sim/data/classes';
 import type { GameEngine } from '../sim/gameEngine';
-import type { ChestState, EnemyState, TileKind, Vec2, WorldMap } from '../sim/types';
+import { CURRENCY_BY_ID } from '../sim/items/itemData';
+import type { ChestState, EnemyState, GroundLoot, TileKind, Vec2, WorldMap } from '../sim/types';
 import {
   HALF_TILE_H,
   HALF_TILE_W,
@@ -64,6 +65,7 @@ export class IsoRenderer {
   private playerVisualClassId: string | null = null;
   private enemyNodes = new Map<number, EnemyVisualNode>();
   private chestNodes = new Map<number, Graphics>();
+  private lootNodes = new Map<number, { container: Container; bg: Graphics; label: Text }>();
   private textNodes = new Map<number, Text>();
 
   private cameraIso: Vec2 = { x: 0, y: 0 };
@@ -159,6 +161,11 @@ export class IsoRenderer {
     }
     this.enemyNodes.clear();
     this.chestNodes.clear();
+    for (const [, node] of this.lootNodes) {
+      this.textLayer.removeChild(node.container);
+      node.container.destroy({ children: true });
+    }
+    this.lootNodes.clear();
 
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
@@ -578,6 +585,83 @@ export class IsoRenderer {
         .fill({ color: part.color, alpha });
     }
 
+    // Ground loot beams & PoE-style rarity labels
+    const nearestLoot = engine.findNearestLoot(2.4);
+    const activeLootIds = new Set<number>();
+    for (const loot of engine.groundLoot) {
+      activeLootIds.add(loot.id);
+      const lIso = tileToIso(loot.pos.x, loot.pos.y);
+      const isHighlighted = nearestLoot?.id === loot.id;
+
+      // Ground sparkle + vertical rarity light beam for Rare / Unique / Currency
+      const beamColor = this.getLootColorHex(loot);
+      const showBeam =
+        loot.kind === 'currency' ||
+        loot.item?.rarity === 'rare' ||
+        loot.item?.rarity === 'unique';
+      if (showBeam) {
+        const beamH = loot.item?.rarity === 'unique' ? 54 : 34;
+        this.vfxGraphics
+          .moveTo(lIso.x, lIso.y - 6)
+          .lineTo(lIso.x, lIso.y - 6 - beamH)
+          .stroke({ color: beamColor, width: loot.item?.rarity === 'unique' ? 4 : 2.5, alpha: 0.45 });
+      }
+      this.vfxGraphics
+        .ellipse(lIso.x, lIso.y - 6, 8, 4)
+        .fill({ color: beamColor, alpha: 0.45 })
+        .stroke({ color: 0xffffff, width: 1, alpha: 0.65 });
+
+      let node = this.lootNodes.get(loot.id);
+      if (!node) {
+        const container = new Container();
+        const bg = new Graphics();
+        const textStr =
+          loot.kind === 'currency' && loot.currencyId
+            ? `${CURRENCY_BY_ID[loot.currencyId].glyph} ${CURRENCY_BY_ID[loot.currencyId].name}`
+            : loot.item?.name ?? 'Item';
+        const label = new Text({
+          text: textStr,
+          style: {
+            fontFamily: 'Cinzel, Georgia, serif',
+            fontSize: 11,
+            fontWeight: '700',
+            fill: this.getLootColorCss(loot),
+          },
+        });
+        label.anchor.set(0.5);
+        container.addChild(bg);
+        container.addChild(label);
+        this.textLayer.addChild(container);
+        node = { container, bg, label };
+        this.lootNodes.set(loot.id, node);
+      }
+
+      const padX = 8;
+      const padY = 4;
+      const bw = node.label.width + padX * 2;
+      const bh = node.label.height + padY * 2;
+      node.bg.clear();
+      node.bg
+        .roundRect(-bw / 2, -bh / 2, bw, bh, 4)
+        .fill({ color: 0x0b0a0d, alpha: isHighlighted ? 0.96 : 0.86 })
+        .stroke({
+          color: isHighlighted ? 0xffffff : beamColor,
+          width: isHighlighted ? 2 : 1.2,
+          alpha: isHighlighted ? 1 : 0.85,
+        });
+
+      const bobY = Math.sin(this.elapsed * 3 + loot.id) * 1.5;
+      node.container.position.set(lIso.x, lIso.y - 26 + bobY);
+    }
+
+    for (const [id, node] of this.lootNodes) {
+      if (!activeLootIds.has(id)) {
+        this.textLayer.removeChild(node.container);
+        node.container.destroy({ children: true });
+        this.lootNodes.delete(id);
+      }
+    }
+
     // Floating Damage Numbers
     const activeTextIds = new Set<number>();
     for (const ft of engine.floatingTexts) {
@@ -610,6 +694,38 @@ export class IsoRenderer {
         txt.destroy();
         this.textNodes.delete(id);
       }
+    }
+  }
+
+  private getLootColorHex(loot: GroundLoot): number {
+    if (loot.kind === 'currency' && loot.currencyId) {
+      return CURRENCY_BY_ID[loot.currencyId].hexColor;
+    }
+    switch (loot.item?.rarity) {
+      case 'unique':
+        return 0xfb923c;
+      case 'rare':
+        return 0xfacc15;
+      case 'magic':
+        return 0x60a5fa;
+      default:
+        return 0xd1d5db;
+    }
+  }
+
+  private getLootColorCss(loot: GroundLoot): string {
+    if (loot.kind === 'currency' && loot.currencyId) {
+      return CURRENCY_BY_ID[loot.currencyId].color;
+    }
+    switch (loot.item?.rarity) {
+      case 'unique':
+        return '#fb923c';
+      case 'rare':
+        return '#fde047';
+      case 'magic':
+        return '#93c5fd';
+      default:
+        return '#e5e7eb';
     }
   }
 

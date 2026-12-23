@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { GameEngine } from '../sim/gameEngine';
-import type { ClassId, UiSnapshot } from '../sim/types';
+import type { ClassId, CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
 
 export const gameEngine = new GameEngine();
 
@@ -11,6 +11,11 @@ interface GameStore {
   startGame: (classId?: ClassId) => void;
   respawn: () => void;
   returnToClassSelect: () => void;
+  toggleInventory: () => void;
+  equipItem: (itemId: string) => void;
+  unequipSlot: (slot: EquipSlot) => void;
+  dropItem: (itemId: string) => void;
+  craftItem: (currencyId: CurrencyId, itemId: string) => void;
 }
 
 export const useGameStore = create<GameStore>((set) => ({
@@ -20,6 +25,11 @@ export const useGameStore = create<GameStore>((set) => ({
   startGame: (classId) => gameEngine.startGame(classId),
   respawn: () => gameEngine.respawn(),
   returnToClassSelect: () => gameEngine.returnToClassSelect(),
+  toggleInventory: () => gameEngine.toggleInventory(),
+  equipItem: (itemId) => gameEngine.equipItem(itemId),
+  unequipSlot: (slot) => gameEngine.unequipSlot(slot),
+  dropItem: (itemId) => gameEngine.dropItem(itemId),
+  craftItem: (currencyId, itemId) => gameEngine.craftItem(currencyId, itemId),
 }));
 
 gameEngine.subscribe((snapshot) => {
