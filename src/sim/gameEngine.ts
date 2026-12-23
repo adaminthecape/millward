@@ -195,7 +195,7 @@ export class GameEngine {
       const saved = this.overworldExplored.get(this.map.overworldZoneId);
       if (saved) {
         this.explored = decodeExploredGrid(saved, this.map.width, this.map.height);
-        this.revealFogAround(this.player.pos, 6.5);
+        this.revealFogAround(this.player.pos, 8.0);
         return;
       }
     }
@@ -204,7 +204,7 @@ export class GameEngine {
       Array.from({ length: this.map.width }, () => revealAll),
     );
     if (!revealAll) {
-      this.revealFogAround(this.player.pos, 6.5);
+      this.revealFogAround(this.player.pos, 8.0);
     }
   }
 
@@ -1573,7 +1573,7 @@ export class GameEngine {
       }
 
       this.updateMovement(clampedDt, intent);
-      this.revealFogAround(this.player.pos, 6.5);
+      this.revealFogAround(this.player.pos, 8.0);
       if (this.checkZoneExitTransitions()) {
         return;
       }
@@ -1803,6 +1803,7 @@ export class GameEngine {
     }
 
     if (!isBurn) {
+      this.outOfCombatTimer = 0;
       enemy.hitFlashTimer = 0.1;
       if (!this.player.isDead && this.modifiers.lifeOnHit > 0) {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + this.modifiers.lifeOnHit);
@@ -1996,7 +1997,10 @@ export class GameEngine {
   private updateMovement(dt: number, intent: InputIntent): void {
     const stickMag = Math.hypot(intent.moveVector.x, intent.moveVector.y);
 
-    const effectiveSpeed = this.player.moveSpeed * (this.player.chillTimer > 0 ? 0.78 : 1.0);
+    // +22% out-of-combat movement speed boost after 3s so traversing 4x zones feels snappy
+    const oocSprint = this.outOfCombatTimer >= 3.0 ? 1.22 : 1.0;
+    const effectiveSpeed =
+      this.player.moveSpeed * oocSprint * (this.player.chillTimer > 0 ? 0.78 : 1.0);
 
     if (stickMag > 0.01) {
       this.player.path = [];

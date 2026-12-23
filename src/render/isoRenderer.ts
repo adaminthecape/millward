@@ -66,6 +66,20 @@ interface EnemyVisualNode {
   hpBar: Graphics;
 }
 
+const CHUNK_SIZE = 16;
+
+interface MapChunk {
+  cx: number;
+  cy: number;
+  minIsoX: number;
+  maxIsoX: number;
+  minIsoY: number;
+  maxIsoY: number;
+  floorContainer: Container;
+  staticEntities: Array<Sprite | Graphics>;
+  attached: boolean;
+}
+
 /**
  * PixiJS v8 2:1 Isometric Renderer:
  * - Renders floor tiles, ground telegraphs/AoEs, depth-sorted walls/pillars/enemies/player,
@@ -88,6 +102,7 @@ export class IsoRenderer {
   private vfxGraphics: Graphics;
 
   private braziers: Array<{ x: number; y: number; phase: number; lightSprite: Sprite }> = [];
+  private mapChunks: MapChunk[] = [];
   private stationVisuals: Array<{ station: SanctuaryStation; iso: Vec2 }> = [];
   private overworldBeacons: Array<{ iso: Vec2; color: number; radius: number }> = [];
   private stationLabels: Container[] = [];
@@ -202,10 +217,20 @@ export class IsoRenderer {
     this.app.renderer.background.color = this.activePalette.background;
     const atlas = getRegionTextureAtlas(region);
 
+    // Clean up previous map chunks (including detached static entities)
+    for (const chunk of this.mapChunks) {
+      for (const ent of chunk.staticEntities) {
+        if (ent.parent) ent.parent.removeChild(ent);
+        ent.destroy();
+      }
+      chunk.floorContainer.destroy({ children: true });
+    }
+    this.mapChunks = [];
     this.floorLayer.removeChildren();
     for (const child of [...this.entityLayer.children]) {
       if (child !== this.playerContainer) {
         this.entityLayer.removeChild(child);
+        child.destroy({ children: true });
       }
     }
     this.enemyNodes.clear();
@@ -225,6 +250,41 @@ export class IsoRenderer {
     }
     this.lootNodes.clear();
 
+    const chunkMap = new Map<string, MapChunk>();
+    const getChunk = (tx: number, ty: number): MapChunk => {
+      const cx = Math.floor(tx / CHUNK_SIZE);
+      const cy = Math.floor(ty / CHUNK_SIZE);
+      const key = `${cx},${cy}`;
+      let chunk = chunkMap.get(key);
+      if (!chunk) {
+        const x0 = cx * CHUNK_SIZE;
+        const y0 = cy * CHUNK_SIZE;
+        const x1 = x0 + CHUNK_SIZE;
+        const y1 = y0 + CHUNK_SIZE;
+        const cTop = tileToIso(x0, y0);
+        const cRight = tileToIso(x1, y0);
+        const cBottom = tileToIso(x1, y1);
+        const cLeft = tileToIso(x0, y1);
+        const floorContainer = new Container();
+        floorContainer.visible = false;
+        this.floorLayer.addChild(floorContainer);
+        chunk = {
+          cx,
+          cy,
+          minIsoX: Math.min(cTop.x, cRight.x, cBottom.x, cLeft.x) - 120,
+          maxIsoX: Math.max(cTop.x, cRight.x, cBottom.x, cLeft.x) + 120,
+          minIsoY: Math.min(cTop.y, cRight.y, cBottom.y, cLeft.y) - 140,
+          maxIsoY: Math.max(cTop.y, cRight.y, cBottom.y, cLeft.y) + 100,
+          floorContainer,
+          staticEntities: [],
+          attached: false,
+        };
+        chunkMap.set(key, chunk);
+        this.mapChunks.push(chunk);
+      }
+      return chunk;
+    };
+
     const tileHash = (x: number, y: number) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
 
     // Pass 1: Recessed hazards (lava/water/abyss) so overhanging floor skirts draw on top
@@ -236,7 +296,7 @@ export class IsoRenderer {
         const sprite = new Sprite(hTex);
         sprite.anchor.set(0.5, 18 / 48);
         sprite.position.set(iso.x, iso.y);
-        this.floorLayer.addChild(sprite);
+        getChunk(x, y).floorContainer.addChild(sprite);
       }
     }
 
@@ -246,6 +306,7 @@ export class IsoRenderer {
         const kind = map.tiles[y][x];
         if (kind === 'void' || kind === 'hazard') continue;
 
+        const chunk = getChunk(x, y);
         const iso = tileToIso(x + 0.5, y + 0.5);
         const h = tileHash(x, y);
         const n = map.noise?.[y]?.[x] ?? 0.5;
@@ -276,7 +337,7 @@ export class IsoRenderer {
           floorSprite.tint = (tone << 16) | (tone << 8) | tone;
         }
         floorSprite.position.set(iso.x, iso.y);
-        this.floorLayer.addChild(floorSprite);
+        chunk.floorContainer.addChild(floorSprite);
 
         // Ambient occlusion shadow on walkable floor bordering walls/pillars
         if (isTileWalkable(kind)) {
@@ -291,11 +352,11 @@ export class IsoRenderer {
             ao.anchor.set(0.5, 0.5);
             ao.position.set(iso.x, iso.y + (wallNW ? -2 : 2));
             ao.alpha = wallNW ? 0.58 : 0.32;
-            this.floorLayer.addChild(ao);
+            chunk.floorContainer.addChild(ao);
           }
         }
 
-        // Depth-sorted organic walls & ruined columns
+        // Depth-sorted organic walls & ruined columns (chunk-culled in render)
         if (isSolid) {
           const wallAssetId = tileKindToAssetId(kind);
           const wallOverride = getLoadedTexture(wallAssetId);
@@ -320,7 +381,7 @@ export class IsoRenderer {
           }
           wallSprite.position.set(iso.x, iso.y);
           wallSprite.zIndex = isoDepth(x + 0.5, y + 0.5, kind === 'pillar' ? 2 : 0);
-          this.entityLayer.addChild(wallSprite);
+          chunk.staticEntities.push(wallSprite);
         }
       }
     }
@@ -328,13 +389,14 @@ export class IsoRenderer {
     // Pass 3: Atmospheric environmental props (ground decals + depth-sorted braziers + soft additive light pools)
     const glowTex = getSoftGlowTexture();
     for (const prop of map.props ?? []) {
+      const propChunk = getChunk(Math.floor(prop.x), Math.floor(prop.y));
       const iso = tileToIso(prop.x, prop.y);
       if (prop.kind === 'brazier') {
         const bSprite = new Sprite(atlas.brazierBase);
         bSprite.anchor.set(0.5, 44 / 56);
         bSprite.position.set(iso.x, iso.y);
         bSprite.zIndex = isoDepth(prop.x, prop.y, 4);
-        this.entityLayer.addChild(bSprite);
+        propChunk.staticEntities.push(bSprite);
 
         const lightSprite = new Sprite(glowTex);
         lightSprite.anchor.set(0.5, 0.5);
@@ -369,7 +431,7 @@ export class IsoRenderer {
         g.poly([0, -13, 3.5, -4, 0, -1, -3.5, -4]).fill(0xfde047);
         g.position.set(iso.x, iso.y);
         g.zIndex = isoDepth(prop.x, prop.y, 4);
-        this.entityLayer.addChild(g);
+        propChunk.staticEntities.push(g);
 
         const lightSprite = new Sprite(glowTex);
         lightSprite.anchor.set(0.5, 0.5);
@@ -402,7 +464,7 @@ export class IsoRenderer {
         }
         g.position.set(iso.x, iso.y);
         g.zIndex = isoDepth(prop.x, prop.y, 6);
-        this.entityLayer.addChild(g);
+        propChunk.staticEntities.push(g);
       } else if (prop.kind === 'tree_dead') {
         const s = prop.scale ?? 1;
         const g = new Graphics();
@@ -418,7 +480,7 @@ export class IsoRenderer {
           .stroke({ color: 0x0a0b0f, width: 1.4 });
         g.position.set(iso.x, iso.y);
         g.zIndex = isoDepth(prop.x, prop.y, 6);
-        this.entityLayer.addChild(g);
+        propChunk.staticEntities.push(g);
       } else if (prop.kind === 'cottage') {
         const g = new Graphics();
         g.ellipse(0, 8, 56, 28).fill({ color: 0x000000, alpha: 0.45 });
@@ -445,7 +507,7 @@ export class IsoRenderer {
           .stroke({ color: 0x0a0b0f, width: 1.6 });
         g.position.set(iso.x, iso.y);
         g.zIndex = isoDepth(prop.x, prop.y, 8);
-        this.entityLayer.addChild(g);
+        propChunk.staticEntities.push(g);
       } else if (prop.kind === 'stall') {
         const g = new Graphics();
         g.ellipse(0, 4, 30, 15).fill({ color: 0x000000, alpha: 0.4 });
@@ -463,7 +525,7 @@ export class IsoRenderer {
           .stroke({ color: 0x0a0b0f, width: 1.2 });
         g.position.set(iso.x, iso.y);
         g.zIndex = isoDepth(prop.x, prop.y, 7);
-        this.entityLayer.addChild(g);
+        propChunk.staticEntities.push(g);
       } else if (prop.kind === 'monolith') {
         const g = new Graphics();
         g.ellipse(0, 4, 20, 10).fill({ color: 0x000000, alpha: 0.45 });
@@ -474,7 +536,7 @@ export class IsoRenderer {
         g.poly([0, -36, 4, -26, 0, -16, -4, -26]).fill(this.activePalette.portalGlow);
         g.position.set(iso.x, iso.y);
         g.zIndex = isoDepth(prop.x, prop.y, 7);
-        this.entityLayer.addChild(g);
+        propChunk.staticEntities.push(g);
       } else {
         const list = atlas.decals[prop.kind as keyof typeof atlas.decals];
         if (!list || list.length === 0) continue;
@@ -482,7 +544,7 @@ export class IsoRenderer {
         dSprite.anchor.set(0.5, 0.5);
         dSprite.position.set(iso.x, iso.y);
         if (prop.scale) dSprite.scale.set(prop.scale);
-        this.floorLayer.addChild(dSprite);
+        propChunk.floorContainer.addChild(dSprite);
       }
     }
 
@@ -928,17 +990,52 @@ export class IsoRenderer {
       Math.round(screenH / 2 - this.cameraIso.y * this.zoom + shakeY),
     );
 
-    // Sync treasure chests
+    // Viewport-cull 16x16 map chunks so entityLayer only sorts & draws visible walls/props
+    const halfViewW = screenW / (2 * this.zoom) + 180;
+    const halfViewH = screenH / (2 * this.zoom) + 200;
+    const viewMinX = this.cameraIso.x - halfViewW;
+    const viewMaxX = this.cameraIso.x + halfViewW;
+    const viewMinY = this.cameraIso.y - halfViewH;
+    const viewMaxY = this.cameraIso.y + halfViewH;
+
+    for (const chunk of this.mapChunks) {
+      const inView =
+        chunk.maxIsoX >= viewMinX &&
+        chunk.minIsoX <= viewMaxX &&
+        chunk.maxIsoY >= viewMinY &&
+        chunk.minIsoY <= viewMaxY;
+      chunk.floorContainer.visible = inView;
+      if (inView && !chunk.attached) {
+        for (const ent of chunk.staticEntities) {
+          this.entityLayer.addChild(ent);
+        }
+        chunk.attached = true;
+      } else if (!inView && chunk.attached) {
+        for (const ent of chunk.staticEntities) {
+          this.entityLayer.removeChild(ent);
+        }
+        chunk.attached = false;
+      }
+    }
+
+    // Sync treasure chests (viewport-culled)
     const activeChestIds = new Set<number>();
     for (const chest of engine.chests) {
       activeChestIds.add(chest.id);
+      const cIso = tileToIso(chest.pos.x, chest.pos.y);
+      const inView =
+        cIso.x >= viewMinX && cIso.x <= viewMaxX && cIso.y >= viewMinY && cIso.y <= viewMaxY;
       let g = this.chestNodes.get(chest.id);
+      if (!inView) {
+        if (g) g.visible = false;
+        continue;
+      }
       if (!g) {
         g = new Graphics();
         this.entityLayer.addChild(g);
         this.chestNodes.set(chest.id, g);
       }
-      const cIso = tileToIso(chest.pos.x, chest.pos.y);
+      g.visible = true;
       g.position.set(cIso.x, cIso.y - 6);
       g.zIndex = isoDepth(chest.pos.x, chest.pos.y, 6);
       this.drawChest(g, chest);
@@ -951,12 +1048,20 @@ export class IsoRenderer {
       }
     }
 
-    // Sync enemy visuals
+    // Sync enemy visuals (viewport-culled so offscreen monsters on 4x maps cost zero render work)
     const aliveIds = new Set<number>();
     for (const enemy of engine.enemies) {
       aliveIds.add(enemy.id);
-      const node = this.getOrCreateEnemyNode(enemy);
       const eIso = tileToIso(enemy.pos.x, enemy.pos.y);
+      const inView =
+        eIso.x >= viewMinX && eIso.x <= viewMaxX && eIso.y >= viewMinY && eIso.y <= viewMaxY;
+      if (!inView) {
+        const existing = this.enemyNodes.get(enemy.id);
+        if (existing) existing.container.visible = false;
+        continue;
+      }
+      const node = this.getOrCreateEnemyNode(enemy);
+      node.container.visible = true;
       const eMoving = Math.hypot(enemy.vel.x, enemy.vel.y) > 0.2;
       const eBob = eMoving ? Math.abs(Math.sin(this.elapsed * 11 + enemy.id)) * 2.5 : 0;
       node.container.position.set(eIso.x, eIso.y - 6 - eBob);
@@ -972,9 +1077,13 @@ export class IsoRenderer {
       }
     }
 
-    // Smooth additive flickering brazier light pools (zero harsh rings!)
+    // Smooth additive flickering brazier light pools (viewport-culled)
     const glowColor = this.activePalette.brazierGlow;
     for (const b of this.braziers) {
+      const inView =
+        b.x >= viewMinX && b.x <= viewMaxX && b.y >= viewMinY && b.y <= viewMaxY;
+      b.lightSprite.visible = inView;
+      if (!inView) continue;
       const flicker =
         0.92 +
         Math.sin(this.elapsed * 7.5 + b.phase) * 0.05 +

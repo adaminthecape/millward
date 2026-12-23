@@ -24,8 +24,8 @@ export interface MapGenOptions {
   waystoneTier?: number;
 }
 
-const MAP_WIDTH = 56;
-const MAP_HEIGHT = 56;
+const MAP_WIDTH = 112;
+const MAP_HEIGHT = 112;
 
 interface ChamberNode {
   id: number;
@@ -134,10 +134,10 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
   };
 
   const startNode = addNode({
-    cx: width - 9,
-    cy: height - 9,
-    rx: 4.3,
-    ry: 3.9,
+    cx: width - 12,
+    cy: height - 12,
+    rx: 5.6,
+    ry: 5.0,
     angle: randRange(0, Math.PI),
     warpAmp: 0.24,
     onMainPath: true,
@@ -146,10 +146,10 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
   });
 
   const exitNode = addNode({
-    cx: 9,
-    cy: 9,
-    rx: isBossMap ? 6.2 : 5.1,
-    ry: isBossMap ? 5.6 : 4.7,
+    cx: 12,
+    cy: 12,
+    rx: isBossMap ? 8.2 : 6.8,
+    ry: isBossMap ? 7.4 : 6.2,
     angle: randRange(0, Math.PI),
     warpAmp: 0.2,
     onMainPath: true,
@@ -157,8 +157,8 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
     isExit: true,
   });
 
-  // Main SE -> NW spine: 5 organic intermediate chambers along a sweeping S/C curve
-  const spineCount = 5;
+  // Main SE -> NW spine: 9 organic intermediate chambers along a sweeping S/C curve
+  const spineCount = 9;
   const bendSign = Math.random() < 0.5 ? 1 : -1;
   const spineNodes: ChamberNode[] = [startNode];
 
@@ -168,18 +168,18 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
     const baseY = startNode.cy + (exitNode.cy - startNode.cy) * t;
 
     // Sweeping lateral S-curve perpendicular to the SE->NW diagonal (perp is (+1, -1)/sqrt2)
-    const wave = Math.sin(t * Math.PI * 1.85) * 8.5 * bendSign;
-    const jitterX = randRange(-2.5, 2.5);
-    const jitterY = randRange(-2.5, 2.5);
+    const wave = Math.sin(t * Math.PI * 2.15) * 16.5 * bendSign;
+    const jitterX = randRange(-4.0, 4.0);
+    const jitterY = randRange(-4.0, 4.0);
 
-    const cx = clamp(Math.round(baseX + wave * 0.72 + jitterX), 9, width - 10);
-    const cy = clamp(Math.round(baseY - wave * 0.72 + jitterY), 9, height - 10);
+    const cx = clamp(Math.round(baseX + wave * 0.72 + jitterX), 12, width - 13);
+    const cy = clamp(Math.round(baseY - wave * 0.72 + jitterY), 12, height - 13);
 
     const node = addNode({
       cx,
       cy,
-      rx: randRange(3.6, 5.2),
-      ry: randRange(3.2, 4.7),
+      rx: randRange(4.8, 7.2),
+      ry: randRange(4.2, 6.4),
       angle: randRange(0, Math.PI),
       warpAmp: randRange(0.24, 0.36),
       onMainPath: true,
@@ -192,27 +192,27 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
   connectNodes(spineNodes[spineNodes.length - 1], exitNode);
   spineNodes.push(exitNode);
 
-  // Side detours (3-4 dead-end treasure coves) + 1-2 flanking loop chambers
-  const targetDetours = 3 + (mapIndex % 2);
+  // Side detours (6-8 dead-end treasure coves) + up to 4 flanking loop chambers
+  const targetDetours = 6 + (mapIndex % 3);
   let detoursAdded = 0;
 
-  for (let attempt = 0; attempt < 36 && detoursAdded < targetDetours; attempt++) {
+  for (let attempt = 0; attempt < 96 && detoursAdded < targetDetours; attempt++) {
     // Pick an interior spine node
     const parent = spineNodes[1 + Math.floor(Math.random() * (spineNodes.length - 2))];
     const angle = randRange(0, Math.PI * 2);
-    const dist = randRange(10.5, 14.5);
-    const cx = clamp(Math.round(parent.cx + Math.cos(angle) * dist), 8, width - 9);
-    const cy = clamp(Math.round(parent.cy + Math.sin(angle) * dist), 8, height - 9);
+    const dist = randRange(15.0, 23.0);
+    const cx = clamp(Math.round(parent.cx + Math.cos(angle) * dist), 11, width - 12);
+    const cy = clamp(Math.round(parent.cy + Math.sin(angle) * dist), 11, height - 12);
 
     // Ensure it doesn't overlap existing chambers too closely
-    const tooClose = nodes.some((n) => Math.hypot(n.cx - cx, n.cy - cy) < 8.5);
+    const tooClose = nodes.some((n) => Math.hypot(n.cx - cx, n.cy - cy) < 11.5);
     if (tooClose) continue;
 
     const cove = addNode({
       cx,
       cy,
-      rx: randRange(3.4, 4.6),
-      ry: randRange(3.0, 4.2),
+      rx: randRange(4.4, 6.2),
+      ry: randRange(3.9, 5.6),
       angle: randRange(0, Math.PI),
       warpAmp: randRange(0.26, 0.38),
       onMainPath: false,
@@ -223,21 +223,21 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
     detoursAdded++;
   }
 
-  // Add 1-2 natural flanking loop connections between nearby non-connected chambers
+  // Add up to 4 natural flanking loop connections between nearby non-connected chambers
   let loopsAdded = 0;
-  for (let i = 0; i < nodes.length && loopsAdded < 2; i++) {
+  for (let i = 0; i < nodes.length && loopsAdded < 4; i++) {
     const a = nodes[i];
     if (a.isStart || a.isExit) continue;
-    // Keep at least 2 true dead-ends for Ornate Chests
+    // Keep at least 3 true dead-ends for Ornate Chests
     const deadEndCount = nodes.filter((n) => !n.isStart && !n.isExit && n.neighbors.length === 1).length;
-    if (deadEndCount <= 2) break;
+    if (deadEndCount <= 3) break;
 
     for (let j = i + 2; j < nodes.length; j++) {
       const b = nodes[j];
       if (b.isStart || b.isExit) continue;
       if (a.neighbors.includes(b.id)) continue;
       const d = Math.hypot(a.cx - b.cx, a.cy - b.cy);
-      if (d > 9 && d < 18.5) {
+      if (d > 12 && d < 26) {
         connectNodes(a, b);
         loopsAdded++;
         break;
@@ -316,12 +316,12 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
       const ny = dx / (dist || 1);
 
       // Curve control point offset perpendicular to the segment
-      const curveOffset = randRange(-4.2, 4.2);
+      const curveOffset = randRange(-6.2, 6.2);
       const ctrlX = (a.cx + b.cx) * 0.5 + nx * curveOffset;
       const ctrlY = (a.cy + b.cy) * 0.5 + ny * curveOffset;
 
       const isSpineEdge = a.onMainPath && b.onMainPath;
-      const steps = Math.max(18, Math.ceil(dist * 3));
+      const steps = Math.max(24, Math.ceil(dist * 3));
 
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
@@ -329,14 +329,14 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
         const px = inv * inv * a.cx + 2 * inv * t * ctrlX + t * t * b.cx;
         const py = inv * inv * a.cy + 2 * inv * t * ctrlY + t * t * b.cy;
 
-        const widthWave = Math.sin(t * Math.PI * 3 + a.id) * 0.35;
+        const widthWave = Math.sin(t * Math.PI * 3 + a.id) * 0.4;
         const baseWidth = isDescent
           ? isSpineEdge
-            ? 1.95
-            : 1.65
+            ? 2.25
+            : 1.9
           : isSpineEdge
-            ? 2.35
-            : 1.95;
+            ? 2.7
+            : 2.25;
         const corridorRadius = baseWidth + widthWave;
         carveBrush(px, py, corridorRadius, 'floor');
 
@@ -722,8 +722,9 @@ function floodFillWalkable(tiles: TileKind[][], start: Vec2): Set<number> {
   const queue: Vec2[] = [start];
   visited.add(start.y * w + start.x);
 
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
     for (const [dx, dy] of [
       [1, 0],
       [-1, 0],

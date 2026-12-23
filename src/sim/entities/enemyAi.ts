@@ -48,10 +48,53 @@ function moveEnemyWithCollision(
   }
 }
 
+/** Enemies beyond this tile radius from the player sleep (skip AI/separation) unless already alerted or burning */
+const ACTIVE_AI_RADIUS = 26;
+const ACTIVE_AI_RADIUS_SQ = ACTIVE_AI_RADIUS * ACTIVE_AI_RADIUS;
+const SPATIAL_CELL_SIZE = 3;
+
 export function updateEnemies(dt: number, ctx: EnemyAiContext): void {
   const { player, enemies, map } = ctx;
 
+  // 1. Collect active enemies within simulation radius & insert into a lightweight spatial hash grid
+  const activeEnemies: EnemyState[] = [];
+  const grid = new Map<number, EnemyState[]>();
+  const px = player.pos.x;
+  const py = player.pos.y;
+
   for (const enemy of enemies) {
+    if (enemy.hp <= 0) continue;
+
+    const dx = px - enemy.pos.x;
+    const dy = py - enemy.pos.y;
+    const distSq = dx * dx + dy * dy;
+
+    const isActive =
+      distSq <= ACTIVE_AI_RADIUS_SQ ||
+      enemy.alerted ||
+      enemy.burnTimer > 0 ||
+      enemy.telegraph !== null;
+
+    if (!isActive) {
+      enemy.vel.x = 0;
+      enemy.vel.y = 0;
+      continue;
+    }
+
+    activeEnemies.push(enemy);
+    const gx = Math.floor(enemy.pos.x / SPATIAL_CELL_SIZE);
+    const gy = Math.floor(enemy.pos.y / SPATIAL_CELL_SIZE);
+    const cellKey = ((gx + 2048) << 12) | (gy + 2048);
+    let bucket = grid.get(cellKey);
+    if (!bucket) {
+      bucket = [];
+      grid.set(cellKey, bucket);
+    }
+    bucket.push(enemy);
+  }
+
+  // 2. Tick only active enemies using O(1) spatial-hash neighbor separation
+  for (const enemy of activeEnemies) {
     if (enemy.hp <= 0) continue;
 
     // Timers
@@ -87,9 +130,17 @@ export function updateEnemies(dt: number, ctx: EnemyAiContext): void {
       continue;
     }
 
-    const dx = player.pos.x - enemy.pos.x;
-    const dy = player.pos.y - enemy.pos.y;
+    const dx = px - enemy.pos.x;
+    const dy = py - enemy.pos.y;
     const dist = Math.hypot(dx, dy);
+
+    // De-aggro if player pulled an enemy way too far away on a massive 4x map
+    if (enemy.alerted && enemy.tier !== 'boss' && dist > 32) {
+      enemy.alerted = false;
+      enemy.telegraph = null;
+      enemy.vel = { x: 0, y: 0 };
+      continue;
+    }
 
     // Handle active telegraphed attack (Brute slam / Rare Elite nova)
     if (enemy.telegraph) {
@@ -111,27 +162,35 @@ export function updateEnemies(dt: number, ctx: EnemyAiContext): void {
       continue;
     }
 
-    // Soft separation from neighboring enemies (applied both idle & in combat so monsters never stack)
+    // Soft separation from neighboring enemies via 3x3 spatial hash lookup (O(1) instead of O(N))
     let sepX = 0;
     let sepY = 0;
-    for (const other of enemies) {
-      if (other === enemy || other.hp <= 0) continue;
-      let sx = enemy.pos.x - other.pos.x;
-      let sy = enemy.pos.y - other.pos.y;
-      let sDist = Math.hypot(sx, sy);
-      const minDist = enemy.radius + other.radius + (enemy.alerted ? 0.28 : 0.45);
-      if (sDist < minDist) {
-        if (sDist < 0.001) {
-          // Deterministic tie-breaker if two enemies ever share exact coordinates
-          const ang = (enemy.id * 2.39996) % (Math.PI * 2);
-          sx = Math.cos(ang);
-          sy = Math.sin(ang);
-          sDist = 1;
+    const gx = Math.floor(enemy.pos.x / SPATIAL_CELL_SIZE);
+    const gy = Math.floor(enemy.pos.y / SPATIAL_CELL_SIZE);
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const bucket = grid.get(((gx + ox + 2048) << 12) | (gy + oy + 2048));
+        if (!bucket) continue;
+        for (const other of bucket) {
+          if (other === enemy || other.hp <= 0) continue;
+          let sx = enemy.pos.x - other.pos.x;
+          let sy = enemy.pos.y - other.pos.y;
+          let sDist = Math.hypot(sx, sy);
+          const minDist = enemy.radius + other.radius + (enemy.alerted ? 0.28 : 0.45);
+          if (sDist < minDist) {
+            if (sDist < 0.001) {
+              // Deterministic tie-breaker if two enemies ever share exact coordinates
+              const ang = (enemy.id * 2.39996) % (Math.PI * 2);
+              sx = Math.cos(ang);
+              sy = Math.sin(ang);
+              sDist = 1;
+            }
+            const push = (minDist - sDist) / minDist;
+            const strength = enemy.alerted ? 2.6 : 1.6;
+            sepX += (sx / sDist) * push * strength;
+            sepY += (sy / sDist) * push * strength;
+          }
         }
-        const push = (minDist - sDist) / minDist;
-        const strength = enemy.alerted ? 2.6 : 1.6;
-        sepX += (sx / sDist) * push * strength;
-        sepY += (sy / sDist) * push * strength;
       }
     }
 

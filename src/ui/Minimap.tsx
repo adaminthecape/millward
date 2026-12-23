@@ -82,11 +82,23 @@ function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): voi
     };
   };
 
-  // Draw explored tiles
-  for (let y = 0; y < map.height; y++) {
+  // Draw explored tiles (tightly bounded to the rotated minimap viewport so 112x112+ maps stay instant)
+  const maxDiffX = (w + 16) / tileW;
+  const maxSumY = (h + 16) / tileH;
+  const maxDy = Math.ceil((maxDiffX + maxSumY) * 0.5) + 1;
+  const minY = Math.max(0, Math.floor(player.pos.y - maxDy));
+  const maxY = Math.min(map.height - 1, Math.ceil(player.pos.y + maxDy));
+
+  for (let y = minY; y <= maxY; y++) {
     const expRow = explored[y];
     if (!expRow) continue;
-    for (let x = 0; x < map.width; x++) {
+    const dy = y + 0.5 - player.pos.y;
+    const minDx = Math.max(dy - maxDiffX, -dy - maxSumY);
+    const maxDx = Math.min(dy + maxDiffX, -dy + maxSumY);
+    const minX = Math.max(0, Math.floor(player.pos.x + minDx));
+    const maxX = Math.min(map.width - 1, Math.ceil(player.pos.x + maxDx));
+
+    for (let x = minX; x <= maxX; x++) {
       if (!expRow[x]) continue;
       const kind = map.tiles[y][x];
       if (kind === 'void') continue;
