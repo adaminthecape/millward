@@ -2,11 +2,16 @@ import { useEffect, useState } from 'react';
 import type { CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
 import { InventoryPanel } from './InventoryPanel';
 import { Minimap } from './Minimap';
+import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from './store';
 import { WaygateModal } from './WaygateModal';
 
 interface GameHudProps {
   snapshot: UiSnapshot;
   mapRunsCount: number;
+  cameraZoom: number;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onResetZoom: () => void;
   onRespawn: () => void;
   onContinueEndless: () => void;
   onToggleMute: () => void;
@@ -31,6 +36,10 @@ interface GameHudProps {
 export function GameHud({
   snapshot,
   mapRunsCount,
+  cameraZoom,
+  onZoomIn,
+  onZoomOut,
+  onResetZoom,
   onRespawn,
   onContinueEndless,
   onToggleMute,
@@ -184,14 +193,43 @@ export function GameHud({
         </div>
       )}
 
-      {/* Top-Right Minimap & Input Mode (hidden while right-docked Inventory is open) */}
+      {/* Top-Right Minimap, Camera Zoom & Input Mode (hidden while right-docked Inventory is open) */}
       {!snapshot.showInventory && (
         <div className="hud-top-right">
           <Minimap visible={snapshot.showMinimap} />
+          <div className="hud-zoom-bar" aria-label="Camera Zoom">
+            <button
+              type="button"
+              className="hud-zoom-btn"
+              onClick={onZoomOut}
+              disabled={cameraZoom <= MIN_CAMERA_ZOOM}
+              title={isGamepad ? 'Zoom Out (D-Pad Down)' : 'Zoom Out (Scroll Down / -)'}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="hud-zoom-pct"
+              onClick={onResetZoom}
+              title="Reset Zoom to 100% (0)"
+            >
+              {Math.round(cameraZoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="hud-zoom-btn"
+              onClick={onZoomIn}
+              disabled={cameraZoom >= MAX_CAMERA_ZOOM}
+              title={isGamepad ? 'Zoom In (D-Pad Up)' : 'Zoom In (Scroll Up / +)'}
+            >
+              +
+            </button>
+          </div>
           <div className="hud-mode-badge">
             <span className={`mode-dot ${isGamepad ? 'pad' : 'kb'}`} />
             {isGamepad ? 'Xbox / Controller' : 'Mouse & Keyboard'} ·{' '}
-            <kbd>{isGamepad ? 'View' : 'M'}</kbd> Map
+            <kbd>{isGamepad ? 'View' : 'M'}</kbd> Map ·{' '}
+            <kbd>{isGamepad ? 'D-Pad ↕' : 'Scroll'}</kbd> Zoom
           </div>
         </div>
       )}

@@ -378,6 +378,58 @@ kbd {
   border-radius: 999px;
 }
 
+.hud-zoom-bar {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: rgba(15, 19, 28, 0.88);
+  border: 1px solid rgba(196, 162, 101, 0.32);
+  border-radius: 999px;
+}
+
+.hud-zoom-btn,
+.hud-zoom-pct {
+  border: none;
+  background: transparent;
+  color: #e8dcc8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  border-radius: 999px;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.hud-zoom-btn {
+  width: 24px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.hud-zoom-pct {
+  min-width: 46px;
+  height: 22px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+}
+
+.hud-zoom-btn:hover:not(:disabled),
+.hud-zoom-pct:hover {
+  background: rgba(196, 162, 101, 0.2);
+  color: #fff;
+}
+
+.hud-zoom-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .mode-dot {
   width: 8px;
   height: 8px;

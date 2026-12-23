@@ -433,6 +433,9 @@ export interface InputIntent {
   interactPressed: boolean;
   toggleInventoryPressed: boolean;
   toggleMinimapPressed: boolean;
+  /** Positive = zoom in, negative = zoom out, 0 = unchanged */
+  zoomDelta: number;
+  zoomReset: boolean;
 }
 
 export type GameScreen = 'class-select' | 'playing';

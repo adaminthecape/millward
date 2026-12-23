@@ -33,6 +33,7 @@ export class InputManager {
   private mouseRightDown = false;
   private mouseRightJustPressed = false;
   private mouseClientPos: Vec2 | null = null;
+  private wheelZoomSteps = 0;
 
   private prevGamepadButtons: boolean[] = [];
   private navRepeatTimer = 0;
@@ -85,6 +86,13 @@ export class InputManager {
     e.preventDefault();
   };
 
+  private onWheel = (e: WheelEvent) => {
+    if (e.deltaY === 0) return;
+    e.preventDefault();
+    this.wheelZoomSteps += e.deltaY < 0 ? 1 : -1;
+    this.mode = 'keyboard';
+  };
+
   private onBlur = () => {
     this.keysDown.clear();
     this.mouseLeftDown = false;
@@ -104,6 +112,7 @@ export class InputManager {
     canvas.addEventListener('mousedown', this.onMouseDown);
     canvas.addEventListener('mousemove', this.onMouseMove);
     canvas.addEventListener('contextmenu', this.onContextMenu);
+    canvas.addEventListener('wheel', this.onWheel, { passive: false });
   }
 
   detach(): void {
@@ -116,6 +125,7 @@ export class InputManager {
       this.canvas.removeEventListener('mousedown', this.onMouseDown);
       this.canvas.removeEventListener('mousemove', this.onMouseMove);
       this.canvas.removeEventListener('contextmenu', this.onContextMenu);
+      this.canvas.removeEventListener('wheel', this.onWheel);
       this.canvas = null;
     }
   }
@@ -179,6 +189,15 @@ export class InputManager {
     let toggleInventoryPressed =
       this.keysJustPressed.has('KeyI') || this.keysJustPressed.has('Tab');
     let toggleMinimapPressed = this.keysJustPressed.has('KeyM');
+    let zoomDelta = this.wheelZoomSteps;
+    if (this.keysJustPressed.has('Equal') || this.keysJustPressed.has('NumpadAdd')) {
+      zoomDelta += 1;
+    }
+    if (this.keysJustPressed.has('Minus') || this.keysJustPressed.has('NumpadSubtract')) {
+      zoomDelta -= 1;
+    }
+    const zoomReset =
+      this.keysJustPressed.has('Digit0') || this.keysJustPressed.has('Numpad0');
 
     if (pad) {
       const ls = this.applyDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
@@ -218,6 +237,13 @@ export class InputManager {
       if (this.isPadButtonJustPressed(pad, 8)) {
         toggleMinimapPressed = true;
       }
+      // D-Pad Up (12) = Zoom In, D-Pad Down (13) = Zoom Out
+      if (this.isPadButtonJustPressed(pad, 12)) {
+        zoomDelta += 1;
+      }
+      if (this.isPadButtonJustPressed(pad, 13)) {
+        zoomDelta -= 1;
+      }
     }
 
     const mouseWorldPos = this.mouseClientPos
@@ -243,12 +269,15 @@ export class InputManager {
       interactPressed,
       toggleInventoryPressed,
       toggleMinimapPressed,
+      zoomDelta,
+      zoomReset,
     };
 
     // Reset edge-triggered states
     this.keysJustPressed.clear();
     this.mouseLeftJustPressed = false;
     this.mouseRightJustPressed = false;
+    this.wheelZoomSteps = 0;
     this.updatePrevGamepadButtons(pad);
 
     return intent;
@@ -256,6 +285,7 @@ export class InputManager {
 
   /** Poll menu navigation (for Class Select, Death/Victory, and Inventory/Crafting panels) */
   pollMenuNav(dt: number): MenuNavEvents {
+    this.wheelZoomSteps = 0;
     const pad = this.getActiveGamepad();
     const events: MenuNavEvents = {
       left: this.keysJustPressed.has('ArrowLeft') || this.keysJustPressed.has('KeyA'),

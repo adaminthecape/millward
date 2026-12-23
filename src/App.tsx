@@ -19,6 +19,9 @@ export function App() {
   const mapRuns = useGameStore((s) => s.mapRuns);
   const showMapStats = useGameStore((s) => s.showMapStats);
   const setShowMapStats = useGameStore((s) => s.setShowMapStats);
+  const cameraZoom = useGameStore((s) => s.cameraZoom);
+  const adjustCameraZoom = useGameStore((s) => s.adjustCameraZoom);
+  const resetCameraZoom = useGameStore((s) => s.resetCameraZoom);
   const clearMapRuns = useGameStore((s) => s.clearMapRuns);
   const selectClass = useGameStore((s) => s.selectClass);
   const startGame = useGameStore((s) => s.startGame);
@@ -148,9 +151,15 @@ export function App() {
           }
         } else {
           const intent = input.pollGameplay();
+          if (intent.zoomReset) {
+            useGameStore.getState().resetCameraZoom();
+          } else if (intent.zoomDelta !== 0) {
+            useGameStore.getState().adjustCameraZoom(intent.zoomDelta);
+          }
           gameEngine.step(dt, intent);
         }
 
+        renderer.setTargetZoom(useGameStore.getState().cameraZoom);
         renderer.render(gameEngine, dt);
         rafId = requestAnimationFrame(loop);
       };
@@ -187,6 +196,10 @@ export function App() {
         <GameHud
           snapshot={snapshot}
           mapRunsCount={mapRuns.length}
+          cameraZoom={cameraZoom}
+          onZoomIn={() => adjustCameraZoom(1)}
+          onZoomOut={() => adjustCameraZoom(-1)}
+          onResetZoom={resetCameraZoom}
           onRespawn={respawn}
           onContinueEndless={continueEndless}
           onToggleMute={toggleMute}

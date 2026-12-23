@@ -38,16 +38,24 @@ export function dispatchWaygateNav(events: MenuNavEvents): void {
   activeWaygateNavHandler?.(events);
 }
 
+export const MIN_CAMERA_ZOOM = 0.6;
+export const MAX_CAMERA_ZOOM = 1.8;
+export const DEFAULT_CAMERA_ZOOM = 1.0;
+const CAMERA_ZOOM_STEP = 0.15;
+
 interface GameStore {
   snapshot: UiSnapshot;
   savedRun: RunSaveData | null;
   mapRuns: MapRunRecord[];
   showMapStats: boolean;
+  cameraZoom: number;
   setSnapshot: (snapshot: UiSnapshot) => void;
   setSavedRun: (save: RunSaveData | null) => void;
   setMapRuns: (runs: MapRunRecord[]) => void;
   upsertMapRun: (run: MapRunRecord) => void;
   setShowMapStats: (show: boolean) => void;
+  adjustCameraZoom: (steps: number) => void;
+  resetCameraZoom: () => void;
   clearMapRuns: () => void;
   selectClass: (classId: ClassId) => void;
   startGame: (classId?: ClassId) => void;
@@ -78,6 +86,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   savedRun: null,
   mapRuns: [],
   showMapStats: false,
+  cameraZoom: DEFAULT_CAMERA_ZOOM,
   setSnapshot: (snapshot) => set({ snapshot }),
   setSavedRun: (savedRun) => set({ savedRun }),
   setMapRuns: (mapRuns) => set({ mapRuns }),
@@ -92,6 +101,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return { mapRuns: next };
     }),
   setShowMapStats: (showMapStats) => set({ showMapStats }),
+  adjustCameraZoom: (steps) =>
+    set((state) => {
+      const next = Math.round((state.cameraZoom + steps * CAMERA_ZOOM_STEP) * 100) / 100;
+      const clamped = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, next));
+      return clamped === state.cameraZoom ? state : { cameraZoom: clamped };
+    }),
+  resetCameraZoom: () => set({ cameraZoom: DEFAULT_CAMERA_ZOOM }),
   clearMapRuns: () => {
     void clearMapRunsFromDb();
     set({ mapRuns: [] });

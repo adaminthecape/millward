@@ -99,6 +99,8 @@ export class IsoRenderer {
   private textNodes = new Map<number, Text>();
 
   private cameraIso: Vec2 = { x: 0, y: 0 };
+  private zoom = 1;
+  private targetZoom = 1;
   private builtMapId: string | null = null;
   private activePalette: RegionPalette = getRegionForMapIndex(1).region.palette;
   private elapsed = 0;
@@ -175,14 +177,18 @@ export class IsoRenderer {
     }
   }
 
+  setTargetZoom(zoom: number): void {
+    this.targetZoom = Math.max(0.6, Math.min(1.8, zoom));
+  }
+
   screenToTile(clientX: number, clientY: number): Vec2 | null {
     const rect = this.app.canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return null;
     const localX = clientX - rect.left;
     const localY = clientY - rect.top;
 
-    const worldIsoX = localX - this.worldContainer.x;
-    const worldIsoY = localY - this.worldContainer.y;
+    const worldIsoX = (localX - this.worldContainer.x) / this.zoom;
+    const worldIsoY = (localY - this.worldContainer.y) / this.zoom;
     return isoToTile(worldIsoX, worldIsoY);
   }
 
@@ -604,11 +610,19 @@ export class IsoRenderer {
     const shakeX = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
     const shakeY = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
 
+    // Smooth camera zoom interpolation
+    const zoomLerp = 1 - Math.exp(-12 * Math.min(dt, 0.05));
+    this.zoom += (this.targetZoom - this.zoom) * zoomLerp;
+    if (Math.abs(this.targetZoom - this.zoom) < 0.001) {
+      this.zoom = this.targetZoom;
+    }
+
     const screenW = this.app.screen.width;
     const screenH = this.app.screen.height;
+    this.worldContainer.scale.set(this.zoom);
     this.worldContainer.position.set(
-      Math.round(screenW / 2 - this.cameraIso.x + shakeX),
-      Math.round(screenH / 2 - this.cameraIso.y + shakeY),
+      Math.round(screenW / 2 - this.cameraIso.x * this.zoom + shakeX),
+      Math.round(screenH / 2 - this.cameraIso.y * this.zoom + shakeY),
     );
 
     // Sync treasure chests
