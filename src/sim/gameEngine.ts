@@ -54,6 +54,7 @@ import type {
   GroundLoot,
   InputIntent,
   InputMode,
+  InspectableDef,
   OnboardingProgress,
   MapRunOutcome,
   MapRunRecord,
@@ -202,6 +203,10 @@ export class GameEngine {
   private showWorldMap = false;
   private showMastery = false;
   private showQuestJournal = false;
+  private showNoticeBoard = false;
+  private activeInspectable: InspectableDef | null = null;
+  private slainBounties = new Set<string>();
+  private claimedBounties = new Set<string>();
   private questProgress: QuestProgressMap = {};
   private masteryRanks: MasteryRanks = {};
   private critChance = 0.1;
@@ -431,6 +436,8 @@ export class GameEngine {
       supplies: { ...this.supplies },
       gatheringLevel: this.gatheringLevel,
       gatheringXp: this.gatheringXp,
+      slainBounties: Array.from(this.slainBounties),
+      claimedBounties: Array.from(this.claimedBounties),
       onboarding: cloneOnboarding(this.onboarding),
     };
   }
@@ -517,6 +524,10 @@ export class GameEngine {
     this.activeGather = null;
     this.rationCooldown = 0;
     this.tonicTimer = 0;
+    this.slainBounties = new Set<string>(save.slainBounties ?? []);
+    this.claimedBounties = new Set<string>(save.claimedBounties ?? []);
+    this.showNoticeBoard = false;
+    this.activeInspectable = null;
     this.overworldReturnPoint = null;
     this.dockCollapsed = false;
     this.dockControllerFocused = false;
@@ -595,6 +606,10 @@ export class GameEngine {
       this.activeGather = null;
       this.rationCooldown = 0;
       this.tonicTimer = 0;
+      this.slainBounties.clear();
+      this.claimedBounties.clear();
+      this.showNoticeBoard = false;
+      this.activeInspectable = null;
       this.activeBuffs = [];
       this.overworldReturnPoint = null;
       this.dockCollapsed = false;
@@ -1694,6 +1709,11 @@ export class GameEngine {
           this.startGathering(resNode);
           return;
         }
+        const inspectable = this.findNearestInspectable(2.8);
+        if (inspectable) {
+          this.activateInspectable(inspectable);
+          return;
+        }
         const nearLoot = this.findNearestLoot(2.4);
         if (nearLoot) {
           this.pickupLootById(nearLoot.id);
@@ -1787,6 +1807,18 @@ export class GameEngine {
         );
         if (clickedResource) {
           this.startGathering(clickedResource);
+          return;
+        }
+        const clickedInspectable = (this.map.inspectables ?? []).find(
+          (ins) =>
+            Math.hypot(
+              ins.pos.x - intent.clickMoveWorldPos!.x,
+              ins.pos.y - intent.clickMoveWorldPos!.y,
+            ) < 1.8 &&
+            Math.hypot(ins.pos.x - this.player.pos.x, ins.pos.y - this.player.pos.y) < 3.8,
+        );
+        if (clickedInspectable) {
+          this.activateInspectable(clickedInspectable);
           return;
         }
         const clickedLoot = this.groundLoot.find(
@@ -3533,6 +3565,30 @@ export class GameEngine {
   }
 
   private recordQuestKill(enemy: EnemyState): void {
+    // Track Notice Board bounty kills across the 5 named frontier elites
+    const bountyMatches: Array<{ id: string; match: string }> = [
+      { id: 'bounty-grimfang', match: 'Grimfang' },
+      { id: 'bounty-morrik', match: 'Captain Morrik' },
+      { id: 'bounty-vex', match: 'Broodmother Vex' },
+      { id: 'bounty-kaelgor', match: 'Kaelgor' },
+      { id: 'bounty-varkor', match: 'Varkor' },
+    ];
+    for (const b of bountyMatches) {
+      if (enemy.name.includes(b.match) && !this.slainBounties.has(b.id)) {
+        this.slainBounties.add(b.id);
+        this.floatingTexts.push({
+          id: this.allocateId(),
+          pos: { x: enemy.pos.x, y: enemy.pos.y },
+          text: 'Bounty Completed! Claim at Havenbrook Board',
+          color: '#fbbf24',
+          age: 0,
+          maxAge: 2.2,
+          scale: 1.2,
+        });
+        this.schedulePersist();
+      }
+    }
+
     if (
       this.questProgress.stolen_millstone?.status === 'active' &&
       enemy.name.includes('Captain Morrik')
@@ -3792,6 +3848,76 @@ export class GameEngine {
     this.schedulePersist();
   }
 
+  isNoticeBoardOpen(): boolean {
+    return this.showNoticeBoard;
+  }
+
+  closeNoticeBoard(): void {
+    if (!this.showNoticeBoard) return;
+    this.showNoticeBoard = false;
+    this.emitSnapshot();
+  }
+
+  isInspectableOpen(): boolean {
+    return this.activeInspectable !== null;
+  }
+
+  closeInspectable(): void {
+    if (!this.activeInspectable) return;
+    this.activeInspectable = null;
+    this.emitSnapshot();
+  }
+
+  private findNearestInspectable(maxDist: number): InspectableDef | null {
+    let best: InspectableDef | null = null;
+    let bestDist = maxDist;
+    for (const ins of this.map.inspectables ?? []) {
+      const d = Math.hypot(ins.pos.x - this.player.pos.x, ins.pos.y - this.player.pos.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = ins;
+      }
+    }
+    return best;
+  }
+
+  private activateInspectable(ins: InspectableDef): void {
+    this.player.path = [];
+    this.player.clickTarget = null;
+    this.player.vel = { x: 0, y: 0 };
+    if (ins.kind === 'notice_board') {
+      this.showNoticeBoard = true;
+    } else {
+      this.activeInspectable = ins;
+    }
+    sfx.playPickup();
+    this.emitSnapshot();
+  }
+
+  claimBounty(bountyId: string): void {
+    if (!this.slainBounties.has(bountyId) || this.claimedBounties.has(bountyId)) return;
+    this.claimedBounties.add(bountyId);
+    this.currencies.spiritStone = Math.min(CURRENCY_MAX_STACK, this.currencies.spiritStone + 2);
+    this.currencies.transmutationStone = Math.min(
+      CURRENCY_MAX_STACK,
+      this.currencies.transmutationStone + 1,
+    );
+    this.grantPlayerXp(180);
+    this.particles.push(...createBurstParticles(this.player.pos, 0xfacc15, 28, 4.8));
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: this.player.pos.x, y: this.player.pos.y },
+      text: 'Bounty Claimed! +2 Spirit · +1 Transmutation · +180 XP',
+      color: '#fde047',
+      age: 0,
+      maxAge: 2.0,
+      scale: 1.2,
+    });
+    sfx.playLootDrop(true);
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
   getSnapshot(): UiSnapshot {
     const cls = CLASS_BY_ID[this.player.classId];
     const skills: UiSkillState[] = SLOT_ORDER.map((slot) => {
@@ -3864,6 +3990,11 @@ export class GameEngine {
       showWorldMap: this.showWorldMap,
       showMastery: this.showMastery,
       showQuestJournal: this.showQuestJournal,
+      showNoticeBoard: this.showNoticeBoard,
+      activeInspectable: this.activeInspectable,
+      nearInspectable: this.findNearestInspectable(2.8),
+      slainBounties: Array.from(this.slainBounties),
+      claimedBounties: Array.from(this.claimedBounties),
       questProgress: structuredClone(this.questProgress),
       masteryRanks: { ...this.masteryRanks },
       unspentMasteryPoints: this.getUnspentMasteryPoints(),

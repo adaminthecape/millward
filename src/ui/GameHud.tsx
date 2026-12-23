@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CurrencyId, EquipSlot, MasteryId, OverworldZoneId, QuestId, UiSnapshot } from '../sim/types';
 import { MasteryModal } from './MasteryModal';
+import { NoticeBoardModal } from './NoticeBoardModal';
 import { QuestJournalModal } from './QuestJournalModal';
 import { Minimap } from './Minimap';
 import { NpcDialogModal } from './NpcDialogModal';
@@ -52,6 +53,9 @@ interface GameHudProps {
   onCompleteQuest: (id: QuestId) => void;
   onUseRation: () => void;
   onUseTonic: () => void;
+  onCloseNoticeBoard: () => void;
+  onCloseInspectable: () => void;
+  onClaimBounty: (bountyId: string) => void;
   onDepositToStash: (itemId: string, tabIndex: number) => void;
   onWithdrawFromStash: (tabIndex: number, itemId: string) => void;
   onCloseNpcDialog: () => void;
@@ -105,6 +109,9 @@ export function GameHud({
   onCompleteQuest,
   onUseRation,
   onUseTonic,
+  onCloseNoticeBoard,
+  onCloseInspectable,
+  onClaimBounty,
   onDepositToStash,
   onWithdrawFromStash,
   onCloseNpcDialog,
@@ -404,6 +411,7 @@ export function GameHud({
           snapshot.nearObelisk ||
           snapshot.nearWaypoint ||
           snapshot.nearResourceNode ||
+          snapshot.nearInspectable ||
           snapshot.nearLootLabel ||
           snapshot.nearChest ||
           snapshot.nearPortal) && (
@@ -430,13 +438,15 @@ export function GameHud({
                                     ? 'Mine'
                                     : 'Forage'
                               } ${snapshot.nearResourceNode.name} (or click)`
-                            : snapshot.nearLootLabel
-                              ? `Pick up ${snapshot.nearLootLabel}`
-                              : snapshot.nearChest
-                                ? 'Open Treasure Cache (or click)'
-                                : snapshot.bossAlive
-                                  ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
-                                  : snapshot.portalLabel}
+                            : snapshot.nearInspectable
+                              ? `Examine ${snapshot.nearInspectable.title} (or click)`
+                              : snapshot.nearLootLabel
+                                ? `Pick up ${snapshot.nearLootLabel}`
+                                : snapshot.nearChest
+                                  ? 'Open Treasure Cache (or click)'
+                                  : snapshot.bossAlive
+                                    ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
+                                    : snapshot.portalLabel}
             </span>
             {!snapshot.nearStation &&
               !snapshot.nearNpc &&
@@ -445,6 +455,7 @@ export function GameHud({
               !snapshot.nearObelisk &&
               !snapshot.nearWaypoint &&
               !snapshot.nearResourceNode &&
+              !snapshot.nearInspectable &&
               !snapshot.nearLootLabel &&
               !snapshot.nearChest &&
               snapshot.nearPortal &&
@@ -594,6 +605,54 @@ export function GameHud({
           onSalvage={onSalvage}
           onCraft={onCraft}
         />
+      )}
+
+      {/* Havenbrook Notice Board Modal */}
+      {snapshot.showNoticeBoard && !snapshot.playerDead && (
+        <NoticeBoardModal
+          snapshot={snapshot}
+          onClaimBounty={onClaimBounty}
+          onClose={onCloseNoticeBoard}
+        />
+      )}
+
+      {/* World Examine / Lore Plaque Overlay */}
+      {snapshot.activeInspectable && !snapshot.playerDead && (
+        <div className="modal-backdrop" onMouseDown={onCloseInspectable}>
+          <div
+            className="npc-dialog ornate-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={snapshot.activeInspectable.title}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="npc-dialog-header">
+              <div>
+                <h2>{snapshot.activeInspectable.title}</h2>
+                <span className="npc-dialog-title">World Examination</span>
+              </div>
+              <button
+                type="button"
+                className="inv-close-btn"
+                onClick={onCloseInspectable}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="npc-dialog-body">
+              {snapshot.activeInspectable.lines.map((line, idx) => (
+                <p key={idx}>{line}</p>
+              ))}
+            </div>
+            <div className="npc-dialog-actions">
+              <button type="button" className="primary-btn" onClick={onCloseInspectable}>
+                Close
+                <span className="btn-glyph">{isGamepad ? 'A / B' : 'Esc'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Quest Journal Modal */}

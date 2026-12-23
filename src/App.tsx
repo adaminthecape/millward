@@ -70,6 +70,9 @@ export function App() {
   const completeQuest = useGameStore((s) => s.completeQuest);
   const useRation = useGameStore((s) => s.useRation);
   const useTonic = useGameStore((s) => s.useTonic);
+  const closeNoticeBoard = useGameStore((s) => s.closeNoticeBoard);
+  const closeInspectable = useGameStore((s) => s.closeInspectable);
+  const claimBounty = useGameStore((s) => s.claimBounty);
   const depositToStash = useGameStore((s) => s.depositToStash);
   const withdrawFromStash = useGameStore((s) => s.withdrawFromStash);
   const closeNpcDialog = useGameStore((s) => s.closeNpcDialog);
@@ -163,6 +166,16 @@ export function App() {
           const nav = input.pollMenuNav(dt);
           if (nav.confirm || nav.cancel || nav.actionX || nav.toggleInventory) {
             dispatchWelcomeNav(nav);
+          }
+        } else if (gameEngine.isNoticeBoardOpen()) {
+          const nav = input.pollMenuNav(dt);
+          if (nav.cancel || nav.toggleInventory) {
+            gameEngine.closeNoticeBoard();
+          }
+        } else if (gameEngine.isInspectableOpen()) {
+          const nav = input.pollMenuNav(dt);
+          if (nav.cancel || nav.confirm || nav.toggleInventory) {
+            gameEngine.closeInspectable();
           }
         } else if (gameEngine.isQuestJournalOpen()) {
           const nav = input.pollMenuNav(dt);
@@ -311,6 +324,9 @@ export function App() {
         e.preventDefault();
         const cur = useGameStore.getState().showControls;
         useGameStore.getState().setShowControls(!cur);
+      } else if (e.code === 'Escape' && gameEngine.isInspectableOpen()) {
+        e.preventDefault();
+        gameEngine.closeInspectable();
       } else if (e.code === 'KeyK' && gameEngine.screen === 'playing' && !gameEngine.player.isDead) {
         e.preventDefault();
         gameEngine.toggleMastery();
@@ -421,6 +437,9 @@ export function App() {
           onCompleteQuest={completeQuest}
           onUseRation={useRation}
           onUseTonic={useTonic}
+          onCloseNoticeBoard={closeNoticeBoard}
+          onCloseInspectable={closeInspectable}
+          onClaimBounty={claimBounty}
           onDepositToStash={depositToStash}
           onWithdrawFromStash={withdrawFromStash}
           onCloseNpcDialog={closeNpcDialog}

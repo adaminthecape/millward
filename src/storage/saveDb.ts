@@ -49,6 +49,9 @@ export interface RunSaveData {
   supplies?: SuppliesPouch;
   gatheringLevel?: number;
   gatheringXp?: number;
+  /** Phase F Town Notice Board bounties */
+  slainBounties?: string[];
+  claimedBounties?: string[];
   /** New-player onboarding progress (optional for backward compatibility) */
   onboarding?: OnboardingProgress;
 }

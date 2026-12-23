@@ -127,6 +127,16 @@ export interface ActiveGatherState {
   duration: number;
 }
 
+export type InspectableKind = 'notice_board' | 'signpost' | 'bookshelf_lore' | 'statue';
+
+export interface InspectableDef {
+  id: string;
+  kind: InspectableKind;
+  title: string;
+  pos: Vec2;
+  lines: string[];
+}
+
 export type ModifierKind =
   | 'extraProjectile'
   | 'pierce'
@@ -606,6 +616,8 @@ export interface WorldMap {
   waypoints?: WaypointDef[];
   /** Skilling-lite gathering nodes (fishing, mining, foraging) */
   resourceNodes?: ResourceNodeDef[];
+  /** Inspectable signposts, Notice Board, bookshelves, and monuments */
+  inspectables?: InspectableDef[];
   /** PoE-style randomized map-level modifiers active on this floor */
   mapMods: MapModifier[];
   /** Aggregated numerical effects & reward bonuses from mapMods */
@@ -870,6 +882,11 @@ export interface UiSnapshot {
   showWorldMap: boolean;
   showMastery: boolean;
   showQuestJournal: boolean;
+  showNoticeBoard: boolean;
+  activeInspectable: InspectableDef | null;
+  nearInspectable: InspectableDef | null;
+  slainBounties: string[];
+  claimedBounties: string[];
   questProgress: QuestProgressMap;
   masteryRanks: MasteryRanks;
   unspentMasteryPoints: number;

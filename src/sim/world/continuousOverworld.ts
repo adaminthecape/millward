@@ -2,6 +2,7 @@ import { EMPTY_MAP_MOD_SUMMARY } from '../data/mapMods';
 import type {
   BuildingDef,
   DungeonEntrance,
+  InspectableDef,
   MapProp,
   OverworldBiomeId,
   OverworldCacheDef,
@@ -317,6 +318,8 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
   carveClearing(tiles, 184, 132, 13, 10, 'floor'); // SE Timberstalker den
   carveClearing(tiles, 146, 82, 10, 9, 'floor'); // NW woodland cache clearing
   carveClearing(tiles, 152, 138, 12, 10, 'floor'); // Southern road toward Causeway
+  carveClearing(tiles, 128, 82, 5, 5, 'floor'); // Secret brook alcove north of Havenbrook
+  carveClearing(tiles, 140, 134, 6, 5, 'floor'); // Secret secluded grove in Whispering Woods
 
   // Forest stream inside Whispering Woods
   for (let y = 84; y <= 132; y++) {
@@ -456,6 +459,9 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
   paintRoad(tiles, 91, 113, 98, 110, 1.5);
   paintRoad(tiles, 222, 97, 222, 105, 1.6);
   paintRoad(tiles, 45, 82, 46, 85, 1.5);
+  // Narrow secret footpaths to hidden alcoves
+  paintRoad(tiles, 124, 88, 128, 82, 1.1);
+  paintRoad(tiles, 148, 134, 140, 134, 1.1);
 
   // Ruined arena & keep pillars
   const pillars: Array<[number, number]> = [
@@ -759,6 +765,8 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
   ];
 
   const overworldCaches: OverworldCacheDef[] = [
+    { pos: { x: 128.0, y: 81.5 }, tier: 'ornate' }, // Hidden Brook Alcove secret!
+    { pos: { x: 139.0, y: 134.0 }, tier: 'ornate' }, // Hidden Woodland Grove secret!
     { pos: { x: 144.0, y: 80.0 }, tier: 'standard' },
     { pos: { x: 187.0, y: 134.0 }, tier: 'ornate' },
     { pos: { x: 207.0, y: 80.0 }, tier: 'standard' },
@@ -812,6 +820,77 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
     { kind: 'mining', name: 'Obsidian Ore Vein', pos: { x: 124.0, y: 46.0 } },
     { kind: 'mining', name: 'Iron Ore Vein', pos: { x: 212.0, y: 118.0 } },
     { kind: 'mining', name: 'Runite Ore Vein', pos: { x: 142.0, y: 166.0 } },
+  ];
+
+  const inspectables: InspectableDef[] = [
+    {
+      id: 'havenbrook-notice-board',
+      kind: 'notice_board',
+      title: 'Havenbrook Notice Board',
+      pos: { x: 109.5, y: 102.5 },
+      lines: ['Local bounties and frontier rumors pinned by the village watch.'],
+    },
+    {
+      id: 'sign-havenbrook-east',
+      kind: 'signpost',
+      title: 'East Bridge Signpost',
+      pos: { x: 131.5, y: 103.5 },
+      lines: [
+        '→ EAST: Whispering Woods & Old Millwatch',
+        '↑ OFF-ROAD NORTH: Shattered Barrow (Side Dungeon)',
+        '— "Stay on the cobbles after dusk."',
+      ],
+    },
+    {
+      id: 'sign-havenbrook-west',
+      kind: 'signpost',
+      title: 'West Road Signpost',
+      pos: { x: 80.0, y: 104.5 },
+      lines: [
+        '← WEST: Mistfen Bog (Keep to the timber boardwalks!)',
+        '↓ SOUTH FROM BOG: Sunken Causeway',
+      ],
+    },
+    {
+      id: 'sign-havenbrook-north',
+      kind: 'signpost',
+      title: 'North Trail Signpost',
+      pos: { x: 103.5, y: 78.0 },
+      lines: [
+        '↑ NORTH: Cragspire Pass (Tier III–IV Highlands)',
+        'Beware heavy rockfalls and Varkor, Cragbreaker on the eastern ridge.',
+      ],
+    },
+    {
+      id: 'lore-inn-chronicle',
+      kind: 'bookshelf_lore',
+      title: 'Chronicles of Millward',
+      pos: { x: 93.5, y: 92.8 },
+      lines: [
+        'An old leatherbound ledger tucked on the inn shelf:',
+        '"Before the Ashfall, Millward’s waterwheels ground grain for all three frontier keeps. Rumor says a hidden cache still rests north along the brook behind the pines."',
+      ],
+    },
+    {
+      id: 'lore-apothecary-notes',
+      kind: 'bookshelf_lore',
+      title: "Maren's Herbal Compendium",
+      pos: { x: 118.5, y: 92.8 },
+      lines: [
+        'Hand-pressed leaves and tidy ink notes:',
+        '"Sunleaf brews a brisk field tonic. Glow-Moss grows thick in Mistfen Bog—both in wild patches and clinging to the shells of bog creatures."',
+      ],
+    },
+    {
+      id: 'lore-causeway-monument',
+      kind: 'statue',
+      title: 'Weathered Runestone Plaque',
+      pos: { x: 116.0, y: 173.5 },
+      lines: [
+        'Deeply carved runes glow faintly above the flooded plaza:',
+        '"Here stands Kaelgor, Warden of the Causeway. Only those who shatter stone and shadow may claim the sunken relics."',
+      ],
+    },
   ];
 
   const props: MapProp[] = [
@@ -1007,6 +1086,7 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
     obelisks,
     waypoints: CONTINUOUS_WAYPOINTS,
     resourceNodes,
+    inspectables,
     mapMods: [],
     modSummary: { ...EMPTY_MAP_MOD_SUMMARY },
     startTile,

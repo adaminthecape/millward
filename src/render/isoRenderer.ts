@@ -970,6 +970,60 @@ export class IsoRenderer {
       this.stationLabels.push(container);
     }
 
+    // Pass 7b: Havenbrook Notice Board & Roadside Signposts
+    for (const ins of map.inspectables ?? []) {
+      if (ins.kind !== 'notice_board' && ins.kind !== 'signpost') continue;
+      const iso = tileToIso(ins.pos.x, ins.pos.y);
+      const g = new Graphics();
+      if (ins.kind === 'notice_board') {
+        g.ellipse(0, 3, 22, 11).fill({ color: 0x000000, alpha: 0.42 });
+        g.rect(-18, -38, 4, 40).fill(0x4a2e17).stroke({ color: 0x0b0c10, width: 1.2 });
+        g.rect(14, -38, 4, 40).fill(0x4a2e17).stroke({ color: 0x0b0c10, width: 1.2 });
+        g.roundRect(-20, -40, 40, 26, 2)
+          .fill(0x6b4423)
+          .stroke({ color: 0xc59f63, width: 1.6 });
+        // Pinned parchment flyers
+        g.rect(-15, -35, 9, 10).fill(0xfef3c7);
+        g.rect(-3, -36, 10, 12).fill(0xfde68a);
+        g.rect(9, -34, 8, 9).fill(0xfecaca);
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(ins.pos.x, ins.pos.y, 7);
+        this.entityLayer.addChild(g);
+
+        const container = new Container();
+        const bg = new Graphics();
+        const title = new Text({
+          text: '⚑ NOTICE BOARD · BOUNTIES',
+          style: {
+            fontFamily: 'Cinzel, Georgia, serif',
+            fontSize: 10,
+            fontWeight: '700',
+            fill: '#fde68a',
+          },
+        });
+        title.anchor.set(0.5);
+        const bw = title.width + 16;
+        const bh = title.height + 6;
+        bg.roundRect(-bw / 2, -bh / 2, bw, bh, 4)
+          .fill({ color: 0x0b0a0d, alpha: 0.9 })
+          .stroke({ color: 0xf59e0b, width: 1.3, alpha: 0.9 });
+        container.addChild(bg);
+        container.addChild(title);
+        container.position.set(iso.x, iso.y - 54);
+        this.textLayer.addChild(container);
+        this.stationLabels.push(container);
+      } else {
+        g.ellipse(0, 2, 12, 6).fill({ color: 0x000000, alpha: 0.38 });
+        g.roundRect(-2.5, -28, 5, 30, 1).fill(0x5c432c).stroke({ color: 0x1c1108, width: 1.2 });
+        g.poly([-15, -28, 12, -28, 17, -23, 12, -18, -15, -18])
+          .fill(0x785636)
+          .stroke({ color: 0xc59f63, width: 1.2 });
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(ins.pos.x, ins.pos.y, 7);
+        this.entityLayer.addChild(g);
+      }
+    }
+
     // Pass 8: Walkable Building Cutaway Roofs (smoothly fade when player steps inside)
     for (const building of map.buildings ?? []) {
       const { minX, minY, maxX, maxY } = building.bounds;
