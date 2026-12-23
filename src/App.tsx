@@ -65,7 +65,7 @@ export function App() {
             const next = CLASS_LIST[(idx + delta + CLASS_LIST.length) % CLASS_LIST.length];
             gameEngine.selectClass(next.id);
           }
-          if (nav.confirm) {
+          if (nav.confirm && !useGameStore.getState().savedRun) {
             gameEngine.startGame(gameEngine.selectedClassId);
           }
           if (nav.actionY && useGameStore.getState().savedRun) {

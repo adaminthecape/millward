@@ -1484,3 +1484,63 @@ kbd {
   color: #fbbf24;
   border: 1px solid rgba(251, 191, 36, 0.45);
 }
+
+/* ---------- Reusable Confirmation Dialog ---------- */
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 6, 10, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+.confirm-modal {
+  width: min(420px, 92vw);
+  padding: 22px 24px;
+  text-align: center;
+  border-color: rgba(239, 68, 68, 0.55);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+}
+
+.confirm-modal h3 {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  letter-spacing: 0.04em;
+  color: #f3e5c8;
+}
+
+.confirm-modal p {
+  margin: 0 0 20px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.danger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 20px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fef2f2;
+  background: linear-gradient(135deg, #dc2626, #991b1b);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.danger-btn:hover {
+  filter: brightness(1.1);
+}

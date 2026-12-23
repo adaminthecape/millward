@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { CLASS_BY_ID } from '../sim/data/classes';
 import { CURRENCY_LIST } from '../sim/items/itemData';
 import type { MapRunRecord } from '../sim/types';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface MapStatsModalProps {
   runs: MapRunRecord[];
@@ -28,6 +30,7 @@ export function MapStatsModal({
   onClose,
   onClear,
 }: MapStatsModalProps) {
+  const [confirmClear, setConfirmClear] = useState(false);
   const totals = runs.reduce(
     (acc, r) => {
       acc.unpaused += r.unpausedSeconds;
@@ -67,7 +70,11 @@ export function MapStatsModal({
           </div>
           <div className="stats-header-actions">
             {runs.length > 0 && (
-              <button type="button" className="hud-small-btn" onClick={onClear}>
+              <button
+                type="button"
+                className="hud-small-btn"
+                onClick={() => setConfirmClear(true)}
+              >
                 Clear Log
               </button>
             )}
@@ -199,6 +206,19 @@ export function MapStatsModal({
           )}
         </div>
       </div>
+
+      {confirmClear && (
+        <ConfirmDialog
+          title="Clear Map Statistics Log?"
+          message={`This will permanently delete all ${runs.length} recorded map run(s) from IndexedDB. This action cannot be undone.`}
+          confirmLabel="Clear Log"
+          onCancel={() => setConfirmClear(false)}
+          onConfirm={() => {
+            setConfirmClear(false);
+            onClear();
+          }}
+        />
+      )}
     </div>
   );
 }

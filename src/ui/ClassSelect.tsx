@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { CLASS_BY_ID, CLASS_LIST } from '../sim/data/classes';
 import type { ClassId, InputMode } from '../sim/types';
 import type { RunSaveData } from '../storage/saveDb';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface ClassSelectProps {
   selectedClassId: ClassId;
@@ -27,6 +29,10 @@ export function ClassSelect({
   onDeleteSave,
   onOpenMapStats,
 }: ClassSelectProps) {
+  const [pendingAction, setPendingAction] = useState<
+    null | { kind: 'delete-save' } | { kind: 'overwrite-save'; classId: ClassId }
+  >(null);
+
   const isGamepad = inputMode === 'gamepad';
   const savedClass = savedRun ? CLASS_BY_ID[savedRun.classId] : null;
   const savedEquipCount = savedRun
@@ -35,6 +41,14 @@ export function ClassSelect({
   const savedStoneCount = savedRun
     ? Object.values(savedRun.currencies).reduce((sum, n) => sum + (n ?? 0), 0)
     : 0;
+
+  const requestStartNewRun = (classId: ClassId) => {
+    if (savedRun) {
+      setPendingAction({ kind: 'overwrite-save', classId });
+    } else {
+      onConfirm(classId);
+    }
+  };
 
   return (
     <div className="class-select-backdrop">
@@ -66,7 +80,11 @@ export function ClassSelect({
                 Continue Run
                 <span className="btn-glyph">{isGamepad ? 'Y' : 'Y'}</span>
               </button>
-              <button type="button" className="hud-small-btn" onClick={onDeleteSave}>
+              <button
+                type="button"
+                className="hud-small-btn"
+                onClick={() => setPendingAction({ kind: 'delete-save' })}
+              >
                 Clear Save
               </button>
             </div>
@@ -83,7 +101,7 @@ export function ClassSelect({
                 className={`class-card ${isSelected ? 'selected' : ''}`}
                 style={{ '--accent': cls.accentColor } as React.CSSProperties}
                 onClick={() => onSelect(cls.id)}
-                onDoubleClick={() => onConfirm(cls.id)}
+                onDoubleClick={() => requestStartNewRun(cls.id)}
               >
                 <div className="class-card-top">
                   <span className="class-badge" style={{ background: cls.accentColor }} />
@@ -149,13 +167,40 @@ export function ClassSelect({
           <button
             type="button"
             className="primary-btn"
-            onClick={() => onConfirm(selectedClassId)}
+            onClick={() => requestStartNewRun(selectedClassId)}
           >
             Enter as {CLASS_LIST.find((c) => c.id === selectedClassId)?.name}
             <span className="btn-glyph">{isGamepad ? 'A' : 'Enter'}</span>
           </button>
         </footer>
       </div>
+
+      {pendingAction?.kind === 'delete-save' && savedRun && savedClass && (
+        <ConfirmDialog
+          title="Delete Saved Progress?"
+          message={`This will permanently delete your saved Lv.${savedRun.level ?? 1} ${savedClass.name} run on Floor ${savedRun.mapIndex}, including all equipped gear, backpack items, and currencies.`}
+          confirmLabel="Delete Save"
+          onCancel={() => setPendingAction(null)}
+          onConfirm={() => {
+            setPendingAction(null);
+            onDeleteSave();
+          }}
+        />
+      )}
+
+      {pendingAction?.kind === 'overwrite-save' && savedRun && savedClass && (
+        <ConfirmDialog
+          title="Overwrite Saved Progress?"
+          message={`Starting a new run as ${CLASS_BY_ID[pendingAction.classId].name} will overwrite your saved Lv.${savedRun.level ?? 1} ${savedClass.name} progress on Floor ${savedRun.mapIndex}.`}
+          confirmLabel="Start New Run"
+          onCancel={() => setPendingAction(null)}
+          onConfirm={() => {
+            const targetClass = pendingAction.classId;
+            setPendingAction(null);
+            onConfirm(targetClass);
+          }}
+        />
+      )}
     </div>
   );
 }
