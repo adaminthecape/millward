@@ -5,9 +5,10 @@ import {
 } from './combat/skillRunner';
 import { CLASS_BY_ID } from './data/classes';
 import { updateEnemies } from './entities/enemyAi';
-import { spawnStarterEnemies } from './entities/enemySpawner';
+import { spawnMapEncounters } from './entities/enemySpawner';
 import type {
   AoEZoneState,
+  ChestState,
   ClassId,
   CombatModifiers,
   EnemyState,
@@ -25,8 +26,8 @@ import type {
   Vec2,
   WorldMap,
 } from './types';
+import { generateNorthwestMap } from './world/mapGenerator';
 import { findPath, isCellWalkable } from './world/pathfinding';
-import { createStarterMap } from './world/starterMap';
 
 const SLOT_ORDER: SkillSlotKey[] = ['primary', 'secondary', 'heavy', 'dash'];
 
@@ -53,12 +54,14 @@ function normalizeAngleDiff(a: number, b: number): number {
 export class GameEngine {
   screen: GameScreen = 'class-select';
   selectedClassId: ClassId = 'ranger';
-  map: WorldMap = createStarterMap();
+  map: WorldMap = generateNorthwestMap(1);
   player: PlayerState;
   modifiers: CombatModifiers = { ...DEFAULT_MODIFIERS };
 
   enemies: EnemyState[] = [];
   enemiesTotal = 0;
+  chests: ChestState[] = [];
+  explored: boolean[][] = [];
   projectiles: ProjectileState[] = [];
   aoeZones: AoEZoneState[] = [];
   floatingTexts: FloatingText[] = [];
@@ -81,6 +84,7 @@ export class GameEngine {
 
   private pathRepathTimer = 0;
   private uiEmitTimer = 0;
+  private outOfCombatTimer = 0;
   private listeners = new Set<SnapshotListener>();
 
   /** Visual pulse timer when a click-to-move target is set (consumed by renderer) */
@@ -90,6 +94,31 @@ export class GameEngine {
 
   constructor() {
     this.player = this.createPlayer('ranger');
+    this.initFogOfWar();
+  }
+
+  private initFogOfWar(): void {
+    this.explored = Array.from({ length: this.map.height }, () =>
+      Array.from({ length: this.map.width }, () => false),
+    );
+    this.revealFogAround(this.player.pos, 6.5);
+  }
+
+  private revealFogAround(pos: Vec2, radius: number): void {
+    const rCeil = Math.ceil(radius);
+    const cx = Math.floor(pos.x);
+    const cy = Math.floor(pos.y);
+    const r2 = radius * radius;
+    for (let dy = -rCeil; dy <= rCeil; dy++) {
+      for (let dx = -rCeil; dx <= rCeil; dx++) {
+        if (dx * dx + dy * dy > r2) continue;
+        const tx = cx + dx;
+        const ty = cy + dy;
+        if (tx >= 0 && ty >= 0 && tx < this.map.width && ty < this.map.height) {
+          this.explored[ty][tx] = true;
+        }
+      }
+    }
   }
 
   private allocateId = (): number => this.nextEntityId++;
@@ -136,12 +165,15 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
-  startGame(classId?: ClassId): void {
+  startGame(classId?: ClassId, mapIndex = 1): void {
     if (classId) this.selectedClassId = classId;
-    this.map = createStarterMap();
+    this.map = generateNorthwestMap(mapIndex);
     this.player = this.createPlayer(this.selectedClassId);
-    this.enemies = spawnStarterEnemies(this.map);
+    const encounters = spawnMapEncounters(this.map);
+    this.enemies = encounters.enemies;
+    this.chests = encounters.chests;
     this.enemiesTotal = this.enemies.length;
+    this.initFogOfWar();
     this.projectiles = [];
     this.aoeZones = [];
     this.floatingTexts = [];
@@ -155,8 +187,13 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
+  advanceToNextMap(): void {
+    const nextIdx = this.map.mapIndex + 1;
+    this.startGame(this.player.classId, nextIdx);
+  }
+
   respawn(): void {
-    this.startGame(this.player.classId);
+    this.startGame(this.player.classId, this.map.mapIndex);
   }
 
   returnToClassSelect(): void {
@@ -210,6 +247,12 @@ export class GameEngine {
     }
 
     if (!this.player.isDead) {
+      // Gentle out-of-combat health regeneration after 3s without taking damage
+      this.outOfCombatTimer += clampedDt;
+      if (this.outOfCombatTimer >= 3.0 && this.player.hp < this.player.maxHp) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 7 * clampedDt);
+      }
+
       // Execute skills
       for (const slot of SLOT_ORDER) {
         if (intent.skillsPressed[slot] && this.skillCooldowns[slot] <= 0) {
@@ -229,7 +272,42 @@ export class GameEngine {
         }
       }
 
+      // Interact: open nearby chest or enter NW portal
+      if (intent.interactPressed) {
+        const chest = this.findNearestUnopenedChest(2.0);
+        if (chest) {
+          this.openChest(chest);
+        } else if (this.isNearPortal()) {
+          this.advanceToNextMap();
+          return;
+        }
+      }
+
+      // Click directly on a nearby chest or portal to interact
+      if (intent.clickMoveJustPressed && intent.clickMoveWorldPos) {
+        const clickedChest = this.chests.find(
+          (c) =>
+            !c.opened &&
+            Math.hypot(c.pos.x - intent.clickMoveWorldPos!.x, c.pos.y - intent.clickMoveWorldPos!.y) <
+              1.0 &&
+            Math.hypot(c.pos.x - this.player.pos.x, c.pos.y - this.player.pos.y) < 2.4,
+        );
+        if (clickedChest) {
+          this.openChest(clickedChest);
+        } else if (
+          this.isNearPortal() &&
+          Math.hypot(
+            this.map.exitTile.x + 0.5 - intent.clickMoveWorldPos.x,
+            this.map.exitTile.y + 0.5 - intent.clickMoveWorldPos.y,
+          ) < 1.2
+        ) {
+          this.advanceToNextMap();
+          return;
+        }
+      }
+
       this.updateMovement(clampedDt, intent);
+      this.revealFogAround(this.player.pos, 6.5);
     }
 
     if (this.clickRippleAge < 1) {
@@ -427,8 +505,10 @@ export class GameEngine {
       if (enemy.tier === 'rare') {
         this.screenShake = Math.max(this.screenShake, 0.3);
       }
-      if (this.modifiers.lifeOnKill > 0) {
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + this.modifiers.lifeOnKill);
+      const baseHeal = enemy.tier === 'rare' ? 24 : enemy.tier === 'magic' ? 10 : 4;
+      const totalHeal = baseHeal + this.modifiers.lifeOnKill;
+      if (totalHeal > 0 && !this.player.isDead) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + totalHeal);
       }
       this.emitSnapshot();
     }
@@ -442,8 +522,9 @@ export class GameEngine {
     const finalDmg = Math.max(1, Math.round(rawAmount * (1 - reduction)));
 
     this.player.hp = Math.max(0, this.player.hp - finalDmg);
-    this.player.invulnTimer = 0.25;
+    this.player.invulnTimer = 0.45;
     this.player.hitFlashTimer = 0.14;
+    this.outOfCombatTimer = 0;
     this.screenShake = Math.max(this.screenShake, 0.28);
 
     this.floatingTexts.push({
@@ -658,6 +739,52 @@ export class GameEngine {
     };
   }
 
+  private findNearestUnopenedChest(maxDist: number): ChestState | null {
+    let best: ChestState | null = null;
+    let bestDist = maxDist;
+    for (const c of this.chests) {
+      if (c.opened) continue;
+      const d = Math.hypot(c.pos.x - this.player.pos.x, c.pos.y - this.player.pos.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  private openChest(chest: ChestState): void {
+    chest.opened = true;
+    const heal = chest.tier === 'ornate' ? 45 : 25;
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+    this.particles.push(
+      ...createBurstParticles(
+        chest.pos,
+        chest.tier === 'ornate' ? 0xfacc15 : 0xf59e0b,
+        chest.tier === 'ornate' ? 22 : 14,
+        4.2,
+      ),
+    );
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: chest.pos.x, y: chest.pos.y },
+      text: chest.tier === 'ornate' ? 'Ornate Cache! +HP' : 'Chest Opened! +HP',
+      color: '#fde047',
+      age: 0,
+      maxAge: 1.1,
+      scale: 1.1,
+    });
+    this.emitSnapshot();
+  }
+
+  private isNearPortal(): boolean {
+    const portalDist = Math.hypot(
+      this.player.pos.x - (this.map.exitTile.x + 0.5),
+      this.player.pos.y - (this.map.exitTile.y + 0.5),
+    );
+    return portalDist < 1.8;
+  }
+
   getSnapshot(): UiSnapshot {
     const cls = CLASS_BY_ID[this.player.classId];
     const skills: UiSkillState[] = SLOT_ORDER.map((slot) => {
@@ -675,10 +802,7 @@ export class GameEngine {
       };
     });
 
-    const portalDist = Math.hypot(
-      this.player.pos.x - (this.map.exitTile.x + 0.5),
-      this.player.pos.y - (this.map.exitTile.y + 0.5),
-    );
+    const chestsOpened = this.chests.filter((c) => c.opened).length;
 
     return {
       screen: this.screen,
@@ -695,7 +819,11 @@ export class GameEngine {
       regionName: 'Region I · Ashen Ruins',
       skills,
       showMinimap: this.showMinimap,
-      nearPortal: portalDist < 1.6,
+      nearPortal: this.isNearPortal(),
+      nearChest: Boolean(this.findNearestUnopenedChest(2.0)),
+      mapIndex: this.map.mapIndex,
+      chestsOpened,
+      chestsTotal: this.chests.length,
       enemiesRemaining: this.enemies.length,
       enemiesTotal: this.enemiesTotal,
       focusedEnemy: this.getFocusedEnemy(),

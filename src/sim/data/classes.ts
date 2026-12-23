@@ -10,11 +10,11 @@ export const CLASS_LIST: ClassDefinition[] = [
     accentColor: '#34d399',
     spriteId: 'class.ranger',
     baseStats: {
-      maxHp: 110,
-      armor: 10,
-      power: 16,
+      maxHp: 140,
+      armor: 14,
+      power: 22,
       attackSpeed: 1.25,
-      moveSpeed: 5.4,
+      moveSpeed: 5.5,
     },
     skills: {
       primary: {
@@ -64,11 +64,11 @@ export const CLASS_LIST: ClassDefinition[] = [
     accentColor: '#f59e0b',
     spriteId: 'class.warrior',
     baseStats: {
-      maxHp: 150,
-      armor: 22,
-      power: 18,
+      maxHp: 190,
+      armor: 26,
+      power: 26,
       attackSpeed: 1.0,
-      moveSpeed: 4.8,
+      moveSpeed: 5.0,
     },
     skills: {
       primary: {
@@ -118,11 +118,11 @@ export const CLASS_LIST: ClassDefinition[] = [
     accentColor: '#60a5fa',
     spriteId: 'class.mage',
     baseStats: {
-      maxHp: 95,
-      armor: 8,
-      power: 21,
+      maxHp: 125,
+      armor: 12,
+      power: 26,
       attackSpeed: 1.1,
-      moveSpeed: 5.0,
+      moveSpeed: 5.2,
     },
     skills: {
       primary: {

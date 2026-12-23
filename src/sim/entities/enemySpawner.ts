@@ -1,4 +1,5 @@
 import type {
+  ChestState,
   EnemyArchetype,
   EnemyModifier,
   EnemyState,
@@ -24,35 +25,35 @@ const ARCHETYPES: Record<EnemyArchetype, ArchetypeTemplate> = {
   shambler: {
     name: 'Ashen Shambler',
     spriteId: 'enemy.shambler',
-    hp: 34,
-    moveSpeed: 2.75,
-    damage: 11,
+    hp: 20,
+    moveSpeed: 2.1,
+    damage: 6,
     radius: 0.27,
-    aggroRange: 7.5,
-    attackRange: 1.05,
-    attackCooldown: 1.15,
+    aggroRange: 5.8,
+    attackRange: 1.0,
+    attackCooldown: 1.45,
   },
   archer: {
     name: 'Cinder Archer',
     spriteId: 'enemy.archer',
-    hp: 26,
-    moveSpeed: 2.35,
-    damage: 12,
+    hp: 16,
+    moveSpeed: 1.9,
+    damage: 7,
     radius: 0.25,
-    aggroRange: 9.0,
-    attackRange: 6.2,
-    attackCooldown: 1.75,
+    aggroRange: 6.8,
+    attackRange: 5.6,
+    attackCooldown: 2.1,
   },
   brute: {
     name: 'Stonebound Brute',
     spriteId: 'enemy.brute',
-    hp: 82,
-    moveSpeed: 2.1,
-    damage: 22,
+    hp: 58,
+    moveSpeed: 1.75,
+    damage: 14,
     radius: 0.36,
-    aggroRange: 8.0,
+    aggroRange: 6.5,
     attackRange: 2.1,
-    attackCooldown: 2.2,
+    attackCooldown: 2.5,
   },
 };
 
@@ -68,15 +69,15 @@ export function createEnemy(
   modifiers: EnemyModifier[] = [],
 ): EnemyState {
   const base = ARCHETYPES[archetype];
-  const hpMult = tier === 'rare' ? 3.2 : tier === 'magic' ? 1.65 : 1.0;
-  const dmgMult = tier === 'rare' ? 1.45 : tier === 'magic' ? 1.2 : 1.0;
+  const hpMult = tier === 'rare' ? 2.6 : tier === 'magic' ? 1.5 : 1.0;
+  const dmgMult = tier === 'rare' ? 1.3 : tier === 'magic' ? 1.15 : 1.0;
   const radiusMult = tier === 'rare' ? 1.22 : tier === 'magic' ? 1.08 : 1.0;
 
   const hasSwift = modifiers.includes('swift');
   const hasJuggernaut = modifiers.includes('juggernaut');
 
-  const maxHp = Math.round(base.hp * hpMult * (hasJuggernaut ? 1.35 : 1));
-  const moveSpeed = base.moveSpeed * (hasSwift ? 1.32 : 1);
+  const maxHp = Math.round(base.hp * hpMult * (hasJuggernaut ? 1.25 : 1));
+  const moveSpeed = base.moveSpeed * (hasSwift ? 1.22 : 1);
   const damage = Math.round(base.damage * dmgMult);
 
   let name = base.name;
@@ -117,81 +118,122 @@ export function createEnemy(
   };
 }
 
-interface PackSpec {
-  center: Vec2;
-  archetype: EnemyArchetype;
-  tier: EnemyTier;
-  count: number;
-  modifiers?: EnemyModifier[];
-}
-
 /**
- * Populate the starter Ashen Courtyard with Normal packs (fodder),
- * Magic packs (blue), and Rare Elites (yellow) progressing toward the NW portal.
+ * Sector-based Threat Budget spawner for randomized SE -> NW maps.
+ * - Dead-end detours spawn Ornate Treasure Chests + Magic/Rare guardians.
+ * - NW Exit sector spawns a Rare Portal Guardian.
+ * - Main path & loop sectors spend a scaling Threat Budget on mixed tiers.
  */
-export function spawnStarterEnemies(map: WorldMap): EnemyState[] {
+export function spawnMapEncounters(map: WorldMap): {
+  enemies: EnemyState[];
+  chests: ChestState[];
+} {
   nextEnemyId = 1;
+  let nextChestId = 1;
   const enemies: EnemyState[] = [];
+  const chests: ChestState[] = [];
 
-  const packs: PackSpec[] = [
-    // South-center courtyard warm-up pack (Normal fodder)
-    { center: { x: 13.5, y: 23.5 }, archetype: 'shambler', tier: 'normal', count: 4 },
-    // Mid-east chamber (Normal Shamblers + Archers)
-    { center: { x: 22.5, y: 18.5 }, archetype: 'shambler', tier: 'normal', count: 4 },
-    { center: { x: 24.5, y: 15.0 }, archetype: 'archer', tier: 'normal', count: 3 },
-    // Southwest alcove (Magic Swift pack)
-    {
-      center: { x: 5.5, y: 23.5 },
-      archetype: 'shambler',
-      tier: 'magic',
-      count: 3,
-      modifiers: ['swift'],
-    },
-    // Central crossroads (Normal fodder + Archers)
-    { center: { x: 15.5, y: 17.5 }, archetype: 'shambler', tier: 'normal', count: 5 },
-    { center: { x: 9.5, y: 14.5 }, archetype: 'archer', tier: 'normal', count: 3 },
-    // Mid-west hall (Rare Elite Brute with Nova!)
-    {
-      center: { x: 6.5, y: 10.5 },
-      archetype: 'brute',
-      tier: 'rare',
-      count: 1,
-      modifiers: ['nova', 'juggernaut'],
-    },
-    // Mid-east upper hall (Magic Volley Archers)
-    {
-      center: { x: 19.5, y: 10.5 },
-      archetype: 'archer',
-      tier: 'magic',
-      count: 3,
-      modifiers: ['volley'],
-    },
-    // Upper-east chamber (Normal pack)
-    { center: { x: 21.5, y: 5.5 }, archetype: 'shambler', tier: 'normal', count: 5 },
-    // Upper-center corridor (Normal Brute + Archers)
-    { center: { x: 11.5, y: 5.5 }, archetype: 'brute', tier: 'normal', count: 2 },
-    { center: { x: 13.5, y: 2.5 }, archetype: 'archer', tier: 'normal', count: 3 },
-    // Northwest Portal Guardian (Rare Elite Brute + 2 Shamblers)
-    {
-      center: { x: 4.5, y: 3.5 },
-      archetype: 'brute',
-      tier: 'rare',
-      count: 1,
-      modifiers: ['nova', 'swift'],
-    },
-    { center: { x: 5.5, y: 2.5 }, archetype: 'shambler', tier: 'normal', count: 2 },
-  ];
-
-  for (const pack of packs) {
-    for (let i = 0; i < pack.count; i++) {
-      const pos = findSpawnSpotNear(map, pack.center, i === 0 ? 0 : 1.6);
+  const spawnGroup = (
+    center: Vec2,
+    archetype: EnemyArchetype,
+    tier: EnemyTier,
+    count: number,
+    modifiers: EnemyModifier[] = [],
+  ) => {
+    for (let i = 0; i < count; i++) {
+      const pos = findSpawnSpotNear(map, center, i === 0 ? 0.4 : 2.1);
       if (pos) {
-        enemies.push(createEnemy(pack.archetype, pack.tier, pos, pack.modifiers ?? []));
+        enemies.push(createEnemy(archetype, tier, pos, modifiers));
       }
+    }
+  };
+
+  const levelScale = 1 + (map.mapIndex - 1) * 0.14;
+
+  for (const sector of map.sectors) {
+    if (sector.isStart) continue;
+
+    const center = { x: sector.centerTile.x + 0.5, y: sector.centerTile.y + 0.5 };
+
+    if (sector.isExit) {
+      // NW Portal Guardian (Rare Brute + 3 fodder)
+      const guardianPos = findSpawnSpotNear(map, { x: center.x + 1.4, y: center.y + 1.4 }, 1.0);
+      if (guardianPos) {
+        const elite = createEnemy('brute', 'rare', guardianPos, ['nova', 'swift']);
+        elite.maxHp = Math.round(elite.maxHp * levelScale);
+        elite.hp = elite.maxHp;
+        enemies.push(elite);
+      }
+      spawnGroup(center, 'shambler', 'normal', 3);
+      continue;
+    }
+
+    if (sector.isDeadEnd) {
+      // Rewarding detour: Ornate Chest + Magic/Rare guardian!
+      const chestPos = findSpawnSpotNear(map, center, 1.2) ?? center;
+      chests.push({
+        id: nextChestId++,
+        pos: chestPos,
+        opened: false,
+        tier: 'ornate',
+      });
+
+      if (Math.random() < 0.55) {
+        spawnGroup(center, 'brute', 'rare', 1, ['nova', 'juggernaut']);
+        spawnGroup(center, 'shambler', 'normal', 2);
+      } else {
+        const mod: EnemyModifier = Math.random() < 0.5 ? 'swift' : 'volley';
+        spawnGroup(center, mod === 'volley' ? 'archer' : 'shambler', 'magic', 3, [mod]);
+      }
+      continue;
+    }
+
+    // Standard sector: spend Threat Budget based on distance from start
+    let budget = 5 + Math.floor(sector.distanceFromStart * 0.8) + (map.mapIndex - 1);
+
+    // Occasional standard chest off to the side
+    if (Math.random() < 0.28) {
+      const chestPos = findSpawnSpotNear(map, center, 2.2);
+      if (chestPos) {
+        chests.push({
+          id: nextChestId++,
+          pos: chestPos,
+          opened: false,
+          tier: 'standard',
+        });
+      }
+    }
+
+    // Spend budget on packs
+    if (budget >= 8 && Math.random() < 0.25) {
+      spawnGroup(center, 'brute', 'rare', 1, ['nova']);
+      budget -= 6;
+    } else if (budget >= 5 && Math.random() < 0.4) {
+      const isVolley = Math.random() < 0.5;
+      spawnGroup(center, isVolley ? 'archer' : 'shambler', 'magic', 3, [
+        isVolley ? 'volley' : 'swift',
+      ]);
+      budget -= 4;
+    }
+
+    const shamblerCount = Math.max(2, Math.min(5, Math.floor(budget * 0.65)));
+    spawnGroup(center, 'shambler', 'normal', shamblerCount);
+    const archerCount = Math.max(0, Math.min(3, Math.floor((budget - shamblerCount) * 0.8)));
+    if (archerCount > 0) {
+      spawnGroup(center, 'archer', 'normal', archerCount);
     }
   }
 
-  return enemies;
+  // Apply mild floor scaling
+  if (levelScale > 1) {
+    for (const e of enemies) {
+      e.maxHp = Math.round(e.maxHp * levelScale);
+      e.hp = e.maxHp;
+      e.damage = Math.round(e.damage * (1 + (map.mapIndex - 1) * 0.08));
+    }
+  }
+
+  return { enemies, chests };
 }
 
 function findSpawnSpotNear(map: WorldMap, center: Vec2, spread: number): Vec2 | null {

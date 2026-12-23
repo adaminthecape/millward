@@ -1,8 +1,14 @@
 :root {
   color-scheme: dark;
-  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Cinzel', Georgia, 'Times New Roman', serif;
+  --font-ui: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --obsidian: rgba(13, 12, 14, 0.92);
+  --bronze-border: #7c603c;
+  --bronze-bright: #c59f63;
+  --parchment: #e8dcc8;
+  font-family: var(--font-ui);
   background: #0d1017;
-  color: #e5e7eb;
+  color: var(--parchment);
 }
 
 * {
@@ -72,9 +78,12 @@ body,
 
 .class-select-header h1 {
   margin: 0;
-  font-size: 34px;
-  letter-spacing: 0.02em;
-  color: #f8fafc;
+  font-family: var(--font-display);
+  font-size: 36px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f3e5c8;
+  text-shadow: 0 2px 14px rgba(197, 159, 99, 0.25);
 }
 
 .subtitle {
@@ -295,24 +304,33 @@ kbd {
 }
 
 .hud-zone-card {
-  background: rgba(15, 19, 28, 0.84);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  border-radius: 10px;
-  padding: 10px 14px;
+  padding: 10px 15px;
   backdrop-filter: blur(4px);
 }
 
+.ornate-panel {
+  background: linear-gradient(180deg, rgba(22, 19, 17, 0.94), rgba(11, 10, 12, 0.96));
+  border: 1px solid var(--bronze-border);
+  box-shadow:
+    inset 0 0 0 1px rgba(197, 159, 99, 0.16),
+    0 10px 30px rgba(0, 0, 0, 0.65);
+  border-radius: 6px;
+}
+
 .hud-region {
-  font-size: 11px;
-  letter-spacing: 0.12em;
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: #94a3b8;
+  color: var(--bronze-bright);
 }
 
 .hud-map-name {
-  font-size: 17px;
+  font-family: var(--font-display);
+  font-size: 16px;
   font-weight: 700;
-  color: #f8fafc;
+  letter-spacing: 0.04em;
+  color: #f3e5c8;
 }
 
 .hud-coords {
@@ -664,4 +682,114 @@ kbd {
 
 .secondary-btn:hover {
   background: rgba(51, 65, 85, 0.95);
+}
+
+/* ---------- PoE-Style Minimap ---------- */
+.minimap-frame {
+  background: linear-gradient(180deg, rgba(16, 14, 15, 0.84), rgba(10, 9, 12, 0.88));
+  border: 1px solid var(--bronze-border);
+  box-shadow: inset 0 0 0 1px rgba(197, 159, 99, 0.14), 0 10px 26px rgba(0, 0, 0, 0.6);
+  border-radius: 6px;
+  padding: 6px 8px 8px;
+}
+
+.minimap-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--bronze-bright);
+}
+
+.minimap-nw {
+  color: #c4b5fd;
+}
+
+.minimap-canvas {
+  display: block;
+  background: rgba(8, 9, 13, 0.65);
+  border: 1px solid rgba(124, 96, 60, 0.35);
+  border-radius: 4px;
+}
+
+/* ---------- Glowing Glass Health Orb (Bottom-Left) ---------- */
+.orb-corner-left {
+  position: absolute;
+  left: 22px;
+  bottom: 18px;
+}
+
+.health-orb-frame {
+  width: 106px;
+  height: 106px;
+  border-radius: 50%;
+  padding: 5px;
+  background: conic-gradient(
+    from 140deg,
+    #4b3822,
+    #c59f63,
+    #5c4529,
+    #8c6b3f,
+    #3b2b18,
+    #c59f63,
+    #4b3822
+  );
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.78),
+    inset 0 2px 4px rgba(255, 232, 185, 0.35);
+}
+
+.health-orb-glass {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 60%, #2a0a0d, #110406 80%);
+  border: 2px solid #24190f;
+}
+
+.health-orb-liquid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: radial-gradient(circle at 38% 30%, #f87171, #b91c1c 48%, #5b0b0f 100%);
+  box-shadow: 0 -4px 14px rgba(239, 68, 68, 0.55);
+  transition: height 110ms linear;
+}
+
+.health-orb-gloss {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.32), transparent 40%),
+    radial-gradient(circle at 50% 50%, transparent 56%, rgba(0, 0, 0, 0.55) 100%);
+  pointer-events: none;
+}
+
+.health-orb-readout {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 13px;
+  color: #fef2f2;
+  text-shadow: 0 2px 5px rgba(0, 0, 0, 0.95);
+}
+
+.health-orb-readout strong {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.health-orb-readout span {
+  font-size: 11px;
+  color: #fecaca;
 }

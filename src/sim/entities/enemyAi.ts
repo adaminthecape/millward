@@ -164,10 +164,10 @@ function performEnemyAttack(
     enemy.telegraph = {
       kind: 'circle',
       targetPos: isNova ? { ...enemy.pos } : { ...ctx.player.pos },
-      radius: isNova ? 2.6 : 1.75,
+      radius: isNova ? 2.4 : 1.65,
       elapsed: 0,
-      duration: enemy.modifiers.includes('swift') ? 0.65 : 0.85,
-      damage: Math.round(enemy.damage * 1.25),
+      duration: enemy.modifiers.includes('swift') ? 0.85 : 1.05,
+      damage: Math.round(enemy.damage * 1.2),
     };
     return;
   }
@@ -185,7 +185,7 @@ function performEnemyAttack(
           x: enemy.pos.x + Math.cos(a) * 0.35,
           y: enemy.pos.y + Math.sin(a) * 0.35,
         },
-        vel: { x: Math.cos(a) * 7.8, y: Math.sin(a) * 7.8 },
+        vel: { x: Math.cos(a) * 5.8, y: Math.sin(a) * 5.8 },
         radius: 0.2,
         damage: enemy.damage,
         color: enemy.tier === 'magic' ? 0x60a5fa : 0xf87171,

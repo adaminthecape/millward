@@ -1,0 +1,150 @@
+import { useEffect, useRef } from 'react';
+import { gameEngine } from './store';
+
+interface MinimapProps {
+  visible: boolean;
+}
+
+/**
+ * Translucent Path-of-Exile-style Fog-of-War Minimap drawn in 2:1 isometric orientation.
+ * Reads directly from gameEngine at ~15Hz so React never re-renders on tile exploration.
+ */
+export function Minimap({ visible }: MinimapProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    let rafId = 0;
+    let lastDraw = 0;
+
+    const draw = (now: number) => {
+      if (now - lastDraw >= 65) {
+        lastDraw = now;
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            renderMinimap(ctx, canvas.width, canvas.height);
+          }
+        }
+      }
+      rafId = requestAnimationFrame(draw);
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(rafId);
+  }, [visible]);
+
+  if (!visible) return null;
+
+  return (
+    <div className="minimap-frame">
+      <div className="minimap-header">
+        <span>MAP</span>
+        <span className="minimap-nw">NW ↖</span>
+      </div>
+      <canvas ref={canvasRef} width={220} height={154} className="minimap-canvas" />
+    </div>
+  );
+}
+
+function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const map = gameEngine.map;
+  const explored = gameEngine.explored;
+  const player = gameEngine.player;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Isometric scale: fit map around player in a PoE-style centered radar
+  const tileW = 5.4;
+  const tileH = 2.7;
+  const centerX = w / 2;
+  const centerY = h / 2;
+
+  const toMini = (tx: number, ty: number) => {
+    const dx = tx - player.pos.x;
+    const dy = ty - player.pos.y;
+    return {
+      x: centerX + (dx - dy) * (tileW / 2),
+      y: centerY + (dx + dy) * (tileH / 2),
+    };
+  };
+
+  // Draw explored tiles
+  for (let y = 0; y < map.height; y++) {
+    const expRow = explored[y];
+    if (!expRow) continue;
+    for (let x = 0; x < map.width; x++) {
+      if (!expRow[x]) continue;
+      const kind = map.tiles[y][x];
+      if (kind === 'void') continue;
+
+      const p = toMini(x + 0.5, y + 0.5);
+      if (p.x < -8 || p.x > w + 8 || p.y < -8 || p.y > h + 8) continue;
+
+      if (kind === 'wall' || kind === 'pillar') {
+        ctx.fillStyle = 'rgba(186, 162, 122, 0.36)';
+      } else if (kind === 'blocker') {
+        ctx.fillStyle = 'rgba(180, 92, 52, 0.65)';
+      } else if (kind === 'portal') {
+        ctx.fillStyle = 'rgba(167, 139, 250, 0.95)';
+      } else {
+        ctx.fillStyle = 'rgba(100, 116, 139, 0.24)';
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - tileH / 2);
+      ctx.lineTo(p.x + tileW / 2, p.y);
+      ctx.lineTo(p.x, p.y + tileH / 2);
+      ctx.lineTo(p.x - tileW / 2, p.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // Draw discovered unopened chests (gold diamonds)
+  for (const chest of gameEngine.chests) {
+    if (chest.opened) continue;
+    const tx = Math.floor(chest.pos.x);
+    const ty = Math.floor(chest.pos.y);
+    if (!explored[ty]?.[tx]) continue;
+    const p = toMini(chest.pos.x, chest.pos.y);
+    ctx.fillStyle = chest.tier === 'ornate' ? '#facc15' : '#f59e0b';
+    ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
+  }
+
+  // Draw nearby Rare Elites (bright yellow dots) & Magic enemies (blue)
+  for (const enemy of gameEngine.enemies) {
+    if (enemy.hp <= 0) continue;
+    const tx = Math.floor(enemy.pos.x);
+    const ty = Math.floor(enemy.pos.y);
+    if (!explored[ty]?.[tx]) continue;
+    if (enemy.tier === 'normal') continue;
+    const p = toMini(enemy.pos.x, enemy.pos.y);
+    ctx.fillStyle = enemy.tier === 'rare' ? '#fde047' : '#60a5fa';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, enemy.tier === 'rare' ? 3.2 : 2.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Always show NW Exit Portal directional pip if discovered
+  const ex = map.exitTile.x;
+  const ey = map.exitTile.y;
+  if (explored[ey]?.[ex]) {
+    const p = toMini(ex + 0.5, ey + 0.5);
+    ctx.strokeStyle = '#c4b5fd';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Player center marker
+  ctx.fillStyle = '#34d399';
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(centerX, centerY, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}

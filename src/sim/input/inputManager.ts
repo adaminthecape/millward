@@ -25,6 +25,7 @@ export class InputManager {
 
   private mouseLeftDown = false;
   private mouseLeftJustPressed = false;
+  private mouseRightDown = false;
   private mouseRightJustPressed = false;
   private mouseClientPos: Vec2 | null = null;
 
@@ -56,6 +57,7 @@ export class InputManager {
       this.mouseLeftDown = true;
       this.mouseLeftJustPressed = true;
     } else if (e.button === 2) {
+      this.mouseRightDown = true;
       this.mouseRightJustPressed = true;
     }
     this.mouseClientPos = { x: e.clientX, y: e.clientY };
@@ -65,6 +67,8 @@ export class InputManager {
   private onMouseUp = (e: MouseEvent) => {
     if (e.button === 0) {
       this.mouseLeftDown = false;
+    } else if (e.button === 2) {
+      this.mouseRightDown = false;
     }
   };
 
@@ -79,6 +83,7 @@ export class InputManager {
   private onBlur = () => {
     this.keysDown.clear();
     this.mouseLeftDown = false;
+    this.mouseRightDown = false;
   };
 
   attach(canvas: HTMLCanvasElement, screenToTile: ScreenToTileFn): void {
@@ -155,7 +160,11 @@ export class InputManager {
     let aimStickVector: Vec2 | null = null;
 
     const skillsPressed: Record<SkillSlotKey, boolean> = {
-      primary: this.keysJustPressed.has('KeyQ') || this.mouseRightJustPressed,
+      primary:
+        this.keysDown.has('KeyQ') ||
+        this.keysJustPressed.has('KeyQ') ||
+        this.mouseRightDown ||
+        this.mouseRightJustPressed,
       secondary: this.keysJustPressed.has('KeyW'),
       heavy: this.keysJustPressed.has('KeyE'),
       dash: this.keysJustPressed.has('Space'),
@@ -183,7 +192,7 @@ export class InputManager {
       }
 
       // Standard Xbox layout: A=0, B=1, X=2, Y=3, LB=4, RB=5, LT=6, RT=7, View=8, Menu=9
-      if (this.isPadButtonJustPressed(pad, 2) || this.isPadButtonJustPressed(pad, 7)) {
+      if (Boolean(pad.buttons[2]?.pressed) || Boolean(pad.buttons[7]?.pressed)) {
         skillsPressed.primary = true;
       }
       if (this.isPadButtonJustPressed(pad, 3)) {

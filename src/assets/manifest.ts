@@ -92,6 +92,18 @@ export const ASSET_MANIFEST: Record<string, VisualAssetEntry> = {
       elevation: 36,
     },
   },
+  'ashen.blocker': {
+    id: 'ashen.blocker',
+    anchor: { x: 0.5, y: 0.5 },
+    fallback: {
+      kind: 'tile',
+      topColor: 0x523c2c,
+      leftColor: 0x3b2a1e,
+      rightColor: 0x2a1d14,
+      strokeColor: 0x8a6443,
+      elevation: 26,
+    },
+  },
   'ashen.pillar': {
     id: 'ashen.pillar',
     anchor: { x: 0.5, y: 0.5 },

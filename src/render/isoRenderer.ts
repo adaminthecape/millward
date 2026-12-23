@@ -8,7 +8,7 @@ import {
 } from '../assets/manifest';
 import { CLASS_BY_ID } from '../sim/data/classes';
 import type { GameEngine } from '../sim/gameEngine';
-import type { EnemyState, TileKind, Vec2, WorldMap } from '../sim/types';
+import type { ChestState, EnemyState, TileKind, Vec2, WorldMap } from '../sim/types';
 import {
   HALF_TILE_H,
   HALF_TILE_W,
@@ -21,6 +21,8 @@ function tileKindToAssetId(kind: TileKind): string {
   switch (kind) {
     case 'wall':
       return 'ashen.wall';
+    case 'blocker':
+      return 'ashen.blocker';
     case 'pillar':
       return 'ashen.pillar';
     case 'start':
@@ -61,6 +63,7 @@ export class IsoRenderer {
   private playerContainer: Container;
   private playerVisualClassId: string | null = null;
   private enemyNodes = new Map<number, EnemyVisualNode>();
+  private chestNodes = new Map<number, Graphics>();
   private textNodes = new Map<number, Text>();
 
   private cameraIso: Vec2 = { x: 0, y: 0 };
@@ -155,6 +158,7 @@ export class IsoRenderer {
       }
     }
     this.enemyNodes.clear();
+    this.chestNodes.clear();
 
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
@@ -163,14 +167,13 @@ export class IsoRenderer {
 
         const iso = tileToIso(x + 0.5, y + 0.5);
 
-        const floorEntry = ASSET_MANIFEST[tileKindToAssetId(
-          kind === 'wall' || kind === 'pillar' ? 'floor' : kind,
-        )];
+        const isSolid = kind === 'wall' || kind === 'pillar' || kind === 'blocker';
+        const floorEntry = ASSET_MANIFEST[tileKindToAssetId(isSolid ? 'floor' : kind)];
         const floorSprite = this.createTileDisplay(floorEntry.id, x, y);
         floorSprite.position.set(iso.x, iso.y);
         this.floorLayer.addChild(floorSprite);
 
-        if (kind === 'wall' || kind === 'pillar') {
+        if (isSolid) {
           const wallAssetId = tileKindToAssetId(kind);
           const wallDisplay = this.createTileDisplay(wallAssetId, x, y);
           wallDisplay.position.set(iso.x, iso.y);
@@ -403,6 +406,29 @@ export class IsoRenderer {
       Math.round(screenH / 2 - this.cameraIso.y + shakeY),
     );
 
+    // Sync treasure chests
+    const activeChestIds = new Set<number>();
+    for (const chest of engine.chests) {
+      activeChestIds.add(chest.id);
+      let g = this.chestNodes.get(chest.id);
+      if (!g) {
+        g = new Graphics();
+        this.entityLayer.addChild(g);
+        this.chestNodes.set(chest.id, g);
+      }
+      const cIso = tileToIso(chest.pos.x, chest.pos.y);
+      g.position.set(cIso.x, cIso.y - 6);
+      g.zIndex = isoDepth(chest.pos.x, chest.pos.y, 6);
+      this.drawChest(g, chest);
+    }
+    for (const [id, g] of this.chestNodes) {
+      if (!activeChestIds.has(id)) {
+        this.entityLayer.removeChild(g);
+        g.destroy();
+        this.chestNodes.delete(id);
+      }
+    }
+
     // Sync enemy visuals
     const aliveIds = new Set<number>();
     for (const enemy of engine.enemies) {
@@ -585,5 +611,34 @@ export class IsoRenderer {
         this.textNodes.delete(id);
       }
     }
+  }
+
+  private drawChest(g: Graphics, chest: ChestState): void {
+    g.clear();
+    const isOrnate = chest.tier === 'ornate';
+    const trim = isOrnate ? 0xfacc15 : 0xc08457;
+    const body = chest.opened ? 0x262220 : isOrnate ? 0x5c3a16 : 0x472d18;
+
+    // Ground shadow
+    g.ellipse(0, 3, 15, 7.5).fill({ color: 0x000000, alpha: 0.45 });
+
+    // Golden aura on unopened chests
+    if (!chest.opened) {
+      const pulse = 0.85 + Math.sin(this.elapsed * 4 + chest.id) * 0.15;
+      g.ellipse(0, 1, 19 * pulse, 9.5 * pulse)
+        .fill({ color: trim, alpha: isOrnate ? 0.18 : 0.1 })
+        .stroke({ color: trim, width: 1.5, alpha: 0.75 });
+    }
+
+    // Isometric chest base
+    g.poly([-12, -4, 0, 2, 12, -4, 12, -14, 0, -8, -12, -14])
+      .fill(body)
+      .stroke({ color: trim, width: 1.8 });
+
+    // Lid (raised slightly if opened)
+    const lidOffset = chest.opened ? -6 : 0;
+    g.poly([-12, -14 + lidOffset, 0, -20 + lidOffset, 12, -14 + lidOffset, 0, -8 + lidOffset])
+      .fill(chest.opened ? 0x1a1715 : trim)
+      .stroke({ color: 0x1c140d, width: 1.2 });
   }
 }

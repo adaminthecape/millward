@@ -67,10 +67,12 @@ export function createStarterMap(): WorldMap {
     id: 'ashen-courtyard-1',
     name: 'Ashen Courtyard',
     regionId: 'ashen-ruins',
+    mapIndex: 1,
     width,
     height,
     tiles,
     startTile,
     exitTile,
+    sectors: [],
   };
 }

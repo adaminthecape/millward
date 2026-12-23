@@ -56,17 +56,37 @@ export interface ClassDefinition {
   skills: Record<SkillSlotKey, SkillDefinition>;
 }
 
-export type TileKind = 'void' | 'floor' | 'wall' | 'pillar' | 'start' | 'portal';
+export type TileKind = 'void' | 'floor' | 'wall' | 'blocker' | 'pillar' | 'start' | 'portal';
+
+export interface SectorInfo {
+  gx: number;
+  gy: number;
+  centerTile: Vec2;
+  onMainPath: boolean;
+  isDeadEnd: boolean;
+  isStart: boolean;
+  isExit: boolean;
+  distanceFromStart: number;
+}
+
+export interface ChestState {
+  id: number;
+  pos: Vec2;
+  opened: boolean;
+  tier: 'standard' | 'ornate';
+}
 
 export interface WorldMap {
   id: string;
   name: string;
   regionId: string;
+  mapIndex: number;
   width: number;
   height: number;
   tiles: TileKind[][];
   startTile: Vec2;
   exitTile: Vec2;
+  sectors: SectorInfo[];
 }
 
 export interface PlayerState {
@@ -247,6 +267,10 @@ export interface UiSnapshot {
   skills: UiSkillState[];
   showMinimap: boolean;
   nearPortal: boolean;
+  nearChest: boolean;
+  mapIndex: number;
+  chestsOpened: number;
+  chestsTotal: number;
   enemiesRemaining: number;
   enemiesTotal: number;
   focusedEnemy: UiEnemyTarget | null;
