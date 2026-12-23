@@ -12,6 +12,11 @@ export interface MenuNavEvents {
   down: boolean;
   confirm: boolean;
   cancel: boolean;
+  actionX: boolean;
+  actionY: boolean;
+  lb: boolean;
+  rb: boolean;
+  toggleInventory: boolean;
 }
 
 /**
@@ -249,7 +254,7 @@ export class InputManager {
     return intent;
   }
 
-  /** Poll menu navigation (for Class Select and future Inventory/Equipment panels) */
+  /** Poll menu navigation (for Class Select, Death/Victory, and Inventory/Crafting panels) */
   pollMenuNav(dt: number): MenuNavEvents {
     const pad = this.getActiveGamepad();
     const events: MenuNavEvents = {
@@ -259,6 +264,12 @@ export class InputManager {
       down: this.keysJustPressed.has('ArrowDown') || this.keysJustPressed.has('KeyS'),
       confirm: this.keysJustPressed.has('Enter') || this.keysJustPressed.has('Space'),
       cancel: this.keysJustPressed.has('Escape'),
+      actionX: this.keysJustPressed.has('KeyX') || this.keysJustPressed.has('Delete'),
+      actionY: this.keysJustPressed.has('KeyY'),
+      lb: this.keysJustPressed.has('KeyQ') || this.keysJustPressed.has('BracketLeft'),
+      rb: this.keysJustPressed.has('KeyE') || this.keysJustPressed.has('BracketRight'),
+      toggleInventory:
+        this.keysJustPressed.has('KeyI') || this.keysJustPressed.has('Tab'),
     };
 
     if (pad) {
@@ -292,6 +303,7 @@ export class InputManager {
         this.navRepeatTimer = 0;
       }
 
+      // Xbox: A=0, B=1, X=2, Y=3, LB=4, RB=5, Menu=9
       if (this.isPadButtonJustPressed(pad, 0)) {
         this.mode = 'gamepad';
         events.confirm = true;
@@ -299,6 +311,26 @@ export class InputManager {
       if (this.isPadButtonJustPressed(pad, 1)) {
         this.mode = 'gamepad';
         events.cancel = true;
+      }
+      if (this.isPadButtonJustPressed(pad, 2)) {
+        this.mode = 'gamepad';
+        events.actionX = true;
+      }
+      if (this.isPadButtonJustPressed(pad, 3)) {
+        this.mode = 'gamepad';
+        events.actionY = true;
+      }
+      if (this.isPadButtonJustPressed(pad, 4)) {
+        this.mode = 'gamepad';
+        events.lb = true;
+      }
+      if (this.isPadButtonJustPressed(pad, 5)) {
+        this.mode = 'gamepad';
+        events.rb = true;
+      }
+      if (this.isPadButtonJustPressed(pad, 9)) {
+        this.mode = 'gamepad';
+        events.toggleInventory = true;
       }
     }
 

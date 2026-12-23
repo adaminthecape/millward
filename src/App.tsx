@@ -4,7 +4,7 @@ import { CLASS_LIST } from './sim/data/classes';
 import { InputManager } from './sim/input/inputManager';
 import { ClassSelect } from './ui/ClassSelect';
 import { GameHud } from './ui/GameHud';
-import { gameEngine, useGameStore } from './ui/store';
+import { dispatchInventoryNav, gameEngine, useGameStore } from './ui/store';
 
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -75,6 +75,31 @@ export function App() {
             gameEngine.continueEndless();
           } else if (nav.cancel) {
             gameEngine.returnToClassSelect();
+          }
+        } else if (gameEngine.isInventoryOpen()) {
+          // Pause gameplay movement/combat and route D-Pad/Stick/Buttons to InventoryPanel
+          const nav = input.pollMenuNav(dt);
+          const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+          const activePad = Array.from(pads).find((p) => p && p.connected) ?? null;
+          gameEngine.setInputMeta(
+            input.getMode(),
+            Boolean(activePad),
+            activePad ? activePad.id : null,
+          );
+          if (
+            nav.left ||
+            nav.right ||
+            nav.up ||
+            nav.down ||
+            nav.confirm ||
+            nav.cancel ||
+            nav.actionX ||
+            nav.actionY ||
+            nav.lb ||
+            nav.rb ||
+            nav.toggleInventory
+          ) {
+            dispatchInventoryNav(nav);
           }
         } else {
           const intent = input.pollGameplay();

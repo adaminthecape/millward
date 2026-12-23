@@ -1242,3 +1242,14 @@ kbd {
   line-height: 1.55;
   color: #e8dcc8;
 }
+
+/* ---------- Controller Focus Ring inside Inventory ---------- */
+.pad-focused {
+  outline: 2px solid #fef08a !important;
+  outline-offset: 1px;
+  z-index: 2;
+}
+
+.inv-section-title.active-sec {
+  color: #fef08a;
+}

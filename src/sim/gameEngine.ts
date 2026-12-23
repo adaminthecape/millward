@@ -265,6 +265,10 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
+  isInventoryOpen(): boolean {
+    return this.showInventory;
+  }
+
   setInventoryOpen(open: boolean): void {
     if (this.showInventory === open) return;
     this.showInventory = open;

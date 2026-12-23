@@ -1,8 +1,20 @@
 import { create } from 'zustand';
 import { GameEngine } from '../sim/gameEngine';
+import type { MenuNavEvents } from '../sim/input/inputManager';
 import type { ClassId, CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
 
 export const gameEngine = new GameEngine();
+
+type MenuNavHandler = (events: MenuNavEvents) => void;
+let activeMenuNavHandler: MenuNavHandler | null = null;
+
+export function registerInventoryNavHandler(handler: MenuNavHandler | null): void {
+  activeMenuNavHandler = handler;
+}
+
+export function dispatchInventoryNav(events: MenuNavEvents): void {
+  activeMenuNavHandler?.(events);
+}
 
 interface GameStore {
   snapshot: UiSnapshot;

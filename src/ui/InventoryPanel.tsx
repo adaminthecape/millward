@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { MenuNavEvents } from '../sim/input/inputManager';
 import { getSpiritStoneRate } from '../sim/items/crafting';
 import {
   CURRENCY_BY_ID,
@@ -13,6 +14,7 @@ import type {
   EquipSlot,
   UiSnapshot,
 } from '../sim/types';
+import { registerInventoryNavHandler } from './store';
 
 interface InventoryPanelProps {
   snapshot: UiSnapshot;
@@ -24,10 +26,25 @@ interface InventoryPanelProps {
 }
 
 const BACKPACK_SLOTS = 24;
+const BACKPACK_COLS = 6;
+
+/** Paper-doll slots ordered in visual 3x3 logical rows for smooth D-Pad navigation */
+const EQUIP_NAV_ORDER: EquipSlot[] = [
+  'leftHand', 'helmet', 'rightHand',
+  'amulet',   'body',   'ring',
+  'gloves',   'pants',  'boots',
+];
+
+type FocusSection = 'equip' | 'backpack' | 'currency';
+
+interface FocusTarget {
+  section: FocusSection;
+  index: number;
+}
 
 function enhancementGlowStyle(level: number): React.CSSProperties | undefined {
   if (level <= 0) return undefined;
-  const t = level / 9; // 0.11 .. 1.0
+  const t = level / 9;
   const blur1 = Math.round(4 + t * 14);
   const blur2 = Math.round(2 + t * 8);
   const alpha1 = (0.22 + t * 0.65).toFixed(2);
@@ -47,10 +64,11 @@ export function InventoryPanel({
   onCraft,
 }: InventoryPanelProps) {
   const [armedCurrency, setArmedCurrency] = useState<CurrencyId | null>(null);
-  const [hoveredItem, setHoveredItem] = useState<{
-    item: EquipmentItem;
-    isEquipped: boolean;
-  } | null>(null);
+  const [focus, setFocus] = useState<FocusTarget>(() =>
+    snapshot.backpack.length > 0
+      ? { section: 'backpack', index: 0 }
+      : { section: 'equip', index: 0 },
+  );
 
   // Clear armed currency if count hits 0
   useEffect(() => {
@@ -59,15 +77,147 @@ export function InventoryPanel({
     }
   }, [armedCurrency, snapshot.currencies]);
 
-  // Keep hovered item reference fresh after crafting mutations
-  const activeTooltip = (() => {
-    if (!hoveredItem) return null;
-    const eq = Object.values(snapshot.equipped).find((i) => i?.id === hoveredItem.item.id);
-    if (eq) return { item: eq, isEquipped: true };
-    const bp = snapshot.backpack.find((i) => i.id === hoveredItem.item.id);
-    if (bp) return { item: bp, isEquipped: false };
+  // Keep latest state in a ref for the 60Hz controller nav handler
+  const stateRef = useRef({
+    snapshot,
+    focus,
+    armedCurrency,
+    onClose,
+    onEquip,
+    onUnequip,
+    onDrop,
+    onCraft,
+  });
+  stateRef.current = {
+    snapshot,
+    focus,
+    armedCurrency,
+    onClose,
+    onEquip,
+    onUnequip,
+    onDrop,
+    onCraft,
+  };
+
+  useEffect(() => {
+    const handleNav = (ev: MenuNavEvents) => {
+      const {
+        snapshot: snap,
+        focus: cur,
+        armedCurrency: armed,
+        onClose: close,
+        onEquip: equip,
+        onUnequip: unequip,
+        onDrop: drop,
+        onCraft: craft,
+      } = stateRef.current;
+
+      if (ev.toggleInventory) {
+        setArmedCurrency(null);
+        close();
+        return;
+      }
+
+      if (ev.cancel) {
+        if (armed) {
+          setArmedCurrency(null);
+        } else {
+          close();
+        }
+        return;
+      }
+
+      // LB / RB: Jump cleanly between Equipment <-> Backpack <-> Currency Pouch
+      const sections: FocusSection[] = ['equip', 'backpack', 'currency'];
+      if (ev.lb || ev.rb) {
+        const sIdx = sections.indexOf(cur.section);
+        const nextSection = sections[(sIdx + (ev.rb ? 1 : -1) + sections.length) % sections.length];
+        setFocus({ section: nextSection, index: 0 });
+        return;
+      }
+
+      // Y: Quick jump to Currency Pouch (or back to Backpack if already there)
+      if (ev.actionY) {
+        setFocus(
+          cur.section === 'currency'
+            ? { section: 'backpack', index: 0 }
+            : { section: 'currency', index: 0 },
+        );
+        return;
+      }
+
+      // Directional D-Pad / Left Stick navigation
+      if (ev.left || ev.right || ev.up || ev.down) {
+        setFocus((prev) => moveFocus(prev, ev));
+        return;
+      }
+
+      // A / Enter: Confirm (Equip / Unequip / Arm Stone / Apply Stone)
+      if (ev.confirm) {
+        if (cur.section === 'currency') {
+          const stone = CURRENCY_LIST[cur.index];
+          if (!stone || (snap.currencies[stone.id] ?? 0) <= 0) return;
+          if (armed === stone.id) {
+            setArmedCurrency(null);
+          } else {
+            setArmedCurrency(stone.id);
+            // Auto-jump focus to Backpack (or Equipment if Backpack is empty) to apply stone immediately!
+            setFocus(
+              snap.backpack.length > 0
+                ? { section: 'backpack', index: 0 }
+                : { section: 'equip', index: 0 },
+            );
+          }
+          return;
+        }
+
+        if (cur.section === 'equip') {
+          const slot = EQUIP_NAV_ORDER[cur.index];
+          const item = snap.equipped[slot];
+          if (!item) return;
+          if (armed) craft(armed, item.id);
+          else unequip(slot);
+          return;
+        }
+
+        if (cur.section === 'backpack') {
+          const item = snap.backpack[cur.index];
+          if (!item) return;
+          if (armed) craft(armed, item.id);
+          else equip(item.id);
+          return;
+        }
+      }
+
+      // X / Delete: Drop focused Backpack item
+      if (ev.actionX) {
+        if (cur.section === 'backpack') {
+          const item = snap.backpack[cur.index];
+          if (item) drop(item.id);
+        }
+      }
+    };
+
+    registerInventoryNavHandler(handleNav);
+    return () => registerInventoryNavHandler(null);
+  }, []);
+
+  // Derive active tooltip from the currently focused slot (works identically for Mouse & Controller!)
+  const focusedItemInfo: { item: EquipmentItem; isEquipped: boolean } | null = (() => {
+    if (focus.section === 'equip') {
+      const slot = EQUIP_NAV_ORDER[focus.index];
+      const item = snapshot.equipped[slot];
+      return item ? { item, isEquipped: true } : null;
+    }
+    if (focus.section === 'backpack') {
+      const item = snapshot.backpack[focus.index];
+      return item ? { item, isEquipped: false } : null;
+    }
     return null;
   })();
+
+  const focusedCurrency =
+    focus.section === 'currency' ? CURRENCY_LIST[focus.index] ?? null : null;
 
   const handleEquipSlotClick = (slot: EquipSlot) => {
     const item = snapshot.equipped[slot];
@@ -89,16 +239,19 @@ export function InventoryPanel({
 
   const renderPaperDollSlot = (slot: EquipSlot, extraClass = '') => {
     const item = snapshot.equipped[slot];
+    const navIndex = EQUIP_NAV_ORDER.indexOf(slot);
+    const isFocused = focus.section === 'equip' && focus.index === navIndex;
+
     return (
       <button
         key={slot}
         type="button"
         className={`equip-slot ${extraClass} ${item ? `has-item rarity-${item.rarity}` : ''} ${
           armedCurrency && item ? 'craft-target' : ''
-        }`}
+        } ${isFocused ? 'pad-focused' : ''}`}
         style={item ? enhancementGlowStyle(item.enhancementLevel) : undefined}
-        onMouseEnter={() => item && setHoveredItem({ item, isEquipped: true })}
-        onFocus={() => item && setHoveredItem({ item, isEquipped: true })}
+        onMouseEnter={() => setFocus({ section: 'equip', index: navIndex })}
+        onFocus={() => setFocus({ section: 'equip', index: navIndex })}
         onClick={() => handleEquipSlotClick(slot)}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -124,22 +277,45 @@ export function InventoryPanel({
   };
 
   const equippedCompare =
-    activeTooltip && !activeTooltip.isEquipped
-      ? snapshot.equipped[activeTooltip.item.slot]
+    focusedItemInfo && !focusedItemInfo.isEquipped
+      ? snapshot.equipped[focusedItemInfo.item.slot]
       : null;
+
+  const isGamepad = snapshot.inputMode === 'gamepad';
 
   return (
     <div className="inventory-overlay">
-      {/* PoE-Style Floating Item Tooltip docked to left of Inventory */}
-      {activeTooltip && (
+      {/* PoE-Style Floating Item or Currency Tooltip docked to left of Inventory */}
+      {focusedItemInfo ? (
         <ItemTooltip
-          item={activeTooltip.item}
-          isEquipped={activeTooltip.isEquipped}
+          item={focusedItemInfo.item}
+          isEquipped={focusedItemInfo.isEquipped}
           compareWith={equippedCompare}
           armedCurrency={armedCurrency}
-          isGamepad={snapshot.inputMode === 'gamepad'}
+          isGamepad={isGamepad}
         />
-      )}
+      ) : focusedCurrency ? (
+        <div className="poe-tooltip rarity-rare">
+          <div className="tt-banner">
+            <div className="tt-name" style={{ color: focusedCurrency.color }}>
+              {focusedCurrency.glyph} {focusedCurrency.name}
+            </div>
+            <div className="tt-basetype">
+              Crafting Currency · Stack {snapshot.currencies[focusedCurrency.id] ?? 0} /{' '}
+              {CURRENCY_MAX_STACK}
+            </div>
+          </div>
+          <div className="tt-body">
+            <div className="tt-mods" style={{ color: '#e8dcc8' }}>
+              {focusedCurrency.description}
+            </div>
+            <div className="tt-divider" />
+            <div className="tt-hint">
+              Press {isGamepad ? 'A' : 'Click'} to arm, then select an item to craft
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Right-Docked Ornate Inventory Panel */}
       <aside className="inventory-panel ornate-panel" aria-label="Inventory">
@@ -161,10 +337,18 @@ export function InventoryPanel({
 
         {/* Character Summary Bar */}
         <div className="inv-stats-strip">
-          <span>HP <strong>{snapshot.playerMaxHp}</strong></span>
-          <span>ARM <strong>{snapshot.playerArmor}</strong></span>
-          <span>PWR <strong>{snapshot.playerPower}</strong></span>
-          <span>SPD <strong>{snapshot.playerMoveSpeed.toFixed(1)}</strong></span>
+          <span>
+            HP <strong>{snapshot.playerMaxHp}</strong>
+          </span>
+          <span>
+            ARM <strong>{snapshot.playerArmor}</strong>
+          </span>
+          <span>
+            PWR <strong>{snapshot.playerPower}</strong>
+          </span>
+          <span>
+            SPD <strong>{snapshot.playerMoveSpeed.toFixed(1)}</strong>
+          </span>
           {snapshot.activeModifiers.extraProjectiles > 0 && (
             <span className="mod-chip">+{snapshot.activeModifiers.extraProjectiles} Proj</span>
           )}
@@ -177,6 +361,11 @@ export function InventoryPanel({
         </div>
 
         {/* 9-Slot Paper-Doll Silhouette */}
+        <div className={`inv-section-title ${focus.section === 'equip' ? 'active-sec' : ''}`}>
+          <span>EQUIPMENT</span>
+          <span>{isGamepad ? 'LB / RB' : '9 SLOTS'}</span>
+        </div>
+
         <div className="paper-doll-grid">
           {renderPaperDollSlot('leftHand', 'slot-left-hand')}
           {renderPaperDollSlot('helmet', 'slot-helmet')}
@@ -193,13 +382,14 @@ export function InventoryPanel({
         {armedCurrency && (
           <div className="craft-armed-banner">
             <span>
-              Using <strong style={{ color: CURRENCY_BY_ID[armedCurrency].color }}>
+              Using{' '}
+              <strong style={{ color: CURRENCY_BY_ID[armedCurrency].color }}>
                 {CURRENCY_BY_ID[armedCurrency].name}
               </strong>{' '}
-              — click any valid item to apply
+              — {isGamepad ? 'select item & press A' : 'click any valid item'}
             </span>
             <button type="button" onClick={() => setArmedCurrency(null)}>
-              Cancel
+              {isGamepad ? 'B · Cancel' : 'Cancel'}
             </button>
           </div>
         )}
@@ -214,7 +404,7 @@ export function InventoryPanel({
         )}
 
         {/* 24-Slot Backpack Grid */}
-        <div className="inv-section-title">
+        <div className={`inv-section-title ${focus.section === 'backpack' ? 'active-sec' : ''}`}>
           <span>BACKPACK</span>
           <span>
             {snapshot.backpack.length} / {BACKPACK_SLOTS}
@@ -224,16 +414,17 @@ export function InventoryPanel({
         <div className="backpack-grid">
           {Array.from({ length: BACKPACK_SLOTS }, (_, idx) => {
             const item = snapshot.backpack[idx];
+            const isFocused = focus.section === 'backpack' && focus.index === idx;
             return (
               <button
                 key={item ? item.id : `empty-${idx}`}
                 type="button"
                 className={`bp-cell ${item ? `has-item rarity-${item.rarity}` : ''} ${
                   armedCurrency && item ? 'craft-target' : ''
-                }`}
+                } ${isFocused ? 'pad-focused' : ''}`}
                 style={item ? enhancementGlowStyle(item.enhancementLevel) : undefined}
-                onMouseEnter={() => item && setHoveredItem({ item, isEquipped: false })}
-                onFocus={() => item && setHoveredItem({ item, isEquipped: false })}
+                onMouseEnter={() => setFocus({ section: 'backpack', index: idx })}
+                onFocus={() => setFocus({ section: 'backpack', index: idx })}
                 onClick={() => item && handleBackpackClick(item)}
                 onContextMenu={(e) => {
                   e.preventDefault();
@@ -258,26 +449,30 @@ export function InventoryPanel({
         </div>
 
         {/* Dedicated 4-Currency Pouch (stacks up to 1000) */}
-        <div className="inv-section-title">
+        <div className={`inv-section-title ${focus.section === 'currency' ? 'active-sec' : ''}`}>
           <span>CURRENCY POUCH</span>
-          <span>MAX {CURRENCY_MAX_STACK}</span>
+          <span>{isGamepad ? 'Y · Jump' : `MAX ${CURRENCY_MAX_STACK}`}</span>
         </div>
 
         <div className="currency-pouch">
-          {CURRENCY_LIST.map((cur) => {
+          {CURRENCY_LIST.map((cur, idx) => {
             const count = snapshot.currencies[cur.id] ?? 0;
             const isArmed = armedCurrency === cur.id;
+            const isFocused = focus.section === 'currency' && focus.index === idx;
             return (
               <button
                 key={cur.id}
                 type="button"
                 className={`currency-slot ${isArmed ? 'armed' : ''} ${
                   count === 0 ? 'empty' : ''
-                }`}
+                } ${isFocused ? 'pad-focused' : ''}`}
                 style={{ '--cur-color': cur.color } as React.CSSProperties}
                 title={`${cur.name}: ${cur.description}`}
-                disabled={count === 0}
-                onClick={() => setArmedCurrency(isArmed ? null : cur.id)}
+                onMouseEnter={() => setFocus({ section: 'currency', index: idx })}
+                onFocus={() => setFocus({ section: 'currency', index: idx })}
+                onClick={() => {
+                  if (count > 0) setArmedCurrency(isArmed ? null : cur.id);
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   if (count > 0) setArmedCurrency(isArmed ? null : cur.id);
@@ -292,19 +487,72 @@ export function InventoryPanel({
         </div>
 
         <div className="inv-footer-hint">
-          {snapshot.inputMode === 'gamepad' ? (
+          {isGamepad ? (
             <>
-              <kbd>A</kbd> Equip / Apply Stone · <kbd>Menu</kbd> Close
+              <kbd>D-Pad</kbd> Move · <kbd>LB/RB</kbd> Section · <kbd>A</kbd> Equip/Craft ·{' '}
+              <kbd>X</kbd> Drop · <kbd>B</kbd> Back
             </>
           ) : (
             <>
-              <kbd>Click</kbd> Equip / Apply Stone · <kbd>RMB</kbd> Drop (Backpack) / Unequip
+              <kbd>Click</kbd> Equip / Apply Stone · <kbd>RMB</kbd> Drop / Unequip ·{' '}
+              <kbd>I</kbd> Close
             </>
           )}
         </div>
       </aside>
     </div>
   );
+}
+
+function moveFocus(prev: FocusTarget, ev: MenuNavEvents): FocusTarget {
+  if (prev.section === 'equip') {
+    const col = prev.index % 3;
+    const row = Math.floor(prev.index / 3);
+    if (ev.left) return { section: 'equip', index: row * 3 + ((col + 2) % 3) };
+    if (ev.right) return { section: 'equip', index: row * 3 + ((col + 1) % 3) };
+    if (ev.up) {
+      if (row > 0) return { section: 'equip', index: (row - 1) * 3 + col };
+      return { section: 'currency', index: Math.min(3, col) };
+    }
+    if (ev.down) {
+      if (row < 2) return { section: 'equip', index: (row + 1) * 3 + col };
+      return { section: 'backpack', index: col * 2 };
+    }
+  }
+
+  if (prev.section === 'backpack') {
+    const col = prev.index % BACKPACK_COLS;
+    const row = Math.floor(prev.index / BACKPACK_COLS);
+    const totalRows = BACKPACK_SLOTS / BACKPACK_COLS;
+    if (ev.left) {
+      return { section: 'backpack', index: row * BACKPACK_COLS + ((col + BACKPACK_COLS - 1) % BACKPACK_COLS) };
+    }
+    if (ev.right) {
+      return { section: 'backpack', index: row * BACKPACK_COLS + ((col + 1) % BACKPACK_COLS) };
+    }
+    if (ev.up) {
+      if (row > 0) return { section: 'backpack', index: (row - 1) * BACKPACK_COLS + col };
+      return { section: 'equip', index: 6 + Math.min(2, Math.floor(col / 2)) };
+    }
+    if (ev.down) {
+      if (row < totalRows - 1) return { section: 'backpack', index: (row + 1) * BACKPACK_COLS + col };
+      return { section: 'currency', index: Math.min(3, Math.floor((col / BACKPACK_COLS) * 4)) };
+    }
+  }
+
+  if (prev.section === 'currency') {
+    if (ev.left) return { section: 'currency', index: (prev.index + 3) % 4 };
+    if (ev.right) return { section: 'currency', index: (prev.index + 1) % 4 };
+    if (ev.up) {
+      const bpCol = Math.min(BACKPACK_COLS - 1, Math.floor((prev.index / 4) * BACKPACK_COLS));
+      return { section: 'backpack', index: (BACKPACK_SLOTS - BACKPACK_COLS) + bpCol };
+    }
+    if (ev.down) {
+      return { section: 'equip', index: Math.min(2, prev.index) };
+    }
+  }
+
+  return prev;
 }
 
 interface ItemTooltipProps {
@@ -406,10 +654,12 @@ function ItemTooltip({
         <div className="tt-divider" />
         <div className="tt-hint">
           {armedCurrency
-            ? `Click / ${isGamepad ? 'A' : 'LMB'} to apply ${CURRENCY_BY_ID[armedCurrency].name}`
+            ? `${isGamepad ? 'Press A' : 'Click'} to apply ${CURRENCY_BY_ID[armedCurrency].name}`
             : isEquipped
-              ? 'Click to Unequip'
-              : 'Click to Equip · Right-Click to Drop'}
+              ? `${isGamepad ? 'A' : 'Click'} to Unequip`
+              : isGamepad
+                ? 'A to Equip · X to Drop'
+                : 'Click to Equip · Right-Click to Drop'}
         </div>
       </div>
     </div>
