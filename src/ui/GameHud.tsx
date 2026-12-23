@@ -1,6 +1,7 @@
 import type { CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
 import { InventoryPanel } from './InventoryPanel';
 import { Minimap } from './Minimap';
+import { WaygateModal } from './WaygateModal';
 
 interface GameHudProps {
   snapshot: UiSnapshot;
@@ -16,6 +17,14 @@ interface GameHudProps {
   onDrop: (itemId: string) => void;
   onSalvage: (itemId: string) => void;
   onCraft: (currencyId: CurrencyId, itemId: string) => void;
+  onEnterSanctuary: () => void;
+  onOpenWaygate: (tab?: 'campaign' | 'descent' | 'waystone' | 'pinnacle') => void;
+  onCloseWaygate: () => void;
+  onLaunchCampaign: (stage: number) => void;
+  onLaunchDescent: (depth: number) => void;
+  onLaunchWaystone: (waystoneId: string) => void;
+  onCraftWaystone: (currencyId: CurrencyId, waystoneId: string) => void;
+  onLaunchPinnacle: () => void;
 }
 
 export function GameHud({
@@ -32,6 +41,14 @@ export function GameHud({
   onDrop,
   onSalvage,
   onCraft,
+  onEnterSanctuary,
+  onOpenWaygate,
+  onCloseWaygate,
+  onLaunchCampaign,
+  onLaunchDescent,
+  onLaunchWaystone,
+  onCraftWaystone,
+  onLaunchPinnacle,
 }: GameHudProps) {
   const isGamepad = snapshot.inputMode === 'gamepad';
   const hpPct = Math.max(0, Math.min(100, (snapshot.playerHp / snapshot.playerMaxHp) * 100));
@@ -46,18 +63,46 @@ export function GameHud({
           <div className="hud-map-name">{snapshot.mapName}</div>
           <div className="hud-coords">
             Lv.{snapshot.playerLevel} {snapshot.playerName} ({snapshot.playerXp}/
-            {snapshot.playerXpToNext} XP) · Foes:{' '}
-            <strong>
-              {snapshot.enemiesRemaining}/{snapshot.enemiesTotal}
-            </strong>{' '}
-            · Caches:{' '}
-            <strong>
-              {snapshot.chestsOpened}/{snapshot.chestsTotal}
-            </strong>
+            {snapshot.playerXpToNext} XP)
+            {snapshot.mapMode === 'sanctuary' ? (
+              <>
+                {' '}
+                · Fragments:{' '}
+                <strong>
+                  ♛{snapshot.bossFragments.emberCrown} ◈{snapshot.bossFragments.abyssalCore} ⚷
+                  {snapshot.bossFragments.voidKey}
+                </strong>
+              </>
+            ) : (
+              <>
+                {' '}
+                · Foes:{' '}
+                <strong>
+                  {snapshot.enemiesRemaining}/{snapshot.enemiesTotal}
+                </strong>{' '}
+                · Caches:{' '}
+                <strong>
+                  {snapshot.chestsOpened}/{snapshot.chestsTotal}
+                </strong>
+              </>
+            )}
           </div>
         </div>
 
         <div className="hud-top-buttons">
+          {snapshot.mapMode === 'sanctuary' ? (
+            <button
+              type="button"
+              className="hud-small-btn accent-btn"
+              onClick={() => onOpenWaygate('campaign')}
+            >
+              Waygate
+            </button>
+          ) : (
+            <button type="button" className="hud-small-btn" onClick={onEnterSanctuary}>
+              Return to Sanctuary
+            </button>
+          )}
           <button type="button" className="hud-small-btn" onClick={onToggleInventory}>
             Inventory ({isGamepad ? 'Menu' : 'I'})
           </button>
@@ -135,21 +180,27 @@ export function GameHud({
         </div>
       )}
 
-      {/* Interact Prompt (Loot -> Chest -> NW Portal) */}
+      {/* Interact Prompt (Sanctuary Station -> Loot -> Chest -> NW Portal) */}
       {!snapshot.playerDead &&
         !snapshot.runVictory &&
         !snapshot.showInventory &&
-        (snapshot.nearLootLabel || snapshot.nearChest || snapshot.nearPortal) && (
+        !snapshot.showWaygate &&
+        (snapshot.nearStation ||
+          snapshot.nearLootLabel ||
+          snapshot.nearChest ||
+          snapshot.nearPortal) && (
           <div className="hud-portal-prompt">
             <span className="prompt-key">{isGamepad ? 'A' : 'F'}</span>
             <span>
-              {snapshot.nearLootLabel
-                ? `Pick up ${snapshot.nearLootLabel}`
-                : snapshot.nearChest
-                  ? 'Open Treasure Cache (or click)'
-                  : snapshot.bossAlive
-                    ? `Defeat ${snapshot.bossName ?? 'Region Boss'} to unlock Portal`
-                    : `Enter Portal → Floor ${snapshot.mapIndex + 1}`}
+              {snapshot.nearStation
+                ? `Use ${snapshot.nearStation.name} (${snapshot.nearStation.subtitle})`
+                : snapshot.nearLootLabel
+                  ? `Pick up ${snapshot.nearLootLabel}`
+                  : snapshot.nearChest
+                    ? 'Open Treasure Cache (or click)'
+                    : snapshot.bossAlive
+                      ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
+                      : 'Complete & Return to Sanctuary'}
             </span>
           </div>
         )}
@@ -225,20 +276,37 @@ export function GameHud({
         />
       )}
 
-      {/* Run Victory Overlay (after defeating Region III Boss) */}
+      {/* Waygate & Expedition Modal */}
+      {snapshot.showWaygate && !snapshot.playerDead && (
+        <WaygateModal
+          snapshot={snapshot}
+          onClose={onCloseWaygate}
+          onLaunchCampaign={onLaunchCampaign}
+          onLaunchDescent={onLaunchDescent}
+          onLaunchWaystone={onLaunchWaystone}
+          onCraftWaystone={onCraftWaystone}
+          onLaunchPinnacle={onLaunchPinnacle}
+        />
+      )}
+
+      {/* Run Victory Overlay (Campaign Region III or Pinnacle Sovereign) */}
       {snapshot.runVictory && (
         <div className="death-backdrop">
           <div className="victory-panel ornate-panel">
-            <p className="eyebrow">ALL THREE REGIONS CONQUERED</p>
-            <h2>Victory</h2>
+            <p className="eyebrow">
+              {snapshot.mapMode === 'pinnacle'
+                ? 'THE SOVEREIGN HAS FALLEN'
+                : 'ALL THREE REGIONS CONQUERED'}
+            </p>
+            <h2>{snapshot.mapMode === 'pinnacle' ? 'Pinnacle Victory' : 'Campaign Victory'}</h2>
             <p>
-              You have vanquished the guardians of the Ashen Ruins, Sunken Crypt, and
-              Obsidian Citadel. Keep pushing your build into Endless Floors or start a new
-              class!
+              {snapshot.mapMode === 'pinnacle'
+                ? `You have vanquished The Ashen Sovereign (${snapshot.pinnacleClears} total clears)! Return to the Sanctuary to forge your spoils and challenge deeper tiers.`
+                : 'You have conquered the Ashen Ruins, Sunken Crypt, and Obsidian Citadel! Return to the Sanctuary to delve the Sunken Descent, craft Waystones, and gather Boss Fragments.'}
             </p>
             <div className="death-actions">
               <button type="button" className="primary-btn" onClick={onContinueEndless}>
-                Continue Endless (Floor {snapshot.mapIndex + 1})
+                Return to Sanctuary
                 <span className="btn-glyph">{isGamepad ? 'A' : 'Enter'}</span>
               </button>
               <button type="button" className="secondary-btn" onClick={onChangeClass}>

@@ -20,6 +20,7 @@ export const gameEngine = new GameEngine();
 
 type MenuNavHandler = (events: MenuNavEvents) => void;
 let activeMenuNavHandler: MenuNavHandler | null = null;
+let activeWaygateNavHandler: MenuNavHandler | null = null;
 
 export function registerInventoryNavHandler(handler: MenuNavHandler | null): void {
   activeMenuNavHandler = handler;
@@ -27,6 +28,14 @@ export function registerInventoryNavHandler(handler: MenuNavHandler | null): voi
 
 export function dispatchInventoryNav(events: MenuNavEvents): void {
   activeMenuNavHandler?.(events);
+}
+
+export function registerWaygateNavHandler(handler: MenuNavHandler | null): void {
+  activeWaygateNavHandler = handler;
+}
+
+export function dispatchWaygateNav(events: MenuNavEvents): void {
+  activeWaygateNavHandler?.(events);
 }
 
 interface GameStore {
@@ -54,6 +63,14 @@ interface GameStore {
   dropItem: (itemId: string) => void;
   salvageItem: (itemId: string) => void;
   craftItem: (currencyId: CurrencyId, itemId: string) => void;
+  enterSanctuary: () => void;
+  openWaygate: (tab?: 'campaign' | 'descent' | 'waystone' | 'pinnacle') => void;
+  closeWaygate: () => void;
+  launchCampaign: (stage: number) => void;
+  launchDescent: (depth: number) => void;
+  launchWaystone: (waystoneId: string) => void;
+  craftWaystone: (currencyId: CurrencyId, waystoneId: string) => void;
+  launchPinnacle: () => void;
 }
 
 export const useGameStore = create<GameStore>((set, get) => ({
@@ -99,6 +116,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
   dropItem: (itemId) => gameEngine.dropItem(itemId),
   salvageItem: (itemId) => gameEngine.salvageItem(itemId),
   craftItem: (currencyId, itemId) => gameEngine.craftItem(currencyId, itemId),
+  enterSanctuary: () => gameEngine.enterSanctuary(true),
+  openWaygate: (tab) => gameEngine.openWaygate(tab),
+  closeWaygate: () => gameEngine.closeWaygate(),
+  launchCampaign: (stage) => gameEngine.launchCampaign(stage),
+  launchDescent: (depth) => gameEngine.launchDescent(depth),
+  launchWaystone: (waystoneId) => gameEngine.launchWaystone(waystoneId),
+  craftWaystone: (currencyId, waystoneId) => gameEngine.craftWaystoneItem(currencyId, waystoneId),
+  launchPinnacle: () => gameEngine.launchPinnacle(),
 }));
 
 gameEngine.subscribe((snapshot) => {

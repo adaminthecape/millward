@@ -150,6 +150,44 @@ export function spawnMapEncounters(map: WorldMap): {
   const enemies: EnemyState[] = [];
   const chests: ChestState[] = [];
 
+  // Safe Sanctuary camp has zero monsters or chests
+  if (map.mode === 'sanctuary') {
+    return { enemies, chests };
+  }
+
+  // Pinnacle Encounter: The Ashen Sovereign + 2 Honor Guards in the Crucible
+  if (map.mode === 'pinnacle') {
+    const center = { x: map.width / 2, y: map.height / 2 };
+    const sovereign = createEnemy('boss', 'boss', center, ['nova', 'barrage', 'swift']);
+    sovereign.name = 'The Ashen Sovereign';
+    const depth = Math.max(7, map.mapIndex - 1);
+    const hpScale = Math.pow(1.19, depth) * 1.9;
+    const dmgScale = Math.pow(1.095, depth) * 1.25;
+    sovereign.maxHp = Math.round(sovereign.maxHp * hpScale);
+    sovereign.hp = sovereign.maxHp;
+    sovereign.damage = Math.round(sovereign.damage * dmgScale);
+    sovereign.damageReduction = 0.22;
+    sovereign.aggroRange = 11.5;
+    enemies.push(sovereign);
+
+    const guardOffsets: Array<[number, number]> = [
+      [-3.2, -2.0],
+      [3.2, -2.0],
+    ];
+    for (const [ox, oy] of guardOffsets) {
+      const gPos = { x: center.x + ox, y: center.y + oy };
+      const guard = createEnemy('brute', 'rare', gPos, ['nova', 'juggernaut']);
+      guard.name = 'Sovereign Oathguard';
+      guard.maxHp = Math.round(guard.maxHp * Math.pow(1.19, depth));
+      guard.hp = guard.maxHp;
+      guard.damage = Math.round(guard.damage * Math.pow(1.095, depth));
+      guard.damageReduction = 0.15;
+      enemies.push(guard);
+    }
+
+    return { enemies, chests };
+  }
+
   const spawnGroup = (
     center: Vec2,
     archetype: EnemyArchetype,
@@ -203,15 +241,28 @@ export function spawnMapEncounters(map: WorldMap): {
 
     if (sector.isExit) {
       if (map.isBossMap) {
-        // Region Boss guarding the NW Portal!
+        // Region / Descent Vault / Waystone Boss guarding the NW Portal!
         const { region } = getRegionForMapIndex(map.mapIndex);
         const bossPos =
           findSpawnSpotNear(map, { x: center.x + 1.4, y: center.y + 1.4 }, 1.6, enemies, 0.48) ??
           center;
         const boss = createEnemy('boss', 'boss', bossPos, ['nova', 'barrage']);
-        boss.name = region.bossName;
+        boss.name =
+          map.mode === 'descent'
+            ? `Vault Warden · Depth ${map.descentDepth ?? map.mapIndex}`
+            : map.mode === 'waystone'
+              ? `Waystone Sovereign · T${map.waystoneTier ?? map.mapIndex}`
+              : region.bossName;
         enemies.push(boss);
         spawnGroup(center, 'shambler', 'normal', Math.round(3 * packMult), [], 3.8);
+
+        // Descent Vault Bosses guard an extra Ornate Treasure Cache!
+        if (map.mode === 'descent') {
+          const vaultChest = findSpawnSpotNear(map, { x: center.x - 1.5, y: center.y - 1.5 }, 1.8, enemies, 0.4);
+          if (vaultChest) {
+            chests.push({ id: nextChestId++, pos: vaultChest, opened: false, tier: 'ornate' });
+          }
+        }
       } else {
         // Map 1: Rare Portal Guardian + fodder
         const guardianPos = findSpawnSpotNear(

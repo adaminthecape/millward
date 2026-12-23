@@ -9,7 +9,16 @@ import { CLASS_BY_ID } from '../sim/data/classes';
 import { getRegionForMapIndex, type RegionPalette } from '../sim/data/regions';
 import type { GameEngine } from '../sim/gameEngine';
 import { CURRENCY_BY_ID } from '../sim/items/itemData';
-import type { ChestState, EnemyState, GroundLoot, TileKind, Vec2, WorldMap } from '../sim/types';
+import { BOSS_FRAGMENTS } from '../sim/items/waystones';
+import type {
+  ChestState,
+  EnemyState,
+  GroundLoot,
+  SanctuaryStation,
+  TileKind,
+  Vec2,
+  WorldMap,
+} from '../sim/types';
 import {
   HALF_TILE_H,
   HALF_TILE_W,
@@ -69,6 +78,8 @@ export class IsoRenderer {
   private vfxGraphics: Graphics;
 
   private braziers: Array<{ x: number; y: number; phase: number }> = [];
+  private stationVisuals: Array<{ station: SanctuaryStation; iso: Vec2 }> = [];
+  private stationLabels: Container[] = [];
 
   private playerContainer: Container;
   private playerVisualClassId: string | null = null;
@@ -179,6 +190,12 @@ export class IsoRenderer {
     this.enemyNodes.clear();
     this.chestNodes.clear();
     this.braziers = [];
+    this.stationVisuals = [];
+    for (const lbl of this.stationLabels) {
+      this.textLayer.removeChild(lbl);
+      lbl.destroy({ children: true });
+    }
+    this.stationLabels = [];
     for (const [, node] of this.lootNodes) {
       this.textLayer.removeChild(node.container);
       node.container.destroy({ children: true });
@@ -308,6 +325,66 @@ export class IsoRenderer {
         if (prop.scale) dSprite.scale.set(prop.scale);
         this.floorLayer.addChild(dSprite);
       }
+    }
+
+    // Pass 4: Interactive Sanctuary Hub Stations (Waygate, Forge, Ashen Altar)
+    for (const station of map.stations ?? []) {
+      const iso = tileToIso(station.pos.x, station.pos.y);
+      this.stationVisuals.push({ station, iso });
+
+      const g = new Graphics();
+      if (station.id === 'waygate') {
+        // Ornate stone portal archway
+        g.ellipse(0, 4, 28, 14).fill({ color: 0x000000, alpha: 0.45 });
+        g.poly([-20, 0, -20, -44, -8, -56, 8, -56, 20, -44, 20, 0, 12, 0, 12, -38, 5, -46, -5, -46, -12, -38, -12, 0])
+          .fill(0x3a404f)
+          .stroke({ color: 0x8b5cf6, width: 2 });
+        g.ellipse(0, -24, 11, 20).fill({ color: 0x8b5cf6, alpha: 0.42 });
+      } else if (station.id === 'forge') {
+        // Heavy iron forge anvil & glowing ember base
+        g.ellipse(0, 4, 24, 12).fill({ color: 0x000000, alpha: 0.45 });
+        g.roundRect(-14, -14, 28, 16, 3).fill(0x2d2a32).stroke({ color: 0x78716c, width: 1.5 });
+        g.poly([-20, -24, 18, -24, 24, -18, 12, -14, -14, -14, -22, -19])
+          .fill(0x44403c)
+          .stroke({ color: 0xf59e0b, width: 1.8 });
+        g.ellipse(0, -24, 10, 4).fill({ color: 0xf97316, alpha: 0.78 });
+      } else {
+        // Obsidian Ashen Altar monolith
+        g.ellipse(0, 4, 26, 13).fill({ color: 0x000000, alpha: 0.48 });
+        g.poly([-14, 2, -10, -44, 0, -54, 10, -44, 14, 2])
+          .fill(0x23171b)
+          .stroke({ color: 0xef4444, width: 2 });
+        g.poly([-4, -36, 0, -44, 4, -36, 0, -28]).fill(0xfacc15);
+      }
+      g.position.set(iso.x, iso.y);
+      g.zIndex = isoDepth(station.pos.x, station.pos.y, 8);
+      this.entityLayer.addChild(g);
+
+      // Floating dark-fantasy nameplate above each Sanctuary station
+      const container = new Container();
+      const bg = new Graphics();
+      const title = new Text({
+        text: station.name.toUpperCase(),
+        style: {
+          fontFamily: 'Cinzel, Georgia, serif',
+          fontSize: 11,
+          fontWeight: '700',
+          fill: '#f5e6c8',
+        },
+      });
+      title.anchor.set(0.5);
+      const padX = 10;
+      const padY = 4;
+      const bw = title.width + padX * 2;
+      const bh = title.height + padY * 2;
+      bg.roundRect(-bw / 2, -bh / 2, bw, bh, 4)
+        .fill({ color: 0x0b0a0d, alpha: 0.9 })
+        .stroke({ color: station.color, width: 1.4, alpha: 0.9 });
+      container.addChild(bg);
+      container.addChild(title);
+      container.position.set(iso.x, iso.y - (station.id === 'forge' ? 42 : 68));
+      this.textLayer.addChild(container);
+      this.stationLabels.push(container);
     }
 
     this.builtMapId = map.id;
@@ -603,15 +680,25 @@ export class IsoRenderer {
         .stroke({ color: 0xa7f3d0, width: 2, alpha });
     }
 
-    // Animated NW Exit Portal beacon (colored by Region palette)
+    // Animated NW Exit Portal beacon OR Sanctuary station pulsing rings
     this.portalGlow.clear();
-    const portalIso = tileToIso(engine.map.exitTile.x + 0.5, engine.map.exitTile.y + 0.5);
-    const pulse = 0.75 + Math.sin(this.elapsed * 3.5) * 0.25;
-    const portalColor = this.activePalette.portalGlow;
-    this.portalGlow
-      .ellipse(portalIso.x, portalIso.y - 10, 20 * pulse, 10 * pulse)
-      .fill({ color: portalColor, alpha: 0.3 })
-      .stroke({ color: 0xf8fafc, width: 2, alpha: 0.85 });
+    if (engine.map.mode === 'sanctuary') {
+      const pulse = 0.85 + Math.sin(this.elapsed * 3.2) * 0.15;
+      for (const sv of this.stationVisuals) {
+        this.portalGlow
+          .ellipse(sv.iso.x, sv.iso.y + 2, 34 * pulse, 17 * pulse)
+          .fill({ color: sv.station.color, alpha: 0.14 })
+          .stroke({ color: sv.station.color, width: 1.8, alpha: 0.72 });
+      }
+    } else {
+      const portalIso = tileToIso(engine.map.exitTile.x + 0.5, engine.map.exitTile.y + 0.5);
+      const pulse = 0.75 + Math.sin(this.elapsed * 3.5) * 0.25;
+      const portalColor = this.activePalette.portalGlow;
+      this.portalGlow
+        .ellipse(portalIso.x, portalIso.y - 10, 20 * pulse, 10 * pulse)
+        .fill({ color: portalColor, alpha: 0.3 })
+        .stroke({ color: 0xf8fafc, width: 2, alpha: 0.85 });
+    }
 
     // Ground telegraphs (enemy slams/novas) & player AoE zones
     this.telegraphGraphics.clear();
@@ -731,18 +818,31 @@ export class IsoRenderer {
       const lIso = tileToIso(loot.pos.x, loot.pos.y);
       const isHighlighted = nearestLoot?.id === loot.id;
 
-      // Ground sparkle + vertical rarity light beam for Rare / Unique / Currency
+      // Ground sparkle + vertical rarity light beam for Rare / Unique / Currency / Waystone / Fragment
       const beamColor = this.getLootColorHex(loot);
       const showBeam =
         loot.kind === 'currency' ||
+        loot.kind === 'waystone' ||
+        loot.kind === 'fragment' ||
         loot.item?.rarity === 'rare' ||
         loot.item?.rarity === 'unique';
       if (showBeam) {
-        const beamH = loot.item?.rarity === 'unique' ? 54 : 34;
+        const beamH =
+          loot.kind === 'fragment'
+            ? 64
+            : loot.item?.rarity === 'unique'
+              ? 54
+              : loot.kind === 'waystone'
+                ? 44
+                : 34;
         this.vfxGraphics
           .moveTo(lIso.x, lIso.y - 6)
           .lineTo(lIso.x, lIso.y - 6 - beamH)
-          .stroke({ color: beamColor, width: loot.item?.rarity === 'unique' ? 4 : 2.5, alpha: 0.45 });
+          .stroke({
+            color: beamColor,
+            width: loot.kind === 'fragment' || loot.item?.rarity === 'unique' ? 4 : 2.5,
+            alpha: 0.5,
+          });
       }
       this.vfxGraphics
         .ellipse(lIso.x, lIso.y - 6, 8, 4)
@@ -756,7 +856,11 @@ export class IsoRenderer {
         const textStr =
           loot.kind === 'currency' && loot.currencyId
             ? `${CURRENCY_BY_ID[loot.currencyId].glyph} ${CURRENCY_BY_ID[loot.currencyId].name}`
-            : loot.item?.name ?? 'Item';
+            : loot.kind === 'waystone' && loot.waystone
+              ? `◆ T${loot.waystone.tier} ${loot.waystone.name}`
+              : loot.kind === 'fragment' && loot.fragmentId
+                ? `${BOSS_FRAGMENTS[loot.fragmentId].glyph} ${BOSS_FRAGMENTS[loot.fragmentId].name}`
+                : loot.item?.name ?? 'Item';
         const label = new Text({
           text: textStr,
           style: {
@@ -839,6 +943,12 @@ export class IsoRenderer {
     if (loot.kind === 'currency' && loot.currencyId) {
       return CURRENCY_BY_ID[loot.currencyId].hexColor;
     }
+    if (loot.kind === 'fragment' && loot.fragmentId) {
+      return BOSS_FRAGMENTS[loot.fragmentId].hexColor;
+    }
+    if (loot.kind === 'waystone') {
+      return loot.waystone?.rarity === 'rare' ? 0xc084fc : 0x38bdf8;
+    }
     switch (loot.item?.rarity) {
       case 'unique':
         return 0xfb923c;
@@ -854,6 +964,12 @@ export class IsoRenderer {
   private getLootColorCss(loot: GroundLoot): string {
     if (loot.kind === 'currency' && loot.currencyId) {
       return CURRENCY_BY_ID[loot.currencyId].color;
+    }
+    if (loot.kind === 'fragment' && loot.fragmentId) {
+      return BOSS_FRAGMENTS[loot.fragmentId].color;
+    }
+    if (loot.kind === 'waystone') {
+      return loot.waystone?.rarity === 'rare' ? '#d8b4fe' : '#7dd3fc';
     }
     switch (loot.item?.rarity) {
       case 'unique':

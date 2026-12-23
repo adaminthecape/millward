@@ -1,7 +1,28 @@
-import { rollMapModifiers } from '../data/mapMods';
-import { getRegionForMapIndex } from '../data/regions';
-import type { MapProp, MapPropKind, SectorInfo, TileKind, Vec2, WorldMap } from '../types';
+import { EMPTY_MAP_MOD_SUMMARY, rollMapModifiers } from '../data/mapMods';
+import { getRegionForMapIndex, REGIONS } from '../data/regions';
+import type {
+  MapMode,
+  MapModifier,
+  MapModSummary,
+  MapProp,
+  MapPropKind,
+  SectorInfo,
+  TileKind,
+  Vec2,
+  WorldMap,
+} from '../types';
 import { isTileWalkable } from './pathfinding';
+
+export interface MapGenOptions {
+  mode?: Exclude<MapMode, 'sanctuary'>;
+  regionIndexOverride?: number;
+  isBossOverride?: boolean;
+  customName?: string;
+  fixedMods?: MapModifier[];
+  fixedSummary?: MapModSummary;
+  descentDepth?: number;
+  waystoneTier?: number;
+}
 
 const MAP_WIDTH = 56;
 const MAP_HEIGHT = 56;
@@ -69,11 +90,26 @@ function randRange(min: number, max: number): number {
  * - Natural ruined pillars, flickering braziers, rubble, moss, and bone piles
  * - Guaranteed flood-fill connectivity from SE start to NW exit portal
  */
-export function generateNorthwestMap(mapIndex = 1): WorldMap {
+export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}): WorldMap {
+  const mode = options.mode ?? 'campaign';
+  if (mode === 'pinnacle') {
+    return generatePinnacleArena(mapIndex);
+  }
+
   const width = MAP_WIDTH;
   const height = MAP_HEIGHT;
   const seed = Math.floor(Math.random() * 1e6) + mapIndex * 7919;
-  const { region, regionIndex, mapInRegion, isBossMap } = getRegionForMapIndex(mapIndex);
+  const baseInfo = getRegionForMapIndex(mapIndex);
+  const regionIndex =
+    options.regionIndexOverride !== undefined
+      ? ((options.regionIndexOverride % REGIONS.length) + REGIONS.length) % REGIONS.length
+      : mode === 'descent'
+        ? (Math.floor(((options.descentDepth ?? mapIndex) - 1) / 5) % 2) + 1 // Alternate Sunken Crypt & Obsidian depths
+        : baseInfo.regionIndex;
+  const region = REGIONS[regionIndex];
+  const mapInRegion = baseInfo.mapInRegion;
+  const isBossMap = options.isBossOverride ?? baseInfo.isBossMap;
+  const isDescent = mode === 'descent';
 
   // Precompute smooth organic noise field per tile
   const noise: number[][] = Array.from({ length: height }, (_, y) =>
@@ -294,7 +330,14 @@ export function generateNorthwestMap(mapIndex = 1): WorldMap {
         const py = inv * inv * a.cy + 2 * inv * t * ctrlY + t * t * b.cy;
 
         const widthWave = Math.sin(t * Math.PI * 3 + a.id) * 0.35;
-        const corridorRadius = (isSpineEdge ? 2.35 : 1.95) + widthWave;
+        const baseWidth = isDescent
+          ? isSpineEdge
+            ? 1.95
+            : 1.65
+          : isSpineEdge
+            ? 2.35
+            : 1.95;
+        const corridorRadius = baseWidth + widthWave;
         carveBrush(px, py, corridorRadius, 'floor');
 
         if (isSpineEdge) {
@@ -509,25 +552,150 @@ export function generateNorthwestMap(mapIndex = 1): WorldMap {
     distanceFromStart: sectorDist.get(node.id) ?? 1,
   }));
 
-  const mapTitle = region.mapNames[mapInRegion - 1];
-  const { mods: mapMods, summary: modSummary } = rollMapModifiers(mapIndex);
+  const defaultTitle =
+    mode === 'descent'
+      ? `Sunken Descent · Depth ${options.descentDepth ?? mapIndex}`
+      : mode === 'waystone'
+        ? `Tier ${options.waystoneTier ?? mapIndex} ${region.mapNames[mapInRegion - 1]}`
+        : region.mapNames[mapInRegion - 1];
+  const mapTitle = options.customName ?? defaultTitle;
+  const rolled =
+    options.fixedMods && options.fixedSummary
+      ? { mods: options.fixedMods, summary: options.fixedSummary }
+      : rollMapModifiers(mapIndex);
+
+  const regionBanner =
+    mode === 'descent'
+      ? `Sunken Descent · ${region.name}`
+      : mode === 'waystone'
+        ? `Waystone T${options.waystoneTier ?? mapIndex} · ${region.name}`
+        : `Region ${region.roman} · ${region.name}`;
 
   return {
-    id: `map-${mapIndex}-${Math.floor(Math.random() * 1e6)}`,
+    id: `map-${mode}-${mapIndex}-${Math.floor(Math.random() * 1e6)}`,
     name: `${mapTitle}${isBossMap ? ' · Boss' : ''}`,
+    mode,
     regionId: region.id,
-    regionName: `Region ${region.roman} · ${region.name}`,
+    regionName: regionBanner,
     regionIndex,
     mapInRegion,
     isBossMap,
     mapIndex,
+    descentDepth: options.descentDepth,
+    waystoneTier: options.waystoneTier,
     width,
     height,
     tiles,
     noise,
     props,
-    mapMods,
-    modSummary,
+    stations: [],
+    mapMods: rolled.mods,
+    modSummary: rolled.summary,
+    startTile,
+    exitTile,
+    sectors,
+  };
+}
+
+/**
+ * Generates The Sovereign's Crucible: a dramatic volcanic obsidian amphitheater
+ * surrounded by molten lava for the Pinnacle Boss encounter.
+ */
+function generatePinnacleArena(mapIndex: number): WorldMap {
+  const size = 34;
+  const regionIndex = 2; // Obsidian Citadel volcanic theme
+  const region = REGIONS[regionIndex];
+  const tiles: TileKind[][] = Array.from({ length: size }, () =>
+    Array.from({ length: size }, (): TileKind => 'hazard'),
+  );
+  const noise: number[][] = Array.from({ length: size }, (_, y) =>
+    Array.from({ length: size }, (_, x) => fbm2d(x, y, 99173 + mapIndex)),
+  );
+
+  const cx = size / 2;
+  const cy = size / 2;
+
+  for (let y = 2; y < size - 2; y++) {
+    for (let x = 2; x < size - 2; x++) {
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+      const warp = (noise[y][x] - 0.5) * 1.4;
+      if (d + warp <= 10.6) {
+        tiles[y][x] = d <= 4.2 ? 'path' : 'floor';
+      } else if (d + warp >= 13.8) {
+        tiles[y][x] = 'void';
+      }
+    }
+  }
+
+  // Grand SE entrance bridge leading into the Crucible
+  for (let i = 0; i <= 6; i++) {
+    const bx = Math.round(cx + 6 + i * 0.65);
+    const by = Math.round(cy + 6 + i * 0.65);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = clamp(bx + dx, 2, size - 3);
+        const ty = clamp(by + dy, 2, size - 3);
+        tiles[ty][tx] = 'path';
+      }
+    }
+  }
+
+  // 4 monumental arena pillars
+  const pillarOffsets: Array<[number, number]> = [
+    [-5, -5],
+    [5, -5],
+    [-5, 5],
+    [5, 5],
+  ];
+  for (const [ox, oy] of pillarOffsets) {
+    tiles[Math.round(cy + oy)][Math.round(cx + ox)] = 'pillar';
+  }
+
+  const startTile: Vec2 = { x: Math.round(cx + 8), y: Math.round(cy + 8) };
+  const exitTile: Vec2 = { x: Math.round(cx - 5), y: Math.round(cy - 5) };
+  tiles[startTile.y][startTile.x] = 'start';
+  tiles[exitTile.y][exitTile.x] = 'portal';
+
+  const props: MapProp[] = [
+    { x: cx - 7, y: cy, kind: 'brazier', variant: 0 },
+    { x: cx + 7, y: cy, kind: 'brazier', variant: 1 },
+    { x: cx, y: cy - 7, kind: 'brazier', variant: 2 },
+    { x: cx, y: cy + 7, kind: 'brazier', variant: 0 },
+    { x: cx - 3, y: cy + 3, kind: 'cracks', variant: 0 },
+    { x: cx + 3, y: cy - 3, kind: 'cracks', variant: 2 },
+  ];
+
+  const sectors: SectorInfo[] = [
+    {
+      gx: 1,
+      gy: 1,
+      centerTile: { x: Math.round(cx), y: Math.round(cy) },
+      onMainPath: true,
+      isDeadEnd: false,
+      isStart: false,
+      isExit: true,
+      distanceFromStart: 4,
+    },
+  ];
+
+  return {
+    id: `pinnacle-${Math.floor(Math.random() * 1e6)}`,
+    name: "The Sovereign's Crucible · Pinnacle",
+    mode: 'pinnacle',
+    regionId: region.id,
+    regionName: 'Pinnacle Encounter · Obsidian Core',
+    regionIndex,
+    mapInRegion: 2,
+    isBossMap: true,
+    mapIndex: Math.max(8, mapIndex),
+    width: size,
+    height: size,
+    tiles,
+    noise,
+    props,
+    stations: [],
+    mapMods: [],
+    modSummary: { ...EMPTY_MAP_MOD_SUMMARY },
     startTile,
     exitTile,
     sectors,

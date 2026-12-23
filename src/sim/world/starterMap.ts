@@ -67,6 +67,7 @@ export function createStarterMap(): WorldMap {
   return {
     id: 'ashen-courtyard-1',
     name: 'Ashen Courtyard',
+    mode: 'campaign',
     regionId: 'ashen-ruins',
     regionName: 'Region I · Ashen Ruins',
     regionIndex: 0,
@@ -78,6 +79,7 @@ export function createStarterMap(): WorldMap {
     tiles,
     noise: Array.from({ length: height }, () => Array.from({ length: width }, () => 0.5)),
     props: [],
+    stations: [],
     mapMods: [],
     modSummary: { ...EMPTY_MAP_MOD_SUMMARY },
     startTile,

@@ -5,7 +5,12 @@ import { InputManager } from './sim/input/inputManager';
 import { ClassSelect } from './ui/ClassSelect';
 import { GameHud } from './ui/GameHud';
 import { MapStatsModal } from './ui/MapStatsModal';
-import { dispatchInventoryNav, gameEngine, useGameStore } from './ui/store';
+import {
+  dispatchInventoryNav,
+  dispatchWaygateNav,
+  gameEngine,
+  useGameStore,
+} from './ui/store';
 
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -29,6 +34,14 @@ export function App() {
   const dropItem = useGameStore((s) => s.dropItem);
   const salvageItem = useGameStore((s) => s.salvageItem);
   const craftItem = useGameStore((s) => s.craftItem);
+  const enterSanctuary = useGameStore((s) => s.enterSanctuary);
+  const openWaygate = useGameStore((s) => s.openWaygate);
+  const closeWaygate = useGameStore((s) => s.closeWaygate);
+  const launchCampaign = useGameStore((s) => s.launchCampaign);
+  const launchDescent = useGameStore((s) => s.launchDescent);
+  const launchWaystone = useGameStore((s) => s.launchWaystone);
+  const craftWaystone = useGameStore((s) => s.craftWaystone);
+  const launchPinnacle = useGameStore((s) => s.launchPinnacle);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -92,6 +105,21 @@ export function App() {
             gameEngine.continueEndless();
           } else if (nav.cancel) {
             gameEngine.returnToClassSelect();
+          }
+        } else if (gameEngine.isWaygateOpen()) {
+          // Pause gameplay movement/combat while Waygate Modal is open
+          const nav = input.pollMenuNav(dt);
+          if (
+            nav.left ||
+            nav.right ||
+            nav.up ||
+            nav.down ||
+            nav.confirm ||
+            nav.cancel ||
+            nav.lb ||
+            nav.rb
+          ) {
+            dispatchWaygateNav(nav);
           }
         } else if (gameEngine.isInventoryOpen()) {
           // Pause gameplay movement/combat and route D-Pad/Stick/Buttons to InventoryPanel
@@ -170,6 +198,14 @@ export function App() {
           onDrop={dropItem}
           onSalvage={salvageItem}
           onCraft={craftItem}
+          onEnterSanctuary={enterSanctuary}
+          onOpenWaygate={openWaygate}
+          onCloseWaygate={closeWaygate}
+          onLaunchCampaign={launchCampaign}
+          onLaunchDescent={launchDescent}
+          onLaunchWaystone={launchWaystone}
+          onCraftWaystone={craftWaystone}
+          onLaunchPinnacle={launchPinnacle}
         />
       )}
 

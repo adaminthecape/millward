@@ -21,8 +21,15 @@ import {
   getSalvageYield,
   rollRandomCurrency,
 } from './items/lootGenerator';
+import {
+  BOSS_FRAGMENTS,
+  craftWaystone,
+  generateWaystone,
+} from './items/waystones';
 import type {
   AoEZoneState,
+  BossFragmentId,
+  BossFragmentPouch,
   ChestState,
   ClassId,
   CombatModifiers,
@@ -41,15 +48,18 @@ import type {
   ParticleState,
   PlayerState,
   ProjectileState,
+  SanctuaryStation,
   SkillSlotKey,
   UiEnemyTarget,
   UiSkillState,
   UiSnapshot,
   Vec2,
+  WaystoneItem,
   WorldMap,
 } from './types';
-import { generateNorthwestMap } from './world/mapGenerator';
+import { generateNorthwestMap, type MapGenOptions } from './world/mapGenerator';
 import { findPath, isCellWalkable } from './world/pathfinding';
+import { createSanctuaryMap } from './world/sanctuaryMap';
 
 const SLOT_ORDER: SkillSlotKey[] = ['primary', 'secondary', 'heavy', 'dash'];
 
@@ -76,7 +86,7 @@ function normalizeAngleDiff(a: number, b: number): number {
 export class GameEngine {
   screen: GameScreen = 'class-select';
   selectedClassId: ClassId = 'ranger';
-  map: WorldMap = generateNorthwestMap(1);
+  map: WorldMap = createSanctuaryMap();
   player: PlayerState;
   modifiers: CombatModifiers = { ...DEFAULT_MODIFIERS };
 
@@ -93,7 +103,16 @@ export class GameEngine {
   equipped: Record<EquipSlot, EquipmentItem | null> = createEmptyEquipment();
   backpack: EquipmentItem[] = [];
   currencies: CurrencyPouch = createStarterCurrencies();
+  waystones: WaystoneItem[] = createStarterWaystones();
+  bossFragments: BossFragmentPouch = createEmptyFragments();
+  campaignCleared = 0;
+  descentBestDepth = 0;
+  highestWaystoneTier = 1;
+  pinnacleClears = 0;
+
   private showInventory = false;
+  private showWaygate = false;
+  private waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle' = 'campaign';
   private runVictory = false;
   private craftFeedback: { text: string; success: boolean; seq: number } | null = null;
   private craftSeq = 1;
@@ -134,10 +153,13 @@ export class GameEngine {
   }
 
   private initFogOfWar(): void {
+    const revealAll = this.map.mode === 'sanctuary';
     this.explored = Array.from({ length: this.map.height }, () =>
-      Array.from({ length: this.map.width }, () => false),
+      Array.from({ length: this.map.width }, () => revealAll),
     );
-    this.revealFogAround(this.player.pos, 6.5);
+    if (!revealAll) {
+      this.revealFogAround(this.player.pos, 6.5);
+    }
   }
 
   private revealFogAround(pos: Vec2, radius: number): void {
@@ -243,6 +265,12 @@ export class GameEngine {
       backpack: structuredClone(this.backpack),
       currencies: { ...this.currencies },
       sfxMuted: sfx.muted,
+      campaignCleared: this.campaignCleared,
+      descentBestDepth: this.descentBestDepth,
+      highestWaystoneTier: this.highestWaystoneTier,
+      pinnacleClears: this.pinnacleClears,
+      waystones: structuredClone(this.waystones),
+      bossFragments: { ...this.bossFragments },
     };
   }
 
@@ -270,34 +298,85 @@ export class GameEngine {
       ...createStarterCurrencies(),
       ...save.currencies,
     };
+    this.campaignCleared = save.campaignCleared ?? Math.max(0, Math.min(6, (save.mapIndex ?? 1) - 1));
+    this.descentBestDepth = save.descentBestDepth ?? 0;
+    this.highestWaystoneTier = Math.max(1, save.highestWaystoneTier ?? 1);
+    this.pinnacleClears = save.pinnacleClears ?? 0;
+    this.waystones =
+      save.waystones && save.waystones.length > 0
+        ? structuredClone(save.waystones)
+        : createStarterWaystones();
+    this.bossFragments = {
+      ...createEmptyFragments(),
+      ...(save.bossFragments ?? {}),
+    };
     sfx.muted = Boolean(save.sfxMuted);
     this.showInventory = false;
+    this.showWaygate = false;
     this.craftFeedback = null;
     this.player.level = Math.max(1, save.level ?? 1);
     this.player.xp = Math.max(0, save.xp ?? 0);
-    this.startGame(save.classId, Math.max(1, save.mapIndex), true);
+    this.enterSanctuary(true);
   }
 
-  startGame(classId?: ClassId, mapIndex = 1, keepGear = false): void {
-    this.finalizeCurrentMapRun('abandoned');
-
+  startGame(classId?: ClassId, _mapIndex = 1, keepGear = false): void {
     if (classId) this.selectedClassId = classId;
-    this.map = generateNorthwestMap(mapIndex);
-
-    const nextLevel = keepGear ? this.player.level : 1;
-    const nextXp = keepGear ? this.player.xp : 0;
-
     if (!keepGear) {
       this.equipped = createEmptyEquipment();
       this.equipped.leftHand = createStarterWeapon(this.selectedClassId);
       this.backpack = [];
       this.currencies = createStarterCurrencies();
+      this.waystones = createStarterWaystones();
+      this.bossFragments = createEmptyFragments();
+      this.campaignCleared = 0;
+      this.descentBestDepth = 0;
+      this.highestWaystoneTier = 1;
+      this.pinnacleClears = 0;
+      this.player.level = 1;
+      this.player.xp = 0;
       this.showInventory = false;
+      this.showWaygate = false;
       this.craftFeedback = null;
     }
+    this.enterSanctuary(true);
+  }
 
+  enterSanctuary(abandonActiveRun = true): void {
+    if (abandonActiveRun) {
+      this.finalizeCurrentMapRun('abandoned');
+    }
+    this.currentMapRun = null;
+    this.map = createSanctuaryMap();
     this.runVictory = false;
-    this.player = this.createPlayer(this.selectedClassId, nextLevel, nextXp);
+    this.showWaygate = false;
+    this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
+    this.recomputePlayerStats(true);
+    this.enemies = [];
+    this.chests = [];
+    this.groundLoot = [];
+    this.enemiesTotal = 0;
+    this.initFogOfWar();
+    this.projectiles = [];
+    this.aoeZones = [];
+    this.floatingTexts = [];
+    this.particles = [];
+    this.lastDamagedEnemyId = null;
+    this.skillCooldowns = { primary: 0, secondary: 0, heavy: 0, dash: 0 };
+    this.screen = 'playing';
+    this.clickRipplePos = null;
+    this.clickRippleAge = 1;
+    this.screenShake = 0;
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
+  private launchExpedition(mapIndex: number, options: MapGenOptions): void {
+    this.finalizeCurrentMapRun('abandoned');
+    this.showWaygate = false;
+    this.showInventory = false;
+    this.map = generateNorthwestMap(mapIndex, options);
+    this.runVictory = false;
+    this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
     this.recomputePlayerStats(true);
 
     const encounters = spawnMapEncounters(this.map);
@@ -345,29 +424,131 @@ export class GameEngine {
       bossDefeated: false,
     };
     this.persistCurrentMapRun();
-
+    sfx.playPortal();
     this.emitSnapshot();
     this.schedulePersist();
+  }
+
+  launchCampaign(stage: number): void {
+    const clamped = Math.max(1, Math.min(6, Math.round(stage)));
+    this.launchExpedition(clamped, { mode: 'campaign' });
+  }
+
+  launchDescent(depth: number): void {
+    const d = Math.max(1, Math.round(depth));
+    this.launchExpedition(d, {
+      mode: 'descent',
+      descentDepth: d,
+      isBossOverride: d % 5 === 0,
+    });
+  }
+
+  launchWaystone(waystoneId: string): void {
+    const idx = this.waystones.findIndex((w) => w.id === waystoneId);
+    if (idx === -1) return;
+    const [ws] = this.waystones.splice(idx, 1);
+    this.launchExpedition(ws.tier, {
+      mode: 'waystone',
+      regionIndexOverride: ws.regionIndex,
+      isBossOverride: true,
+      customName: ws.name,
+      fixedMods: ws.mods,
+      fixedSummary: ws.summary,
+      waystoneTier: ws.tier,
+    });
+  }
+
+  launchPinnacle(): void {
+    if (
+      this.bossFragments.emberCrown < 1 ||
+      this.bossFragments.abyssalCore < 1 ||
+      this.bossFragments.voidKey < 1
+    ) {
+      return;
+    }
+    this.bossFragments.emberCrown -= 1;
+    this.bossFragments.abyssalCore -= 1;
+    this.bossFragments.voidKey -= 1;
+    const pinnacleTier = Math.max(8, this.highestWaystoneTier + 3);
+    this.launchExpedition(pinnacleTier, { mode: 'pinnacle' });
+  }
+
+  craftWaystoneItem(currencyId: CurrencyId, waystoneId: string): void {
+    const ws = this.waystones.find((w) => w.id === waystoneId);
+    if (!ws) return;
+    const result = craftWaystone(currencyId, ws, this.currencies, this.highestWaystoneTier);
+    if (result.consumed) {
+      sfx.playCraft(result.success);
+    }
+    this.craftFeedback = {
+      text: result.message,
+      success: result.success,
+      seq: this.craftSeq++,
+    };
+    this.emitSnapshot();
+    if (result.consumed) {
+      this.schedulePersist();
+    }
+  }
+
+  openWaygate(tab: 'campaign' | 'descent' | 'waystone' | 'pinnacle' = 'campaign'): void {
+    this.waygateInitialTab = tab;
+    this.showWaygate = true;
+    this.showInventory = false;
+    this.emitSnapshot();
+  }
+
+  closeWaygate(): void {
+    if (!this.showWaygate) return;
+    this.showWaygate = false;
+    this.emitSnapshot();
+  }
+
+  isWaygateOpen(): boolean {
+    return this.showWaygate;
   }
 
   advanceToNextMap(): void {
     if (this.isBossAlive()) return;
     sfx.playPortal();
     this.finalizeCurrentMapRun('completed');
-    // Completing Region III Boss (Map 6) triggers the Run Victory celebration!
-    if (this.map.mapIndex === 6 && !this.runVictory) {
+
+    if (this.map.mode === 'campaign') {
+      if (this.map.mapIndex > this.campaignCleared) {
+        this.campaignCleared = Math.min(6, this.map.mapIndex);
+      }
+      if (this.map.mapIndex === 6) {
+        this.runVictory = true;
+        this.schedulePersist();
+        this.emitSnapshot();
+        return;
+      }
+    } else if (this.map.mode === 'descent') {
+      const d = this.map.descentDepth ?? this.map.mapIndex;
+      if (d > this.descentBestDepth) {
+        this.descentBestDepth = d;
+      }
+    } else if (this.map.mode === 'waystone') {
+      const t = this.map.waystoneTier ?? this.map.mapIndex;
+      if (t >= this.highestWaystoneTier) {
+        this.highestWaystoneTier = Math.min(16, t + 1);
+      }
+    } else if (this.map.mode === 'pinnacle') {
+      this.pinnacleClears += 1;
       this.runVictory = true;
+      this.schedulePersist();
       this.emitSnapshot();
       return;
     }
-    const nextIdx = this.map.mapIndex + 1;
-    this.startGame(this.player.classId, nextIdx, true);
+
+    // Return to The Ashen Sanctuary with all loot & unlocked progression!
+    this.enterSanctuary(false);
   }
 
   continueEndless(): void {
     this.runVictory = false;
     sfx.playPortal();
-    this.startGame(this.player.classId, this.map.mapIndex + 1, true);
+    this.enterSanctuary(false);
   }
 
   toggleMute(): void {
@@ -385,7 +566,7 @@ export class GameEngine {
   }
 
   respawn(): void {
-    this.startGame(this.player.classId, this.map.mapIndex, true);
+    this.enterSanctuary(true);
   }
 
   toggleInventory(): void {
@@ -554,6 +735,57 @@ export class GameEngine {
       return;
     }
 
+    if (loot.kind === 'fragment' && loot.fragmentId) {
+      this.bossFragments[loot.fragmentId] = (this.bossFragments[loot.fragmentId] ?? 0) + 1;
+      const fDef = BOSS_FRAGMENTS[loot.fragmentId];
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { ...loot.pos },
+        text: `${fDef.glyph} ${fDef.name}!`,
+        color: fDef.color,
+        age: 0,
+        maxAge: 1.5,
+        scale: 1.3,
+      });
+      this.particles.push(...createBurstParticles(loot.pos, fDef.hexColor, 18, 4.0));
+      sfx.playLootDrop(true);
+      this.groundLoot.splice(idx, 1);
+      this.emitSnapshot();
+      this.schedulePersist();
+      return;
+    }
+
+    if (loot.kind === 'waystone' && loot.waystone) {
+      if (this.waystones.length >= 24) {
+        this.floatingTexts.push({
+          id: this.allocateId(),
+          pos: { ...loot.pos },
+          text: 'Waystone Pouch Full!',
+          color: '#f87171',
+          age: 0,
+          maxAge: 1.0,
+          scale: 1.05,
+        });
+        return;
+      }
+      this.waystones.push(loot.waystone);
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { ...loot.pos },
+        text: `Waystone T${loot.waystone.tier}`,
+        color: '#c084fc',
+        age: 0,
+        maxAge: 1.15,
+        scale: 1.1,
+      });
+      this.particles.push(...createBurstParticles(loot.pos, 0xa855f7, 10, 3.0));
+      sfx.playPickup();
+      this.groundLoot.splice(idx, 1);
+      this.emitSnapshot();
+      this.schedulePersist();
+      return;
+    }
+
     if (loot.kind === 'equipment' && loot.item) {
       if (this.backpack.length >= 24) {
         this.floatingTexts.push({
@@ -692,8 +924,13 @@ export class GameEngine {
         }
       }
 
-      // Interact: prioritize nearby ground loot -> chest -> NW portal
+      // Interact: Sanctuary stations OR ground loot -> chest -> NW portal
       if (intent.interactPressed) {
+        const station = this.findNearestStation(2.6);
+        if (station) {
+          this.activateStation(station);
+          return;
+        }
         const nearLoot = this.findNearestLoot(2.4);
         if (nearLoot) {
           this.pickupLootById(nearLoot.id);
@@ -708,8 +945,18 @@ export class GameEngine {
         }
       }
 
-      // Click directly on nearby ground loot, chest, or portal to interact
+      // Click directly on nearby Sanctuary station, ground loot, chest, or portal to interact
       if (intent.clickMoveJustPressed && intent.clickMoveWorldPos) {
+        const clickedStation = this.map.stations.find(
+          (s) =>
+            Math.hypot(s.pos.x - intent.clickMoveWorldPos!.x, s.pos.y - intent.clickMoveWorldPos!.y) <
+              1.6 &&
+            Math.hypot(s.pos.x - this.player.pos.x, s.pos.y - this.player.pos.y) < 3.6,
+        );
+        if (clickedStation) {
+          this.activateStation(clickedStation);
+          return;
+        }
         const clickedLoot = this.groundLoot.find(
           (l) =>
             Math.hypot(l.pos.x - intent.clickMoveWorldPos!.x, l.pos.y - intent.clickMoveWorldPos!.y) <
@@ -745,13 +992,19 @@ export class GameEngine {
         const loot = this.groundLoot[i];
         loot.age += clampedDt;
 
-        // Auto-pickup nearby currency drops once they've been on the ground for >= 0.5s
-        if (loot.kind === 'currency' && loot.currencyId && loot.age >= 0.5) {
+        // Auto-pickup nearby currency & boss fragment drops once settled >= 0.5s
+        if (
+          ((loot.kind === 'currency' &&
+            loot.currencyId &&
+            (this.currencies[loot.currencyId] ?? 0) < CURRENCY_MAX_STACK) ||
+            (loot.kind === 'fragment' && loot.fragmentId)) &&
+          loot.age >= 0.5
+        ) {
           const dist = Math.hypot(
             loot.pos.x - this.player.pos.x,
             loot.pos.y - this.player.pos.y,
           );
-          if (dist <= 3.2 && (this.currencies[loot.currencyId] ?? 0) < CURRENCY_MAX_STACK) {
+          if (dist <= 3.2) {
             this.pickupLootById(loot.id);
           }
         }
@@ -1377,13 +1630,73 @@ export class GameEngine {
     });
   }
 
+  private spawnGroundWaystone(pos: Vec2, ws: WaystoneItem): void {
+    this.groundLoot.push({
+      id: this.allocateId(),
+      pos: {
+        x: pos.x + (Math.random() - 0.5) * 0.9,
+        y: pos.y + (Math.random() - 0.5) * 0.9,
+      },
+      kind: 'waystone',
+      waystone: ws,
+      age: 0,
+    });
+  }
+
+  private spawnGroundFragment(pos: Vec2, fragmentId: BossFragmentId): void {
+    this.groundLoot.push({
+      id: this.allocateId(),
+      pos: {
+        x: pos.x + (Math.random() - 0.5) * 0.5,
+        y: pos.y + (Math.random() - 0.5) * 0.5,
+      },
+      kind: 'fragment',
+      fragmentId,
+      age: 0,
+    });
+  }
+
   private rollEnemyDrops(enemy: EnemyState): void {
     const rb = this.modifiers.lootRarityBonus;
     const qtyMult = 1 + this.map.modSummary.quantityBonus / 100;
     const curMult = 1 + this.map.modSummary.currencyBonus / 100;
 
     if (enemy.tier === 'boss') {
-      // Region Boss: exciting 25% Unique chance (scaled by rarity) + guaranteed Rare + Currency
+      // Pinnacle Sovereign: guaranteed Unique + high-tier Waystone + Currency shower!
+      if (this.map.mode === 'pinnacle') {
+        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex + 2, 'unique', rb));
+        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex + 2, 'rare', rb));
+        this.spawnGroundWaystone(
+          enemy.pos,
+          generateWaystone(Math.min(16, this.highestWaystoneTier + 2), 'rare'),
+        );
+        this.spawnGroundCurrency(enemy.pos, 'prayerStone', 2);
+        this.spawnGroundCurrency(enemy.pos, 'transmutationStone', 2);
+        this.spawnGroundCurrency(enemy.pos, 'spiritStone', 4);
+        sfx.playLootDrop(true);
+        return;
+      }
+
+      // Track-specific Boss Fragment drops!
+      if (this.map.mode === 'campaign' && this.map.mapIndex === 6) {
+        this.spawnGroundFragment(enemy.pos, 'emberCrown');
+      } else if (this.map.mode === 'descent') {
+        this.spawnGroundFragment(enemy.pos, 'abyssalCore');
+      } else if (this.map.mode === 'waystone') {
+        const tier = this.map.waystoneTier ?? 1;
+        if (tier >= 3 || Math.random() < 0.45) {
+          this.spawnGroundFragment(enemy.pos, 'voidKey');
+        }
+      }
+
+      // Guaranteed Waystone drop scaled to current progression tier
+      const wsTier = Math.min(
+        16,
+        Math.max(1, (this.map.waystoneTier ?? this.map.mapIndex) + (Math.random() < 0.55 ? 1 : 0)),
+      );
+      this.spawnGroundWaystone(enemy.pos, generateWaystone(wsTier));
+
+      // Region/Vault/Waystone Boss: 25% Unique chance + guaranteed Rare + Currency
       const bossUniqueChance = Math.min(0.55, 0.25 + rb * 0.003);
       const topRarity = Math.random() < bossUniqueChance ? 'unique' : 'rare';
       this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, topRarity, rb));
@@ -1400,7 +1713,7 @@ export class GameEngine {
     }
 
     if (enemy.tier === 'rare') {
-      // Rare Elite: ~65% equipment drop (mostly Rare, ~4% Unique) + reliable Currency
+      // Rare Elite: ~62% equipment drop + reliable Currency + 22% Waystone drop
       let dropped = false;
       if (Math.random() < Math.min(0.95, 0.62 * qtyMult)) {
         const uniqueChance = 0.04 + rb * 0.0008;
@@ -1410,6 +1723,11 @@ export class GameEngine {
       }
       if (Math.random() < Math.min(0.95, 0.72 * curMult)) {
         this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
+        dropped = true;
+      }
+      if (Math.random() < 0.22 * qtyMult) {
+        const wsTier = Math.min(16, Math.max(1, this.map.waystoneTier ?? this.map.mapIndex));
+        this.spawnGroundWaystone(enemy.pos, generateWaystone(wsTier));
         dropped = true;
       }
       if (dropped) sfx.playLootDrop(true);
@@ -1512,6 +1830,10 @@ export class GameEngine {
       );
       this.spawnGroundCurrency(chest.pos, 'spiritStone', Math.round(2 * curMult));
       this.spawnGroundCurrency(chest.pos, rollRandomCurrency(), 1);
+      if (Math.random() < 0.35) {
+        const wsTier = Math.min(16, Math.max(1, this.map.waystoneTier ?? this.map.mapIndex));
+        this.spawnGroundWaystone(chest.pos, generateWaystone(wsTier));
+      }
     } else {
       if (Math.random() < 0.65) {
         this.spawnGroundItem(chest.pos, generateEquipmentItem(this.map.mapIndex, 'magic', rb));
@@ -1530,7 +1852,36 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
+  private findNearestStation(maxDist: number): SanctuaryStation | null {
+    if (this.map.mode !== 'sanctuary' || this.map.stations.length === 0) return null;
+    let best: SanctuaryStation | null = null;
+    let bestDist = maxDist;
+    for (const s of this.map.stations) {
+      const d = Math.hypot(s.pos.x - this.player.pos.x, s.pos.y - this.player.pos.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  private activateStation(station: SanctuaryStation): void {
+    this.player.path = [];
+    this.player.clickTarget = null;
+    if (station.id === 'waygate') {
+      this.openWaygate('campaign');
+    } else if (station.id === 'forge') {
+      this.showWaygate = false;
+      this.showInventory = true;
+      this.emitSnapshot();
+    } else if (station.id === 'altar') {
+      this.openWaygate('pinnacle');
+    }
+  }
+
   private isNearPortal(): boolean {
+    if (this.map.mode === 'sanctuary') return false;
     const portalDist = Math.hypot(
       this.player.pos.x - (this.map.exitTile.x + 0.5),
       this.player.pos.y - (this.map.exitTile.y + 0.5),
@@ -1560,10 +1911,15 @@ export class GameEngine {
     const nearLootLabel = nearLoot
       ? nearLoot.kind === 'currency' && nearLoot.currencyId
         ? `${CURRENCY_BY_ID[nearLoot.currencyId].name} ×${nearLoot.amount ?? 1}`
-        : nearLoot.item?.name ?? null
+        : nearLoot.kind === 'waystone' && nearLoot.waystone
+          ? `${nearLoot.waystone.name} (T${nearLoot.waystone.tier})`
+          : nearLoot.kind === 'fragment' && nearLoot.fragmentId
+            ? BOSS_FRAGMENTS[nearLoot.fragmentId].name
+            : nearLoot.item?.name ?? null
       : null;
 
     const activeBoss = this.getActiveBoss();
+    const nearStation = this.findNearestStation(2.6);
 
     return {
       screen: this.screen,
@@ -1583,6 +1939,7 @@ export class GameEngine {
       playerDead: this.player.isDead,
       playerPos: { x: this.player.pos.x, y: this.player.pos.y },
       mapName: this.map.name,
+      mapMode: this.map.mode,
       regionName: this.map.regionName,
       regionIndex: this.map.regionIndex,
       isBossMap: this.map.isBossMap,
@@ -1597,10 +1954,21 @@ export class GameEngine {
       skills,
       showMinimap: this.showMinimap,
       showInventory: this.showInventory,
+      showWaygate: this.showWaygate,
+      waygateInitialTab: this.waygateInitialTab,
+      nearStation,
       nearPortal: this.isNearPortal(),
       nearChest: Boolean(this.findNearestUnopenedChest(2.0)),
       nearLootLabel,
       mapIndex: this.map.mapIndex,
+      descentDepth: this.map.descentDepth ?? null,
+      waystoneTier: this.map.waystoneTier ?? null,
+      campaignCleared: this.campaignCleared,
+      descentBestDepth: this.descentBestDepth,
+      highestWaystoneTier: this.highestWaystoneTier,
+      pinnacleClears: this.pinnacleClears,
+      waystones: structuredClone(this.waystones),
+      bossFragments: { ...this.bossFragments },
       chestsOpened,
       chestsTotal: this.chests.length,
       enemiesRemaining: this.enemies.length,
@@ -1613,6 +1981,18 @@ export class GameEngine {
       craftFeedback: this.craftFeedback ? { ...this.craftFeedback } : null,
     };
   }
+}
+
+function createStarterWaystones(): WaystoneItem[] {
+  return [generateWaystone(1, 'common'), generateWaystone(1, 'magic')];
+}
+
+function createEmptyFragments(): BossFragmentPouch {
+  return {
+    emberCrown: 0,
+    abyssalCore: 0,
+    voidKey: 0,
+  };
 }
 
 function xpRequiredForLevel(level: number): number {

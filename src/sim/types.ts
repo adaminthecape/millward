@@ -126,12 +126,40 @@ export type CurrencyId =
 
 export type CurrencyPouch = Record<CurrencyId, number>;
 
+export type BossFragmentId = 'emberCrown' | 'abyssalCore' | 'voidKey';
+
+export type BossFragmentPouch = Record<BossFragmentId, number>;
+
+export type MapMode = 'sanctuary' | 'campaign' | 'descent' | 'waystone' | 'pinnacle';
+
+export type SanctuaryStationId = 'waygate' | 'forge' | 'altar';
+
+export interface SanctuaryStation {
+  id: SanctuaryStationId;
+  name: string;
+  subtitle: string;
+  pos: Vec2;
+  color: number;
+}
+
+export interface WaystoneItem {
+  id: string;
+  name: string;
+  tier: number; // 1..16
+  rarity: 'common' | 'magic' | 'rare';
+  regionIndex: number; // 0, 1, 2
+  mods: MapModifier[];
+  summary: MapModSummary;
+}
+
 export interface GroundLoot {
   id: number;
   pos: Vec2;
-  kind: 'equipment' | 'currency';
+  kind: 'equipment' | 'currency' | 'waystone' | 'fragment';
   item?: EquipmentItem;
   currencyId?: CurrencyId;
+  waystone?: WaystoneItem;
+  fragmentId?: BossFragmentId;
   amount?: number;
   age: number;
 }
@@ -223,12 +251,15 @@ export interface MapModSummary {
 export interface WorldMap {
   id: string;
   name: string;
+  mode: MapMode;
   regionId: string;
   regionName: string;
   regionIndex: number; // 0, 1, 2
   mapInRegion: number; // 1 or 2 (2 = Boss map)
   isBossMap: boolean;
-  mapIndex: number; // global floor counter 1..N
+  mapIndex: number; // effective difficulty tier 1..N
+  descentDepth?: number;
+  waystoneTier?: number;
   width: number;
   height: number;
   tiles: TileKind[][];
@@ -236,6 +267,8 @@ export interface WorldMap {
   noise: number[][];
   /** Non-blocking environmental props (braziers, rubble, moss, cracks, crystals) */
   props: MapProp[];
+  /** Interactive hub stations (present only in 'sanctuary' mode) */
+  stations: SanctuaryStation[];
   /** PoE-style randomized map-level modifiers active on this floor */
   mapMods: MapModifier[];
   /** Aggregated numerical effects & reward bonuses from mapMods */
@@ -451,6 +484,7 @@ export interface UiSnapshot {
   playerDead: boolean;
   playerPos: Vec2;
   mapName: string;
+  mapMode: MapMode;
   regionName: string;
   regionIndex: number;
   isBossMap: boolean;
@@ -465,10 +499,21 @@ export interface UiSnapshot {
   skills: UiSkillState[];
   showMinimap: boolean;
   showInventory: boolean;
+  showWaygate: boolean;
+  waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle';
+  nearStation: SanctuaryStation | null;
   nearPortal: boolean;
   nearChest: boolean;
   nearLootLabel: string | null;
   mapIndex: number;
+  descentDepth: number | null;
+  waystoneTier: number | null;
+  campaignCleared: number; // 0..6 stages completed
+  descentBestDepth: number; // highest completed depth
+  highestWaystoneTier: number; // 1..16
+  pinnacleClears: number;
+  waystones: WaystoneItem[];
+  bossFragments: BossFragmentPouch;
   chestsOpened: number;
   chestsTotal: number;
   enemiesRemaining: number;

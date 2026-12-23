@@ -1,9 +1,11 @@
 import type {
+  BossFragmentPouch,
   ClassId,
   CurrencyPouch,
   EquipmentItem,
   EquipSlot,
   MapRunRecord,
+  WaystoneItem,
 } from '../sim/types';
 
 export interface RunSaveData {
@@ -19,6 +21,13 @@ export interface RunSaveData {
   backpack: EquipmentItem[];
   currencies: CurrencyPouch;
   sfxMuted: boolean;
+  /** Phase B macro-progression fields (optional for backward compatibility) */
+  campaignCleared?: number;
+  descentBestDepth?: number;
+  highestWaystoneTier?: number;
+  pinnacleClears?: number;
+  waystones?: WaystoneItem[];
+  bossFragments?: BossFragmentPouch;
 }
 
 const DB_NAME = 'ashen-path-db';
