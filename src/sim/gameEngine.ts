@@ -2314,7 +2314,7 @@ export class GameEngine {
       this.openStash();
     } else if (station.id === 'overworld_portal') {
       sfx.playPortal();
-      this.enterOverworldZone('ashwood_road', undefined, false);
+      this.enterOverworldZone('havenbrook', undefined, false);
     } else if (station.id === 'return_portal' && this.sanctuaryReturnPoint) {
       const { zoneId, pos } = this.sanctuaryReturnPoint;
       sfx.playPortal();

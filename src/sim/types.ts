@@ -216,7 +216,9 @@ export type MapMode =
 
 export type OverworldDirection = 'north' | 'south' | 'east' | 'west';
 
-export type OverworldZoneId = 'ashwood_road' | 'ruined_watchpost';
+export type OverworldBiomeId = 'meadow' | 'marsh' | 'highlands' | 'ruins';
+
+export type OverworldZoneId = 'havenbrook' | 'ashwood_road' | 'ruined_watchpost';
 
 export interface ZoneExit {
   id: string;
@@ -331,7 +333,13 @@ export type MapPropKind =
   | 'bones'
   | 'moss'
   | 'cracks'
-  | 'crystal';
+  | 'crystal'
+  | 'tree_pine'
+  | 'tree_dead'
+  | 'cottage'
+  | 'stall'
+  | 'campfire'
+  | 'monolith';
 
 export interface MapProp {
   x: number;
@@ -412,6 +420,8 @@ export interface WorldMap {
   npcs?: WorldNpc[];
   /** Overworld zone ID when mode === 'overworld' */
   overworldZoneId?: OverworldZoneId;
+  /** Optional outdoor biome palette override for Overworld zones */
+  biomeId?: OverworldBiomeId;
   /** Walkable zone border exits connecting Sanctuary & Overworld zones */
   zoneExits?: ZoneExit[];
   /** World-space dungeon entrances launching procedural runs */

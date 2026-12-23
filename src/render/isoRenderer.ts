@@ -5,6 +5,7 @@ import {
   loadManifestSprites,
 } from '../assets/manifest';
 import { CLASS_BY_ID } from '../sim/data/classes';
+import { OVERWORLD_BIOMES } from '../sim/data/biomes';
 import { getRegionForMapIndex, type RegionPalette } from '../sim/data/regions';
 import type { GameEngine } from '../sim/gameEngine';
 import { CURRENCY_BY_ID } from '../sim/items/itemData';
@@ -194,7 +195,9 @@ export class IsoRenderer {
   }
 
   private buildMapVisuals(map: WorldMap): void {
-    const { region } = getRegionForMapIndex(map.mapIndex);
+    const region = map.biomeId
+      ? OVERWORLD_BIOMES[map.biomeId]
+      : getRegionForMapIndex(map.mapIndex).region;
     this.activePalette = region.palette;
     this.app.renderer.background.color = this.activePalette.background;
     const atlas = getRegionTextureAtlas(region);
@@ -348,8 +351,132 @@ export class IsoRenderer {
           phase: prop.x * 1.7 + prop.y * 2.3,
           lightSprite,
         });
+      } else if (prop.kind === 'campfire') {
+        const g = new Graphics();
+        g.ellipse(0, 2, 16, 8).fill({ color: 0x000000, alpha: 0.42 });
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          g.poly([
+            Math.cos(a) * 11 - 3, Math.sin(a) * 5.5 - 2,
+            Math.cos(a) * 11 + 3, Math.sin(a) * 5.5 - 2,
+            Math.cos(a) * 11 + 2, Math.sin(a) * 5.5 + 3,
+            Math.cos(a) * 11 - 2, Math.sin(a) * 5.5 + 3,
+          ]).fill(0x64748b).stroke({ color: 0x0b0c10, width: 1.1 });
+        }
+        g.poly([-8, 2, 8, -4, 9, -1, -7, 5]).fill(0x5c381c).stroke({ color: 0x0b0c10, width: 1 });
+        g.poly([-8, -4, 8, 2, 7, 5, -9, -1]).fill(0x784824).stroke({ color: 0x0b0c10, width: 1 });
+        g.poly([0, -18, 6, -4, 0, 1, -6, -4]).fill(0xf97316);
+        g.poly([0, -13, 3.5, -4, 0, -1, -3.5, -4]).fill(0xfde047);
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(prop.x, prop.y, 4);
+        this.entityLayer.addChild(g);
+
+        const lightSprite = new Sprite(glowTex);
+        lightSprite.anchor.set(0.5, 0.5);
+        lightSprite.position.set(iso.x, iso.y - 4);
+        lightSprite.tint = 0xf97316;
+        lightSprite.blendMode = 'add';
+        lightSprite.alpha = 0.34;
+        lightSprite.scale.set(2.5, 1.25);
+        this.ambientLightLayer.addChild(lightSprite);
+        this.braziers.push({ x: iso.x, y: iso.y, phase: prop.x * 1.3 + prop.y, lightSprite });
+      } else if (prop.kind === 'tree_pine') {
+        const s = prop.scale ?? 1;
+        const g = new Graphics();
+        g.ellipse(0, 4, 22 * s, 11 * s).fill({ color: 0x000000, alpha: 0.42 });
+        g.poly([-4 * s, 2, 4 * s, 2, 3 * s, -22 * s, -3 * s, -22 * s])
+          .fill(0x593a22)
+          .stroke({ color: 0x0a0b0f, width: 1.5 });
+        const tiers = [
+          { y: -18 * s, w: 24 * s, h: 24 * s },
+          { y: -34 * s, w: 19 * s, h: 22 * s },
+          { y: -48 * s, w: 13 * s, h: 18 * s },
+        ];
+        for (const t of tiers) {
+          g.poly([0, t.y - t.h, -t.w, t.y, 0, t.y + 5 * s])
+            .fill(0x365934)
+            .stroke({ color: 0x0a0b0f, width: 1.4 });
+          g.poly([0, t.y - t.h, t.w, t.y, 0, t.y + 5 * s])
+            .fill(0x213a21)
+            .stroke({ color: 0x0a0b0f, width: 1.4 });
+        }
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(prop.x, prop.y, 6);
+        this.entityLayer.addChild(g);
+      } else if (prop.kind === 'tree_dead') {
+        const s = prop.scale ?? 1;
+        const g = new Graphics();
+        g.ellipse(0, 3, 18 * s, 9 * s).fill({ color: 0x000000, alpha: 0.4 });
+        g.poly([-5 * s, 2, 5 * s, 2, 2 * s, -44 * s, -3 * s, -44 * s])
+          .fill(0x473a32)
+          .stroke({ color: 0x0a0b0f, width: 1.5 });
+        g.poly([-2 * s, -26 * s, -18 * s, -42 * s, -14 * s, -45 * s, 0, -31 * s])
+          .fill(0x382d27)
+          .stroke({ color: 0x0a0b0f, width: 1.4 });
+        g.poly([2 * s, -30 * s, 17 * s, -46 * s, 14 * s, -49 * s, 0, -35 * s])
+          .fill(0x52433a)
+          .stroke({ color: 0x0a0b0f, width: 1.4 });
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(prop.x, prop.y, 6);
+        this.entityLayer.addChild(g);
+      } else if (prop.kind === 'cottage') {
+        const g = new Graphics();
+        g.ellipse(0, 8, 56, 28).fill({ color: 0x000000, alpha: 0.45 });
+        g.poly([-42, -6, 0, 14, 0, -28, -42, -48])
+          .fill(0x948772)
+          .stroke({ color: 0x0a0b0f, width: 2 });
+        g.poly([0, 14, 42, -6, 42, -48, 0, -28])
+          .fill(0x695e4f)
+          .stroke({ color: 0x0a0b0f, width: 2 });
+        g.poly([-26, 2, -14, 8, -14, -14, -26, -20])
+          .fill(0x4f331c)
+          .stroke({ color: 0x0a0b0f, width: 1.6 });
+        g.poly([12, -10, 28, -18, 28, -30, 12, -22])
+          .fill(0xfbbf24)
+          .stroke({ color: 0x291c12, width: 1.8 });
+        g.poly([-48, -46, 0, -22, 0, -68, -28, -76])
+          .fill(0x594235)
+          .stroke({ color: 0x0a0b0f, width: 2 });
+        g.poly([0, -22, 48, -46, 28, -76, 0, -68])
+          .fill(0x3d2c22)
+          .stroke({ color: 0x0a0b0f, width: 2 });
+        g.poly([16, -64, 26, -64, 26, -84, 16, -84])
+          .fill(0x64748b)
+          .stroke({ color: 0x0a0b0f, width: 1.6 });
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(prop.x, prop.y, 8);
+        this.entityLayer.addChild(g);
+      } else if (prop.kind === 'stall') {
+        const g = new Graphics();
+        g.ellipse(0, 4, 30, 15).fill({ color: 0x000000, alpha: 0.4 });
+        g.poly([-24, 0, 0, 10, 24, 0, 24, -14, 0, -4, -24, -14])
+          .fill(0x6b4423)
+          .stroke({ color: 0x0a0b0f, width: 1.6 });
+        g.rect(-22, -38, 4, 26).fill(0x4a2e17).stroke({ color: 0x0a0b0f, width: 1.2 });
+        g.rect(18, -38, 4, 26).fill(0x4a2e17).stroke({ color: 0x0a0b0f, width: 1.2 });
+        const canopyColor = prop.variant % 2 === 0 ? 0x991b1b : 0x1d4ed8;
+        g.poly([-28, -34, 0, -22, 28, -34, 22, -48, 0, -38, -22, -48])
+          .fill(canopyColor)
+          .stroke({ color: 0x0a0b0f, width: 1.8 });
+        g.poly([-10, -43, 0, -38, 10, -43, 12, -27, 0, -22, -12, -27])
+          .fill(0xe8dcc8)
+          .stroke({ color: 0x0a0b0f, width: 1.2 });
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(prop.x, prop.y, 7);
+        this.entityLayer.addChild(g);
+      } else if (prop.kind === 'monolith') {
+        const g = new Graphics();
+        g.ellipse(0, 4, 20, 10).fill({ color: 0x000000, alpha: 0.45 });
+        g.poly([-11, 2, 0, 6, 11, 2, 8, -46, 0, -56, -8, -46])
+          .fill(0x475569)
+          .stroke({ color: 0x0a0b0f, width: 1.8 });
+        g.poly([-11, 2, 0, 6, 0, -56, -8, -46]).fill(0x64748b);
+        g.poly([0, -36, 4, -26, 0, -16, -4, -26]).fill(this.activePalette.portalGlow);
+        g.position.set(iso.x, iso.y);
+        g.zIndex = isoDepth(prop.x, prop.y, 7);
+        this.entityLayer.addChild(g);
       } else {
-        const list = atlas.decals[prop.kind];
+        const list = atlas.decals[prop.kind as keyof typeof atlas.decals];
         if (!list || list.length === 0) continue;
         const dSprite = new Sprite(list[prop.variant % list.length]);
         dSprite.anchor.set(0.5, 0.5);

@@ -123,8 +123,8 @@ export function createSanctuaryMap(returnPortalZoneName?: string | null): WorldM
     },
     {
       id: 'overworld_portal',
-      name: 'Overworld Portal',
-      subtitle: 'Travel to Ashwood Road',
+      name: 'Havenbrook Portal',
+      subtitle: 'Travel to Havenbrook Village',
       pos: { x: 17.5, y: 13.5 },
       color: 0x34d399,
     },
