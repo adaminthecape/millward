@@ -16,6 +16,7 @@ import type {
   UiSnapshot,
 } from '../sim/types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ItemIcon } from './ItemIcon';
 import { registerInventoryNavHandler } from './store';
 
 interface InventoryPanelProps {
@@ -285,7 +286,10 @@ export function InventoryPanel({
       >
         {item ? (
           <>
-            <span className="slot-glyph">{item.iconGlyph}</span>
+            <ItemIcon
+              item={item}
+              size={slot === 'leftHand' || slot === 'rightHand' ? 'lg' : 'md'}
+            />
             {item.enhancementLevel > 0 && (
               <span className="enhance-badge">+{item.enhancementLevel}</span>
             )}
@@ -449,7 +453,7 @@ export function InventoryPanel({
               >
                 {item && (
                   <>
-                    <span className="slot-glyph">{item.iconGlyph}</span>
+                    <ItemIcon item={item} size="sm" />
                     {item.enhancementLevel > 0 && (
                       <span className="enhance-badge">+{item.enhancementLevel}</span>
                     )}
