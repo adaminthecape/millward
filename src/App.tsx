@@ -27,6 +27,7 @@ export function App() {
   const equipItem = useGameStore((s) => s.equipItem);
   const unequipSlot = useGameStore((s) => s.unequipSlot);
   const dropItem = useGameStore((s) => s.dropItem);
+  const salvageItem = useGameStore((s) => s.salvageItem);
   const craftItem = useGameStore((s) => s.craftItem);
 
   useEffect(() => {
@@ -167,6 +168,7 @@ export function App() {
           onEquip={equipItem}
           onUnequip={unequipSlot}
           onDrop={dropItem}
+          onSalvage={salvageItem}
           onCraft={craftItem}
         />
       )}

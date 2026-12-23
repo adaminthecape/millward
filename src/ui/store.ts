@@ -52,6 +52,7 @@ interface GameStore {
   equipItem: (itemId: string) => void;
   unequipSlot: (slot: EquipSlot) => void;
   dropItem: (itemId: string) => void;
+  salvageItem: (itemId: string) => void;
   craftItem: (currencyId: CurrencyId, itemId: string) => void;
 }
 
@@ -96,6 +97,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   equipItem: (itemId) => gameEngine.equipItem(itemId),
   unequipSlot: (slot) => gameEngine.unequipSlot(slot),
   dropItem: (itemId) => gameEngine.dropItem(itemId),
+  salvageItem: (itemId) => gameEngine.salvageItem(itemId),
   craftItem: (currencyId, itemId) => gameEngine.craftItem(currencyId, itemId),
 }));
 

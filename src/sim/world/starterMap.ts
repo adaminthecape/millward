@@ -1,3 +1,4 @@
+import { EMPTY_MAP_MOD_SUMMARY } from '../data/mapMods';
 import type { TileKind, Vec2, WorldMap } from '../types';
 
 /**
@@ -77,6 +78,8 @@ export function createStarterMap(): WorldMap {
     tiles,
     noise: Array.from({ length: height }, () => Array.from({ length: width }, () => 0.5)),
     props: [],
+    mapMods: [],
+    modSummary: { ...EMPTY_MAP_MOD_SUMMARY },
     startTile,
     exitTile,
     sectors: [],

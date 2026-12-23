@@ -14,6 +14,7 @@ interface GameHudProps {
   onEquip: (itemId: string) => void;
   onUnequip: (slot: EquipSlot) => void;
   onDrop: (itemId: string) => void;
+  onSalvage: (itemId: string) => void;
   onCraft: (currencyId: CurrencyId, itemId: string) => void;
 }
 
@@ -29,6 +30,7 @@ export function GameHud({
   onEquip,
   onUnequip,
   onDrop,
+  onSalvage,
   onCraft,
 }: GameHudProps) {
   const isGamepad = snapshot.inputMode === 'gamepad';
@@ -69,6 +71,27 @@ export function GameHud({
             Switch Class
           </button>
         </div>
+
+        {/* PoE-Style Active Map Modifiers & Risk-Reward Summary */}
+        {snapshot.mapMods.length > 0 && (
+          <div className="hud-map-mods ornate-panel">
+            <div className="map-mods-header">
+              <span>MAP MODIFIERS · FLOOR {snapshot.mapIndex}</span>
+              <span className="map-mods-rewards">
+                +{snapshot.mapQuantityBonus}% Qty · +{snapshot.mapCurrencyBonus}% Cur
+                {snapshot.mapPackSizeBonus > 0 ? ` · +${snapshot.mapPackSizeBonus}% Pack` : ''}
+              </span>
+            </div>
+            <ul className="map-mods-list">
+              {snapshot.mapMods.map((mod) => (
+                <li key={mod.id} className={`map-mod-item cat-${mod.category}`}>
+                  <span className="map-mod-dot" />
+                  <span>{mod.label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {/* Top-Center PoE-style Enemy Target Frame */}
@@ -197,6 +220,7 @@ export function GameHud({
           onEquip={onEquip}
           onUnequip={onUnequip}
           onDrop={onDrop}
+          onSalvage={onSalvage}
           onCraft={onCraft}
         />
       )}

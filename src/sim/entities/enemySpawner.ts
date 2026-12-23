@@ -115,6 +115,7 @@ export function createEnemy(
     radius: base.radius * radiusMult,
     hp: maxHp,
     maxHp,
+    damageReduction: 0,
     moveSpeed,
     damage,
     aggroRange: base.aggroRange,
@@ -166,7 +167,34 @@ export function spawnMapEncounters(map: WorldMap): {
     }
   };
 
-  const levelScale = 1 + (map.mapIndex - 1) * 0.14;
+  const depth = Math.max(0, map.mapIndex - 1);
+  const mod = map.modSummary;
+
+  // Compound HP curve matches multiplicative player gear/enhancement growth
+  // (Floor 1 = 1.0x, Floor 6 = 2.39x, Floor 10 = 4.79x, Floor 20 = 27.3x)
+  const hpScale = Math.pow(1.19, depth) * mod.enemyHpMult;
+  // Controlled compound damage curve keeps hits scary without cheap one-shots
+  // (Floor 1 = 1.0x, Floor 6 = 1.57x, Floor 10 = 2.26x, Floor 20 = 5.61x)
+  const dmgScale = Math.pow(1.095, depth) * mod.enemyDamageMult;
+  // Subtle depth toughness (caps at 24%) + map mod reduction (e.g. Fortified +18%)
+  const baseDepthDr = Math.min(0.24, depth * 0.012);
+  const totalDr = Math.min(0.5, baseDepthDr + mod.enemyDamageReduction);
+  const packMult = 1 + mod.packSizeBonus / 100;
+
+  // Helper to roll extra modifiers for Rare elites at deeper floors
+  const rollRareMods = (baseMods: EnemyModifier[]): EnemyModifier[] => {
+    const out = [...baseMods];
+    const pool: EnemyModifier[] = ['swift', 'volley', 'nova', 'juggernaut'];
+    const targetMods = map.mapIndex >= 10 ? 3 : map.mapIndex >= 5 ? 2 : out.length;
+    while (out.length < targetMods) {
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (!out.includes(pick)) out.push(pick);
+      else break;
+    }
+    return out;
+  };
+
+  let extraRaresLeft = mod.extraRarePacks;
 
   for (const sector of map.sectors) {
     if (sector.isStart) continue;
@@ -182,12 +210,10 @@ export function spawnMapEncounters(map: WorldMap): {
           center;
         const boss = createEnemy('boss', 'boss', bossPos, ['nova', 'barrage']);
         boss.name = region.bossName;
-        boss.maxHp = Math.round(boss.maxHp * levelScale);
-        boss.hp = boss.maxHp;
         enemies.push(boss);
-        spawnGroup(center, 'shambler', 'normal', 3, [], 3.8);
+        spawnGroup(center, 'shambler', 'normal', Math.round(3 * packMult), [], 3.8);
       } else {
-        // Map 1: Rare Portal Guardian + 3 fodder
+        // Map 1: Rare Portal Guardian + fodder
         const guardianPos = findSpawnSpotNear(
           map,
           { x: center.x + 1.4, y: center.y + 1.4 },
@@ -196,12 +222,10 @@ export function spawnMapEncounters(map: WorldMap): {
           0.42,
         );
         if (guardianPos) {
-          const elite = createEnemy('brute', 'rare', guardianPos, ['nova', 'swift']);
-          elite.maxHp = Math.round(elite.maxHp * levelScale);
-          elite.hp = elite.maxHp;
+          const elite = createEnemy('brute', 'rare', guardianPos, rollRareMods(['nova', 'swift']));
           enemies.push(elite);
         }
-        spawnGroup(center, 'shambler', 'normal', 3, [], 3.6);
+        spawnGroup(center, 'shambler', 'normal', Math.round(3 * packMult), [], 3.6);
       }
       continue;
     }
@@ -216,18 +240,27 @@ export function spawnMapEncounters(map: WorldMap): {
         tier: 'ornate',
       });
 
-      if (Math.random() < 0.55) {
-        spawnGroup(center, 'brute', 'rare', 1, ['nova', 'juggernaut']);
-        spawnGroup(center, 'shambler', 'normal', 2);
+      if (Math.random() < 0.6) {
+        spawnGroup(center, 'brute', 'rare', 1, rollRareMods(['nova', 'juggernaut']));
+        spawnGroup(center, 'shambler', 'normal', Math.round(2 * packMult));
       } else {
-        const mod: EnemyModifier = Math.random() < 0.5 ? 'swift' : 'volley';
-        spawnGroup(center, mod === 'volley' ? 'archer' : 'shambler', 'magic', 3, [mod]);
+        const emod: EnemyModifier = Math.random() < 0.5 ? 'swift' : 'volley';
+        spawnGroup(
+          center,
+          emod === 'volley' ? 'archer' : 'shambler',
+          'magic',
+          Math.max(3, Math.round(3 * packMult)),
+          [emod],
+        );
       }
       continue;
     }
 
-    // Standard sector: spend Threat Budget based on distance from start
-    let budget = 5 + Math.floor(sector.distanceFromStart * 0.8) + (map.mapIndex - 1);
+    // Standard sector: spend Threat Budget based on distance from start & pack size mod
+    let budget = Math.round(
+      (5 + Math.floor(sector.distanceFromStart * 0.85) + Math.min(8, Math.floor(depth * 0.6))) *
+        packMult,
+    );
 
     // Occasional standard chest off to the side
     if (Math.random() < 0.28) {
@@ -242,32 +275,41 @@ export function spawnMapEncounters(map: WorldMap): {
       }
     }
 
-    // Spend budget on packs
-    if (budget >= 8 && Math.random() < 0.25) {
-      spawnGroup(center, 'brute', 'rare', 1, ['nova']);
+    // Nemesis map mod guarantees extra Rare guardians in standard chambers
+    if (extraRaresLeft > 0) {
+      spawnGroup(center, 'brute', 'rare', 1, rollRareMods(['nova']));
+      extraRaresLeft--;
+      budget = Math.max(2, budget - 4);
+    } else if (budget >= 8 && Math.random() < 0.26) {
+      spawnGroup(center, 'brute', 'rare', 1, rollRareMods(['nova']));
       budget -= 6;
-    } else if (budget >= 5 && Math.random() < 0.4) {
+    } else if (budget >= 5 && Math.random() < 0.44) {
       const isVolley = Math.random() < 0.5;
-      spawnGroup(center, isVolley ? 'archer' : 'shambler', 'magic', 3, [
+      const magicCount = map.mapIndex >= 8 ? 4 : 3;
+      spawnGroup(center, isVolley ? 'archer' : 'shambler', 'magic', magicCount, [
         isVolley ? 'volley' : 'swift',
       ]);
       budget -= 4;
     }
 
-    const shamblerCount = Math.max(2, Math.min(5, Math.floor(budget * 0.65)));
+    const shamblerCount = Math.max(2, Math.min(7, Math.floor(budget * 0.65)));
     spawnGroup(center, 'shambler', 'normal', shamblerCount);
-    const archerCount = Math.max(0, Math.min(3, Math.floor((budget - shamblerCount) * 0.8)));
+    const archerCount = Math.max(0, Math.min(4, Math.floor((budget - shamblerCount) * 0.85)));
     if (archerCount > 0) {
       spawnGroup(center, 'archer', 'normal', archerCount);
     }
   }
 
-  // Apply mild floor scaling
-  if (levelScale > 1) {
-    for (const e of enemies) {
-      e.maxHp = Math.round(e.maxHp * levelScale);
-      e.hp = e.maxHp;
-      e.damage = Math.round(e.damage * (1 + (map.mapIndex - 1) * 0.08));
+  // Apply unified compound depth + map modifier scaling cleanly once to every enemy
+  for (const e of enemies) {
+    const tierExtraHp = e.tier === 'boss' ? 1.15 : e.tier === 'rare' ? 1.08 : 1.0;
+    e.maxHp = Math.max(1, Math.round(e.maxHp * hpScale * tierExtraHp));
+    e.hp = e.maxHp;
+    e.damage = Math.max(1, Math.round(e.damage * dmgScale));
+    e.damageReduction = totalDr;
+    if (mod.enemySpeedMult !== 1) {
+      e.moveSpeed *= mod.enemySpeedMult;
+      e.attackCooldown = Math.max(0.55, e.attackCooldown / mod.enemySpeedMult);
     }
   }
 

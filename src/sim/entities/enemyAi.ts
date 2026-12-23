@@ -66,10 +66,16 @@ export function updateEnemies(dt: number, ctx: EnemyAiContext): void {
       if (enemy.hp <= 0) continue;
     }
 
-    // Knockback decay
+    // Knockback decay (Unstoppable map mod resists knockback heavily)
     const kbMag = Math.hypot(enemy.knockbackVel.x, enemy.knockbackVel.y);
     if (kbMag > 0.05) {
-      moveEnemyWithCollision(map, enemy, enemy.knockbackVel.x * dt, enemy.knockbackVel.y * dt);
+      const kbFactor = map.modSummary.enemyUnstoppable ? 0.15 : 1.0;
+      moveEnemyWithCollision(
+        map,
+        enemy,
+        enemy.knockbackVel.x * dt * kbFactor,
+        enemy.knockbackVel.y * dt * kbFactor,
+      );
       const decay = Math.exp(-10 * dt);
       enemy.knockbackVel.x *= decay;
       enemy.knockbackVel.y *= decay;
@@ -141,7 +147,8 @@ export function updateEnemies(dt: number, ctx: EnemyAiContext): void {
     }
 
     enemy.facingAngle = Math.atan2(dy, dx);
-    const speedMult = enemy.chillTimer > 0 ? 0.52 : 1.0;
+    const speedMult =
+      enemy.chillTimer > 0 ? (map.modSummary.enemyUnstoppable ? 0.85 : 0.52) : 1.0;
 
     // Attack or chase with subtle organic flanking weave
     if (dist <= enemy.attackRange && enemy.attackTimer <= 0) {
@@ -247,8 +254,11 @@ function performEnemyAttack(
   ctx: EnemyAiContext,
 ): void {
   const angle = Math.atan2(dy, dx);
+  const mod = ctx.map.modSummary;
+  const teleDiv = mod.telegraphSpeedMult || 1;
+  const extraProj = mod.enemyExtraProjectiles || 0;
 
-  // Region Boss alternates between heavy telegraphed Slam/Nova and a 5-bolt Barrage!
+  // Region Boss alternates between heavy telegraphed Slam/Nova and a Barrage!
   if (enemy.archetype === 'boss') {
     if (dist < 3.4 || Math.random() < 0.55) {
       const isNova = dist < 2.8;
@@ -257,12 +267,12 @@ function performEnemyAttack(
         targetPos: isNova ? { ...enemy.pos } : { ...ctx.player.pos },
         radius: isNova ? 3.1 : 2.15,
         elapsed: 0,
-        duration: 0.95,
+        duration: Math.max(0.65, 0.95 / teleDiv),
         damage: Math.round(enemy.damage * 1.35),
       };
     } else {
-      const count = 5;
-      const spread = 0.72;
+      const count = 5 + extraProj;
+      const spread = 0.72 + extraProj * 0.1;
       for (let i = 0; i < count; i++) {
         const offset = (i / (count - 1) - 0.5) * spread;
         const a = angle + offset;
@@ -294,20 +304,22 @@ function performEnemyAttack(
   // Rare/Elite Nova or Brute heavy slam uses a clear crimson ground telegraph!
   if (enemy.archetype === 'brute' || enemy.modifiers.includes('nova')) {
     const isNova = enemy.modifiers.includes('nova') && dist < 3.2;
+    const baseDur = enemy.modifiers.includes('swift') ? 0.85 : 1.05;
     enemy.telegraph = {
       kind: 'circle',
       targetPos: isNova ? { ...enemy.pos } : { ...ctx.player.pos },
       radius: isNova ? 2.4 : 1.65,
       elapsed: 0,
-      duration: enemy.modifiers.includes('swift') ? 0.85 : 1.05,
+      duration: Math.max(0.6, baseDur / teleDiv),
       damage: Math.round(enemy.damage * 1.2),
     };
     return;
   }
 
   if (enemy.archetype === 'archer') {
-    const count = enemy.modifiers.includes('volley') ? 3 : 1;
-    const spread = 0.32;
+    const baseCount = enemy.modifiers.includes('volley') ? 3 : 1;
+    const count = baseCount + extraProj;
+    const spread = count > 1 ? 0.28 + (count - 1) * 0.08 : 0;
     for (let i = 0; i < count; i++) {
       const offset = count === 1 ? 0 : (i / (count - 1) - 0.5) * spread;
       const a = angle + offset;

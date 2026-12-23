@@ -1,3 +1,4 @@
+import { rollMapModifiers } from '../data/mapMods';
 import { getRegionForMapIndex } from '../data/regions';
 import type { MapProp, MapPropKind, SectorInfo, TileKind, Vec2, WorldMap } from '../types';
 import { isTileWalkable } from './pathfinding';
@@ -509,6 +510,7 @@ export function generateNorthwestMap(mapIndex = 1): WorldMap {
   }));
 
   const mapTitle = region.mapNames[mapInRegion - 1];
+  const { mods: mapMods, summary: modSummary } = rollMapModifiers(mapIndex);
 
   return {
     id: `map-${mapIndex}-${Math.floor(Math.random() * 1e6)}`,
@@ -524,6 +526,8 @@ export function generateNorthwestMap(mapIndex = 1): WorldMap {
     tiles,
     noise,
     props,
+    mapMods,
+    modSummary,
     startTile,
     exitTile,
     sectors,

@@ -192,6 +192,34 @@ export interface ChestState {
   tier: 'standard' | 'ornate';
 }
 
+export type MapModifierCategory = 'defense' | 'tactical' | 'damage';
+
+export interface MapModifier {
+  id: string;
+  name: string;
+  label: string;
+  category: MapModifierCategory;
+  quantityBonus: number;
+  currencyBonus: number;
+  packSizeBonus: number;
+}
+
+export interface MapModSummary {
+  enemyHpMult: number;
+  enemyDamageMult: number;
+  enemyDamageReduction: number;
+  enemySpeedMult: number;
+  enemyExtraProjectiles: number;
+  extraRarePacks: number;
+  enemyUnstoppable: boolean;
+  enemyHitsApplyBurn: boolean;
+  enemyHitsApplyChill: boolean;
+  telegraphSpeedMult: number;
+  quantityBonus: number;
+  currencyBonus: number;
+  packSizeBonus: number;
+}
+
 export interface WorldMap {
   id: string;
   name: string;
@@ -208,6 +236,10 @@ export interface WorldMap {
   noise: number[][];
   /** Non-blocking environmental props (braziers, rubble, moss, cracks, crystals) */
   props: MapProp[];
+  /** PoE-style randomized map-level modifiers active on this floor */
+  mapMods: MapModifier[];
+  /** Aggregated numerical effects & reward bonuses from mapMods */
+  modSummary: MapModSummary;
   startTile: Vec2;
   exitTile: Vec2;
   sectors: SectorInfo[];
@@ -229,6 +261,9 @@ export interface PlayerState {
   moveSpeed: number;
   invulnTimer: number;
   hitFlashTimer: number;
+  chillTimer: number;
+  burnTimer: number;
+  burnDps: number;
   isDead: boolean;
   path: Vec2[];
   clickTarget: Vec2 | null;
@@ -261,6 +296,7 @@ export interface EnemyState {
   radius: number;
   hp: number;
   maxHp: number;
+  damageReduction: number; // 0..0.55 monster toughness from depth + map mods
   moveSpeed: number;
   damage: number;
   aggroRange: number;
@@ -420,6 +456,10 @@ export interface UiSnapshot {
   isBossMap: boolean;
   bossAlive: boolean;
   bossName: string | null;
+  mapMods: MapModifier[];
+  mapQuantityBonus: number;
+  mapCurrencyBonus: number;
+  mapPackSizeBonus: number;
   runVictory: boolean;
   sfxMuted: boolean;
   skills: UiSkillState[];

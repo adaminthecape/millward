@@ -8,12 +8,14 @@ import {
   SLOT_LABELS,
 } from '../sim/items/itemData';
 import { getEnhancedBaseStats, getEnhancedModifiers } from '../sim/items/itemStats';
+import { getSalvageYield } from '../sim/items/lootGenerator';
 import type {
   CurrencyId,
   EquipmentItem,
   EquipSlot,
   UiSnapshot,
 } from '../sim/types';
+import { ConfirmDialog } from './ConfirmDialog';
 import { registerInventoryNavHandler } from './store';
 
 interface InventoryPanelProps {
@@ -22,6 +24,7 @@ interface InventoryPanelProps {
   onEquip: (itemId: string) => void;
   onUnequip: (slot: EquipSlot) => void;
   onDrop: (itemId: string) => void;
+  onSalvage: (itemId: string) => void;
   onCraft: (currencyId: CurrencyId, itemId: string) => void;
 }
 
@@ -61,9 +64,11 @@ export function InventoryPanel({
   onEquip,
   onUnequip,
   onDrop,
+  onSalvage,
   onCraft,
 }: InventoryPanelProps) {
   const [armedCurrency, setArmedCurrency] = useState<CurrencyId | null>(null);
+  const [salvagePending, setSalvagePending] = useState<EquipmentItem | null>(null);
   const [focus, setFocus] = useState<FocusTarget>(() =>
     snapshot.backpack.length > 0
       ? { section: 'backpack', index: 0 }
@@ -82,20 +87,24 @@ export function InventoryPanel({
     snapshot,
     focus,
     armedCurrency,
+    salvagePending,
     onClose,
     onEquip,
     onUnequip,
     onDrop,
+    onSalvage,
     onCraft,
   });
   stateRef.current = {
     snapshot,
     focus,
     armedCurrency,
+    salvagePending,
     onClose,
     onEquip,
     onUnequip,
     onDrop,
+    onSalvage,
     onCraft,
   };
 
@@ -105,12 +114,24 @@ export function InventoryPanel({
         snapshot: snap,
         focus: cur,
         armedCurrency: armed,
+        salvagePending: pending,
         onClose: close,
         onEquip: equip,
         onUnequip: unequip,
-        onDrop: drop,
+        onSalvage: salvage,
         onCraft: craft,
       } = stateRef.current;
+
+      // When Salvage confirmation dialog is open: B cancels, Y confirms (never double-tap X/A)
+      if (pending) {
+        if (ev.cancel || ev.toggleInventory) {
+          setSalvagePending(null);
+        } else if (ev.actionY) {
+          salvage(pending.id);
+          setSalvagePending(null);
+        }
+        return;
+      }
 
       if (ev.toggleInventory) {
         setArmedCurrency(null);
@@ -189,11 +210,11 @@ export function InventoryPanel({
         }
       }
 
-      // X / Delete: Drop focused Backpack item
+      // X / Delete: Request Salvage confirmation for focused Backpack item
       if (ev.actionX) {
         if (cur.section === 'backpack') {
           const item = snap.backpack[cur.index];
-          if (item) drop(item.id);
+          if (item) setSalvagePending(item);
         }
       }
     };
@@ -431,7 +452,7 @@ export function InventoryPanel({
                   if (armedCurrency) {
                     setArmedCurrency(null);
                   } else if (item) {
-                    onDrop(item.id);
+                    setSalvagePending(item);
                   }
                 }}
               >
@@ -490,16 +511,33 @@ export function InventoryPanel({
           {isGamepad ? (
             <>
               <kbd>D-Pad</kbd> Move · <kbd>LB/RB</kbd> Section · <kbd>A</kbd> Equip/Craft ·{' '}
-              <kbd>X</kbd> Drop · <kbd>B</kbd> Back
+              <kbd>X</kbd> Salvage · <kbd>B</kbd> Back
             </>
           ) : (
             <>
-              <kbd>Click</kbd> Equip / Apply Stone · <kbd>RMB</kbd> Drop / Unequip ·{' '}
+              <kbd>Click</kbd> Equip / Apply Stone · <kbd>RMB</kbd> Salvage / Unequip ·{' '}
               <kbd>I</kbd> Close
             </>
           )}
         </div>
       </aside>
+
+      {salvagePending && (
+        <ConfirmDialog
+          title={`Salvage ${salvagePending.name}?`}
+          message={`This will permanently destroy ${salvagePending.name} and grant +${
+            getSalvageYield(salvagePending).amount
+          } ${CURRENCY_BY_ID[getSalvageYield(salvagePending).currencyId].name}.`}
+          confirmLabel={isGamepad ? 'Salvage (Y)' : 'Salvage Item'}
+          cancelLabel={isGamepad ? 'Cancel (B)' : 'Cancel (Esc)'}
+          danger
+          onConfirm={() => {
+            onSalvage(salvagePending.id);
+            setSalvagePending(null);
+          }}
+          onCancel={() => setSalvagePending(null)}
+        />
+      )}
     </div>
   );
 }
@@ -659,8 +697,12 @@ function ItemTooltip({
             : isEquipped
               ? `${isGamepad ? 'A' : 'Click'} to Unequip`
               : isGamepad
-                ? 'A to Equip · X to Drop'
-                : 'Click to Equip · Right-Click to Drop'}
+                ? `A to Equip · X to Salvage (+${getSalvageYield(item).amount} ${
+                    CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
+                  })`
+                : `Click to Equip · Right-Click to Salvage (+${getSalvageYield(item).amount} ${
+                    CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
+                  })`}
         </div>
       </div>
     </div>

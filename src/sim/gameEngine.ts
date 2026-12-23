@@ -18,6 +18,7 @@ import { computePlayerBuild } from './items/itemStats';
 import {
   createStarterWeapon,
   generateEquipmentItem,
+  getSalvageYield,
   rollRandomCurrency,
 } from './items/lootGenerator';
 import type {
@@ -179,6 +180,9 @@ export class GameEngine {
       moveSpeed: cls.baseStats.moveSpeed,
       invulnTimer: 0,
       hitFlashTimer: 0,
+      chillTimer: 0,
+      burnTimer: 0,
+      burnDps: 0,
       isDead: false,
       path: [],
       clickTarget: null,
@@ -467,6 +471,25 @@ export class GameEngine {
     this.schedulePersist();
   }
 
+  salvageItem(itemId: string): void {
+    const idx = this.backpack.findIndex((i) => i.id === itemId);
+    if (idx === -1) return;
+    const [removed] = this.backpack.splice(idx, 1);
+    const reward = getSalvageYield(removed);
+    const cur = this.currencies[reward.currencyId] ?? 0;
+    const next = Math.min(CURRENCY_MAX_STACK, cur + reward.amount);
+    this.currencies[reward.currencyId] = next;
+    const def = CURRENCY_BY_ID[reward.currencyId];
+    sfx.playCraft(true);
+    this.craftFeedback = {
+      text: `Salvaged ${removed.name} → +${reward.amount} ${def.name}`,
+      success: true,
+      seq: this.craftSeq++,
+    };
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
   craftItem(currencyId: CurrencyId, itemId: string): void {
     let target: EquipmentItem | null =
       this.backpack.find((i) => i.id === itemId) ?? null;
@@ -614,6 +637,15 @@ export class GameEngine {
     }
     if (this.player.hitFlashTimer > 0) {
       this.player.hitFlashTimer = Math.max(0, this.player.hitFlashTimer - clampedDt);
+    }
+    if (this.player.chillTimer > 0) {
+      this.player.chillTimer = Math.max(0, this.player.chillTimer - clampedDt);
+    }
+    if (this.player.burnTimer > 0 && !this.player.isDead) {
+      this.player.burnTimer = Math.max(0, this.player.burnTimer - clampedDt);
+      const burnTick = this.player.burnDps * clampedDt;
+      this.player.hp = Math.max(1, this.player.hp - burnTick);
+      this.outOfCombatTimer = 0;
     }
 
     // Tick cooldowns
@@ -942,17 +974,19 @@ export class GameEngine {
 
   private damageEnemy(enemy: EnemyState, amount: number, isBurn = false): void {
     if (enemy.hp <= 0) return;
-    enemy.hp -= amount;
+    // Apply monster toughness / Fortified map mod damage reduction
+    const mitigated = Math.max(1, amount * (1 - (enemy.damageReduction ?? 0)));
+    enemy.hp -= mitigated;
     enemy.alerted = true;
     this.lastDamagedEnemyId = enemy.id;
     if (this.currentMapRun) {
-      this.currentMapRun.damageDealt += Math.round(amount);
+      this.currentMapRun.damageDealt += Math.round(mitigated);
     }
 
     if (!isBurn) {
       enemy.hitFlashTimer = 0.1;
-      sfx.playHit(amount >= this.player.power * 1.6);
-      const shown = Math.max(1, Math.round(amount));
+      sfx.playHit(mitigated >= this.player.power * 1.6);
+      const shown = Math.max(1, Math.round(mitigated));
       this.floatingTexts.push({
         id: this.allocateId(),
         pos: {
@@ -963,7 +997,7 @@ export class GameEngine {
         color: enemy.tier === 'boss' ? '#fb923c' : enemy.tier === 'rare' ? '#fde047' : '#f8fafc',
         age: 0,
         maxAge: 0.65,
-        scale: amount >= this.player.power * 1.8 ? 1.25 : 1.0,
+        scale: mitigated >= this.player.power * 1.8 ? 1.25 : 1.0,
       });
     }
 
@@ -1038,9 +1072,22 @@ export class GameEngine {
   private damagePlayer(rawAmount: number, sourcePos: Vec2): void {
     if (this.player.isDead || this.player.invulnTimer > 0) return;
 
-    // Simple Armor mitigation (armor / (armor + 50))
-    const reduction = this.player.armor / (this.player.armor + 50);
+    // PoE-style hit-size-aware armor mitigation:
+    // Great vs small hits, while heavy slams/bosses remain threatening without cheap one-shots.
+    const reduction = Math.min(
+      0.78,
+      this.player.armor / (this.player.armor + 50 + rawAmount * 6),
+    );
     const finalDmg = Math.max(1, Math.round(rawAmount * (1 - reduction)));
+
+    // Apply tactical map mod ailments (Glacial chill / Scorched burn)
+    if (this.map.modSummary.enemyHitsApplyChill) {
+      this.player.chillTimer = Math.max(this.player.chillTimer, 1.8);
+    }
+    if (this.map.modSummary.enemyHitsApplyBurn) {
+      this.player.burnTimer = Math.max(this.player.burnTimer, 2.5);
+      this.player.burnDps = Math.max(this.player.burnDps, Math.max(3, finalDmg * 0.25));
+    }
 
     this.player.hp = Math.max(0, this.player.hp - finalDmg);
     if (this.currentMapRun) {
@@ -1126,12 +1173,14 @@ export class GameEngine {
   private updateMovement(dt: number, intent: InputIntent): void {
     const stickMag = Math.hypot(intent.moveVector.x, intent.moveVector.y);
 
+    const effectiveSpeed = this.player.moveSpeed * (this.player.chillTimer > 0 ? 0.78 : 1.0);
+
     if (stickMag > 0.01) {
       this.player.path = [];
       this.player.clickTarget = null;
 
-      const vx = intent.moveVector.x * this.player.moveSpeed;
-      const vy = intent.moveVector.y * this.player.moveSpeed;
+      const vx = intent.moveVector.x * effectiveSpeed;
+      const vy = intent.moveVector.y * effectiveSpeed;
       this.moveWithCollision(vx * dt, vy * dt);
       this.player.vel = { x: vx, y: vy };
 
@@ -1176,7 +1225,7 @@ export class GameEngine {
     }
 
     if (this.player.path.length > 0) {
-      let remaining = this.player.moveSpeed * dt;
+      let remaining = effectiveSpeed * dt;
       let lastDirX = 0;
       let lastDirY = 0;
 
@@ -1330,46 +1379,67 @@ export class GameEngine {
 
   private rollEnemyDrops(enemy: EnemyState): void {
     const rb = this.modifiers.lootRarityBonus;
+    const qtyMult = 1 + this.map.modSummary.quantityBonus / 100;
+    const curMult = 1 + this.map.modSummary.currencyBonus / 100;
+
     if (enemy.tier === 'boss') {
-      // Region Boss guaranteed Unique + Rare + Currency shower!
-      this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, 'unique', rb));
-      this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, 'rare', rb));
-      this.spawnGroundCurrency(enemy.pos, 'spiritStone', 3);
+      // Region Boss: exciting 25% Unique chance (scaled by rarity) + guaranteed Rare + Currency
+      const bossUniqueChance = Math.min(0.55, 0.25 + rb * 0.003);
+      const topRarity = Math.random() < bossUniqueChance ? 'unique' : 'rare';
+      this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, topRarity, rb));
+      if (Math.random() < 0.55 * qtyMult) {
+        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, 'rare', rb));
+      }
+      this.spawnGroundCurrency(enemy.pos, 'spiritStone', Math.round(2 * curMult));
       this.spawnGroundCurrency(enemy.pos, 'prayerStone', 1);
-      this.spawnGroundCurrency(enemy.pos, 'transmutationStone', 1);
-      sfx.playLootDrop(true);
-      return;
-    }
-    if (enemy.tier === 'rare') {
-      const rarity = Math.random() < 0.16 + rb * 0.002 ? 'unique' : 'rare';
-      this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb));
-      this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
-      if (Math.random() < 0.65) {
-        this.spawnGroundCurrency(enemy.pos, 'spiritStone', 1);
+      if (Math.random() < 0.65 * curMult) {
+        this.spawnGroundCurrency(enemy.pos, 'transmutationStone', 1);
       }
       sfx.playLootDrop(true);
       return;
     }
-    if (enemy.tier === 'magic') {
+
+    if (enemy.tier === 'rare') {
+      // Rare Elite: ~65% equipment drop (mostly Rare, ~4% Unique) + reliable Currency
       let dropped = false;
-      if (Math.random() < 0.42) {
-        const rarity = Math.random() < 0.3 ? 'rare' : 'magic';
+      if (Math.random() < Math.min(0.95, 0.62 * qtyMult)) {
+        const uniqueChance = 0.04 + rb * 0.0008;
+        const rarity = Math.random() < uniqueChance ? 'unique' : 'rare';
         this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb));
         dropped = true;
       }
-      if (Math.random() < 0.35) {
+      if (Math.random() < Math.min(0.95, 0.72 * curMult)) {
+        this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
+        dropped = true;
+      }
+      if (dropped) sfx.playLootDrop(true);
+      return;
+    }
+
+    if (enemy.tier === 'magic') {
+      // Magic pack: restrained equipment rate (~16%) + currency (~18%)
+      let dropped = false;
+      if (Math.random() < 0.16 * qtyMult) {
+        const rarity = Math.random() < 0.28 ? 'rare' : 'magic';
+        this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb));
+        dropped = true;
+      }
+      if (Math.random() < 0.18 * curMult) {
         this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
         dropped = true;
       }
       if (dropped) sfx.playLootDrop(false);
       return;
     }
-    // Normal fodder
+
+    // Normal fodder: low clutter (~5.5% currency, ~2.5% equipment)
     const roll = Math.random();
-    if (roll < 0.11) {
+    const curCut = 0.055 * curMult;
+    const itemCut = curCut + 0.025 * qtyMult;
+    if (roll < curCut) {
       this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
       sfx.playLootDrop(false);
-    } else if (roll < 0.19) {
+    } else if (roll < itemCut) {
       this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, undefined, rb));
       sfx.playLootDrop(false);
     }
@@ -1432,15 +1502,20 @@ export class GameEngine {
       ),
     );
     const rb = this.modifiers.lootRarityBonus;
+    const curMult = 1 + this.map.modSummary.currencyBonus / 100;
     if (chest.tier === 'ornate') {
+      // Ornate Cache: Rare item (~6% Unique) + Currency
+      const ornateUnique = 0.06 + rb * 0.001;
       this.spawnGroundItem(
         chest.pos,
-        generateEquipmentItem(this.map.mapIndex, Math.random() < 0.2 ? 'unique' : 'rare', rb),
+        generateEquipmentItem(this.map.mapIndex, Math.random() < ornateUnique ? 'unique' : 'rare', rb),
       );
-      this.spawnGroundCurrency(chest.pos, 'spiritStone', 2);
+      this.spawnGroundCurrency(chest.pos, 'spiritStone', Math.round(2 * curMult));
       this.spawnGroundCurrency(chest.pos, rollRandomCurrency(), 1);
     } else {
-      this.spawnGroundItem(chest.pos, generateEquipmentItem(this.map.mapIndex, 'magic', rb));
+      if (Math.random() < 0.65) {
+        this.spawnGroundItem(chest.pos, generateEquipmentItem(this.map.mapIndex, 'magic', rb));
+      }
       this.spawnGroundCurrency(chest.pos, rollRandomCurrency(), 1);
     }
     this.floatingTexts.push({
@@ -1513,6 +1588,10 @@ export class GameEngine {
       isBossMap: this.map.isBossMap,
       bossAlive: Boolean(activeBoss),
       bossName: activeBoss?.name ?? null,
+      mapMods: this.map.mapMods,
+      mapQuantityBonus: this.map.modSummary.quantityBonus,
+      mapCurrencyBonus: this.map.modSummary.currencyBonus,
+      mapPackSizeBonus: this.map.modSummary.packSizeBonus,
       runVictory: this.runVictory,
       sfxMuted: sfx.muted,
       skills,

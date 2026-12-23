@@ -19,6 +19,7 @@ const RARE_FIRST = ['Dread', 'Cinder', 'Blight', 'Storm', 'Iron', 'Soul', 'Viper
 const RARE_SECOND = ['Fang', 'Bane', 'Crest', 'Veil', 'Ward', 'Grasp', 'Stride', 'Spire'];
 
 let nextItemUid = 1;
+const recentUniqueNames: string[] = [];
 
 export function rollModifiersForSlot(
   slot: EquipSlot,
@@ -66,10 +67,11 @@ export function generateEquipmentItem(
   let rarity: ItemRarity = forcedRarity ?? 'common';
   if (!forcedRarity) {
     const roll = Math.random() * 100;
-    const bonus = rarityBonus * 0.45;
-    if (roll < 5 + bonus * 0.25) rarity = 'unique';
-    else if (roll < 26 + bonus) rarity = 'rare';
-    else if (roll < 68 + bonus * 0.5) rarity = 'magic';
+    const bonus = rarityBonus * 0.35;
+    // True ARPG rarity: Uniques are genuinely exciting (~0.8% base instead of 5%)
+    if (roll < 0.8 + bonus * 0.06) rarity = 'unique';
+    else if (roll < 18 + bonus * 0.75) rarity = 'rare';
+    else if (roll < 58 + bonus * 0.4) rarity = 'magic';
     else rarity = 'common';
   }
 
@@ -124,6 +126,7 @@ export function generateEquipmentItem(
 
 function generateUniqueItem(floorLevel: number): EquipmentItem {
   const floorMult = 1 + (floorLevel - 1) * 0.14;
+  const uid = nextItemUid;
   const presets: Array<Omit<EquipmentItem, 'id'>> = [
     {
       name: 'Sunfire Volley',
@@ -135,9 +138,9 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       baseStats: { power: Math.round(11 * floorMult), attackSpeed: 0.1 },
       iconGlyph: '🏹',
       modifiers: [
-        { id: `u-${nextItemUid}-1`, kind: 'extraProjectile', category: 'damage', label: '+2 Additional Projectiles', value: 2 },
-        { id: `u-${nextItemUid}-2`, kind: 'applyBurn', category: 'damage', label: 'Hits Ignite Enemies (Burn DoT)', value: 1 },
-        { id: `u-${nextItemUid}-3`, kind: 'explodeOnDeath', category: 'damage', label: 'Enemies Explode in Fire on Death', value: 1 },
+        { id: `u-${uid}-1`, kind: 'extraProjectile', category: 'damage', label: '+2 Additional Projectiles', value: 2 },
+        { id: `u-${uid}-2`, kind: 'applyBurn', category: 'damage', label: 'Hits Ignite Enemies (Burn DoT)', value: 1 },
+        { id: `u-${uid}-3`, kind: 'explodeOnDeath', category: 'damage', label: 'Enemies Explode in Fire on Death', value: 1 },
       ],
     },
     {
@@ -150,8 +153,8 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       baseStats: { armor: Math.round(10 * floorMult), moveSpeed: 0.65 },
       iconGlyph: '🥾',
       modifiers: [
-        { id: `u-${nextItemUid}-4`, kind: 'dashFireTrail', category: 'utility', label: 'Dash Leaves a Blazing Fire Trail', value: 1 },
-        { id: `u-${nextItemUid}-5`, kind: 'dashCooldownPercent', category: 'utility', label: '-30% Dash Cooldown', value: 30 },
+        { id: `u-${uid}-4`, kind: 'dashFireTrail', category: 'utility', label: 'Dash Leaves a Blazing Fire Trail', value: 1 },
+        { id: `u-${uid}-5`, kind: 'dashCooldownPercent', category: 'utility', label: '-30% Dash Cooldown', value: 30 },
       ],
     },
     {
@@ -164,8 +167,8 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       baseStats: { power: Math.round(10 * floorMult) },
       iconGlyph: '🔮',
       modifiers: [
-        { id: `u-${nextItemUid}-6`, kind: 'chain', category: 'damage', label: 'Projectiles Chain +2 Times', value: 2 },
-        { id: `u-${nextItemUid}-7`, kind: 'fork', category: 'damage', label: 'Projectiles Fork on Hit', value: 1 },
+        { id: `u-${uid}-6`, kind: 'chain', category: 'damage', label: 'Projectiles Chain +2 Times', value: 2 },
+        { id: `u-${uid}-7`, kind: 'fork', category: 'damage', label: 'Projectiles Fork on Hit', value: 1 },
       ],
     },
     {
@@ -178,14 +181,102 @@ function generateUniqueItem(floorLevel: number): EquipmentItem {
       baseStats: { maxHp: Math.round(45 * floorMult), armor: Math.round(20 * floorMult) },
       iconGlyph: '🦺',
       modifiers: [
-        { id: `u-${nextItemUid}-8`, kind: 'novaOnHit', category: 'defense', label: 'Trigger Counter-Nova When Hit', value: 1 },
-        { id: `u-${nextItemUid}-9`, kind: 'aoePercent', category: 'damage', label: '+30% Increased Area of Effect', value: 30 },
+        { id: `u-${uid}-8`, kind: 'novaOnHit', category: 'defense', label: 'Trigger Counter-Nova When Hit', value: 1 },
+        { id: `u-${uid}-9`, kind: 'aoePercent', category: 'damage', label: '+30% Increased Area of Effect', value: 30 },
+      ],
+    },
+    {
+      name: 'Frostveil Crown',
+      baseType: 'Iron Helm',
+      slot: 'helmet',
+      rarity: 'unique',
+      isWeapon: false,
+      enhancementLevel: 0,
+      baseStats: { maxHp: Math.round(28 * floorMult), armor: Math.round(14 * floorMult) },
+      iconGlyph: '👑',
+      modifiers: [
+        { id: `u-${uid}-10`, kind: 'applyChill', category: 'utility', label: 'Hits Chill Enemies (Slow)', value: 1 },
+        { id: `u-${uid}-11`, kind: 'aoePercent', category: 'damage', label: '+28% Increased Area of Effect', value: 28 },
+        { id: `u-${uid}-12`, kind: 'damagePercent', category: 'damage', label: '+16% Increased Skill Damage', value: 16 },
+      ],
+    },
+    {
+      name: 'Bloodreaver Grips',
+      baseType: 'Vambraces',
+      slot: 'gloves',
+      rarity: 'unique',
+      isWeapon: false,
+      enhancementLevel: 0,
+      baseStats: { power: Math.round(7 * floorMult), armor: Math.round(9 * floorMult) },
+      iconGlyph: '🧤',
+      modifiers: [
+        { id: `u-${uid}-13`, kind: 'lifeOnKill', category: 'defense', label: '+16 Life Restored on Kill', value: 16 },
+        { id: `u-${uid}-14`, kind: 'pierce', category: 'damage', label: 'Projectiles Pierce +2 Enemies', value: 2 },
+      ],
+    },
+    {
+      name: 'Signet of Endless Ash',
+      baseType: 'Signet Ring',
+      slot: 'ring',
+      rarity: 'unique',
+      isWeapon: false,
+      enhancementLevel: 0,
+      baseStats: { power: Math.round(6 * floorMult), maxHp: Math.round(22 * floorMult) },
+      iconGlyph: '💍',
+      modifiers: [
+        { id: `u-${uid}-15`, kind: 'damagePercent', category: 'damage', label: '+20% Increased Skill Damage', value: 20 },
+        { id: `u-${uid}-16`, kind: 'lootRarityPercent', category: 'utility', label: '+30% Increased Item Rarity', value: 30 },
+      ],
+    },
+    {
+      name: 'Heart of the Obsidian Core',
+      baseType: 'Relic Amulet',
+      slot: 'amulet',
+      rarity: 'unique',
+      isWeapon: false,
+      enhancementLevel: 0,
+      baseStats: { maxHp: Math.round(36 * floorMult), armor: Math.round(15 * floorMult) },
+      iconGlyph: '📿',
+      modifiers: [
+        { id: `u-${uid}-17`, kind: 'explodeOnDeath', category: 'damage', label: 'Enemies Explode in Fire on Death', value: 1 },
+        { id: `u-${uid}-18`, kind: 'lifeOnKill', category: 'defense', label: '+14 Life Restored on Kill', value: 14 },
+        { id: `u-${uid}-19`, kind: 'moveSpeedPercent', category: 'utility', label: '+14% Increased Movement Speed', value: 14 },
       ],
     },
   ];
 
-  const pick = presets[Math.floor(Math.random() * presets.length)];
+  // Avoid repeating the last 3 dropped Uniques so no single Unique floods the player
+  const fresh = presets.filter((p) => !recentUniqueNames.includes(p.name));
+  const pool = fresh.length > 0 ? fresh : presets;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+
+  recentUniqueNames.push(pick.name);
+  if (recentUniqueNames.length > 3) recentUniqueNames.shift();
+
   return { ...pick, id: `item-${nextItemUid++}` };
+}
+
+export interface SalvageReward {
+  currencyId: CurrencyId;
+  amount: number;
+}
+
+/** Deterministic crafting currency yield when salvaging unwanted gear */
+export function getSalvageYield(item: EquipmentItem): SalvageReward {
+  const enhanceBonus = item.enhancementLevel >= 4 ? 1 : 0;
+  switch (item.rarity) {
+    case 'unique':
+      return { currencyId: 'prayerStone', amount: 1 + enhanceBonus };
+    case 'rare':
+      return {
+        currencyId: item.enhancementLevel >= 2 ? 'transmutationStone' : 'rejuvenationStone',
+        amount: 1 + enhanceBonus,
+      };
+    case 'magic':
+      return { currencyId: 'spiritStone', amount: 1 + enhanceBonus };
+    default:
+      return { currencyId: 'spiritStone', amount: 1 };
+  }
 }
 
 export function createStarterWeapon(classId: ClassId): EquipmentItem {
