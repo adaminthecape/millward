@@ -346,6 +346,32 @@ export interface WorldNpc {
   accentColor: number;
   robeColor: string;
   dialogue: string[];
+  /** Optional loop of patrol coordinates for living town movement */
+  patrolPoints?: Vec2[];
+  /** Optional ambient overhead chatter lines */
+  barks?: string[];
+}
+
+export type WildlifeKind = 'sheep' | 'rabbit' | 'chicken' | 'frog' | 'raven';
+
+export interface WildlifeEntity {
+  id: number;
+  kind: WildlifeKind;
+  pos: Vec2;
+  homePos: Vec2;
+  targetPos: Vec2 | null;
+  vel: Vec2;
+  facingAngle: number;
+  pauseTimer: number;
+  hopPhase: number;
+}
+
+export interface NpcBark {
+  npcId: string;
+  text: string;
+  pos: Vec2;
+  age: number;
+  maxAge: number;
 }
 
 export interface SanctuaryStation {

@@ -16,6 +16,7 @@ import { MASTERY_BY_ID } from './data/masteries';
 import { getRegionForMapIndex } from './data/regions';
 import { updateEnemies } from './entities/enemyAi';
 import { createEnemy, spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
+import { spawnOverworldWildlife, updateWildlife } from './entities/wildlife';
 import { applyCurrencyToItem } from './items/crafting';
 import { CURRENCY_BY_ID, CURRENCY_MAX_STACK } from './items/itemData';
 import { computePlayerBuild } from './items/itemStats';
@@ -56,6 +57,7 @@ import type {
   MapRunRecord,
   MasteryId,
   MasteryRanks,
+  NpcBark,
   ObeliskState,
   OverworldZoneId,
   ParticleState,
@@ -71,6 +73,7 @@ import type {
   Vec2,
   WaypointDef,
   WaystoneItem,
+  WildlifeEntity,
   WorldMap,
   WorldNpc,
 } from './types';
@@ -158,6 +161,9 @@ export class GameEngine {
   shrines: ShrineState[] = [];
   obelisks: ObeliskState[] = [];
   activeBuffs: ActiveBuff[] = [];
+  wildlife: WildlifeEntity[] = [];
+  npcBarks: NpcBark[] = [];
+  private npcPatrolState = new Map<string, { idx: number; pause: number; barkTimer: number }>();
   groundLoot: GroundLoot[] = [];
   explored: boolean[][] = [];
   projectiles: ProjectileState[] = [];
@@ -1778,6 +1784,7 @@ export class GameEngine {
       this.revealFogAround(this.player.pos, 8.0);
       this.updateActiveBuffs(clampedDt);
       this.updateObeliskEvents(clampedDt);
+      this.updateLivingNpcsAndWildlife(clampedDt);
       this.discoverCurrentWaypoint(false);
       this.syncContinuousRegion(true);
       if (this.checkZoneExitTransitions()) {
@@ -2868,6 +2875,94 @@ export class GameEngine {
       wave2Spawned: false,
       enemyIds: [],
     }));
+    this.wildlife = spawnOverworldWildlife(this.map, this.allocateId);
+    this.npcBarks = [];
+    this.npcPatrolState.clear();
+    for (const npc of this.map.npcs ?? []) {
+      this.npcPatrolState.set(npc.id, {
+        idx: 0,
+        pause: 1.5 + Math.random() * 2.5,
+        barkTimer: 6 + Math.random() * 10,
+      });
+    }
+  }
+
+  private updateLivingNpcsAndWildlife(dt: number): void {
+    updateWildlife(dt, this.map, this.wildlife, this.player.pos);
+
+    // Tick active overhead NPC speech barks
+    for (let i = this.npcBarks.length - 1; i >= 0; i--) {
+      this.npcBarks[i].age += dt;
+      if (this.npcBarks[i].age >= this.npcBarks[i].maxAge) {
+        this.npcBarks.splice(i, 1);
+      }
+    }
+
+    // Update patrolling NPCs & occasional ambient barks when player is nearby
+    for (const npc of this.map.npcs ?? []) {
+      const distToPlayer = Math.hypot(npc.pos.x - this.player.pos.x, npc.pos.y - this.player.pos.y);
+      if (distToPlayer > 28) continue;
+
+      let state = this.npcPatrolState.get(npc.id);
+      if (!state) {
+        state = { idx: 0, pause: 2.0, barkTimer: 8.0 };
+        this.npcPatrolState.set(npc.id, state);
+      }
+
+      // Pause patrol while player is conversing with this NPC
+      if (npc.patrolPoints && npc.patrolPoints.length > 1 && this.activeNpc?.id !== npc.id) {
+        if (state.pause > 0) {
+          state.pause -= dt;
+        } else {
+          const target = npc.patrolPoints[state.idx % npc.patrolPoints.length];
+          const dx = target.x - npc.pos.x;
+          const dy = target.y - npc.pos.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 0.18) {
+            state.idx = (state.idx + 1) % npc.patrolPoints.length;
+            state.pause = 2.6 + Math.random() * 3.2;
+          } else {
+            const speed = 1.15;
+            const nx = npc.pos.x + (dx / dist) * speed * dt;
+            const ny = npc.pos.y + (dy / dist) * speed * dt;
+            if (isCellWalkable(this.map, Math.floor(nx), Math.floor(ny))) {
+              npc.pos.x = nx;
+              npc.pos.y = ny;
+            } else {
+              state.idx = (state.idx + 1) % npc.patrolPoints.length;
+              state.pause = 2.0;
+            }
+          }
+        }
+      }
+
+      // Trigger occasional overhead bark if player is within 13 tiles
+      if (npc.barks && npc.barks.length > 0 && distToPlayer <= 13) {
+        state.barkTimer -= dt;
+        if (state.barkTimer <= 0) {
+          state.barkTimer = 14 + Math.random() * 12;
+          const hasExisting = this.npcBarks.some((b) => b.npcId === npc.id);
+          if (!hasExisting && this.npcBarks.length < 2) {
+            const line = npc.barks[Math.floor(Math.random() * npc.barks.length)];
+            this.npcBarks.push({
+              npcId: npc.id,
+              text: line,
+              pos: { x: npc.pos.x, y: npc.pos.y },
+              age: 0,
+              maxAge: 3.6,
+            });
+          }
+        }
+      }
+
+      // Keep active bark anchored to moving NPC
+      for (const b of this.npcBarks) {
+        if (b.npcId === npc.id) {
+          b.pos.x = npc.pos.x;
+          b.pos.y = npc.pos.y;
+        }
+      }
+    }
   }
 
   private findNearestUnusedShrine(maxDist: number): ShrineState | null {

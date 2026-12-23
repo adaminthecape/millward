@@ -500,6 +500,12 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
         'Welcome to Havenbrook! Anything you store in our ironbound vault is shared across every adventurer you play.',
         'Currencies and Waystones stay in your personal pouch—the Global Stash is reserved for arms and armor.',
       ],
+      patrolPoints: [
+        { x: 103.0, y: 100.0 },
+        { x: 99.5, y: 103.5 },
+        { x: 103.5, y: 104.5 },
+      ],
+      barks: ['Ironbound vaults, safe as stone!', 'Got rare arms to store?'],
     },
     {
       id: 'npc-maren-healer',
@@ -513,6 +519,12 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
         'Welcome inside the Apothecary! The frontier roads stretch unbroken from Mistfen Bog to Old Millwatch.',
         'Speak the word and I will mend your wounds before you venture back out.',
       ],
+      patrolPoints: [
+        { x: 120.5, y: 93.5 },
+        { x: 121.5, y: 95.0 },
+        { x: 119.5, y: 94.0 },
+      ],
+      barks: ['Fresh sunleaf tincture...', 'Step in if you need mending.'],
     },
     {
       id: 'npc-mara-innkeeper',
@@ -526,6 +538,31 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
         'Pull up a stool by the hearth! Travelers from Mistfen and Cragspire swap plenty of tales in here.',
         'Rest a spell and I will pour you a hot stew to restore your strength.',
       ],
+      patrolPoints: [
+        { x: 91.5, y: 93.0 },
+        { x: 90.0, y: 94.5 },
+        { x: 92.5, y: 94.5 },
+      ],
+      barks: ['Hot stew on the hearth!', 'Best ale north of the Causeway.'],
+    },
+    {
+      id: 'npc-garrick-guard',
+      name: 'Guard Garrick',
+      title: 'Bridge Watch',
+      pos: { x: 118.0, y: 106.0 },
+      role: 'lore',
+      accentColor: 0x94a3b8,
+      robeColor: '#334155',
+      dialogue: [
+        'Keep your blade loose past the brook, traveler. Cinder Hounds have been prowling closer to Havenbrook.',
+        'If you spot a glowing Shrine out in the woods, claim its blessing before engaging the packs.',
+      ],
+      patrolPoints: [
+        { x: 116.0, y: 106.0 },
+        { x: 129.0, y: 106.0 },
+        { x: 118.0, y: 109.0 },
+      ],
+      barks: ['All quiet on the east bridge...', 'Hear the hounds east of the brook?', 'Keep your wits sharp out there.'],
     },
     {
       id: 'npc-rowan-havenbrook',
@@ -539,6 +576,12 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
         'East across the brook lies Whispering Woods and Old Millwatch. West leads onto the boardwalks of Mistfen Bog, and north climbs into Cragspire Pass.',
         'Discover Waypoints along the frontier to fast-travel instantaneously from the World Map (M).',
       ],
+      patrolPoints: [
+        { x: 112.5, y: 110.5 },
+        { x: 109.0, y: 113.5 },
+        { x: 113.5, y: 108.0 },
+      ],
+      barks: ['Find the Waypoints—saves your boots!', 'Rumors of an ancient Colossus down south...'],
     },
     {
       id: 'npc-vael-sanctuary',
@@ -552,6 +595,7 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
         'Your personal Ashen Sanctuary is always a heartbeat away. Need the Waygate or your crafting altar?',
         'I can open a rift straight back to your Sanctuary—and keep a return portal anchored right here.',
       ],
+      barks: ['The Sanctuary rift stands ready.'],
     },
     {
       id: 'npc-rowan-woods',
@@ -565,6 +609,12 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
         'Keep your blade sharp in Whispering Woods. Packs of Cinder Hounds have moved into the southern glades.',
         'If you spot Grimfang the Timberstalker in the southeast clearing, he guards an ornate supply cache.',
       ],
+      patrolPoints: [
+        { x: 145.0, y: 102.0 },
+        { x: 148.5, y: 104.5 },
+        { x: 143.0, y: 104.0 },
+      ],
+      barks: ['Fresh tracks heading toward the Barrow...', 'Watch the brush for Timberstalkers.'],
     },
     {
       id: 'npc-alden-ranger',
@@ -578,6 +628,7 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
         'Old Millwatch fell three winters back. Now Captain Morrik and his ironclad garrison hold the southern courtyard.',
         'The cellar beneath the northeastern tower still holds intact supply vaults if you can break through.',
       ],
+      barks: ['Morrik still holds the southern yard...', 'Check inside the old watchtower if you dare.'],
     },
     {
       id: 'npc-sybil-hermit',
@@ -591,6 +642,7 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
         'Heh—step inside out of the bog mist! Few folk brave Mistfen without losing a boot to the peat.',
         'Drink this fen-tonic; it will knit your bones right up before you challenge Broodmother Vex.',
       ],
+      barks: ['Heh, keep your boots dry!', 'The bog spiders are restless tonight...'],
     },
   ];
 

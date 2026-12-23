@@ -25,6 +25,7 @@ import type {
   ShrineState,
   TileKind,
   Vec2,
+  WildlifeEntity,
   WorldMap,
 } from '../sim/types';
 import {
@@ -136,6 +137,9 @@ export class IsoRenderer {
   private shrineNodes = new Map<number, Graphics>();
   private obeliskNodes = new Map<number, Graphics>();
   private waypointNodes: Array<{ zoneId: OverworldZoneId; g: Graphics }> = [];
+  private npcNodes = new Map<string, { body: Graphics; label: Container; beaconIdx: number }>();
+  private wildlifeNodes = new Map<number, Graphics>();
+  private barkNodes = new Map<string, { container: Container; bg: Graphics; label: Text }>();
   private lootNodes = new Map<number, { container: Container; bg: Graphics; label: Text }>();
   private textNodes = new Map<number, Text>();
 
@@ -305,6 +309,13 @@ export class IsoRenderer {
     this.shrineNodes.clear();
     this.obeliskNodes.clear();
     this.waypointNodes = [];
+    this.npcNodes.clear();
+    this.wildlifeNodes.clear();
+    for (const [, bn] of this.barkNodes) {
+      this.textLayer.removeChild(bn.container);
+      bn.container.destroy({ children: true });
+    }
+    this.barkNodes.clear();
     this.ambientLightLayer.removeChildren();
     this.braziers = [];
     this.stationVisuals = [];
@@ -791,9 +802,10 @@ export class IsoRenderer {
       this.stationLabels.push(container);
     }
 
-    // Pass 4b: Interactive Non-Combat NPCs (Settlements & Frontier)
+    // Pass 4b: Interactive Non-Combat NPCs (tracked dynamically so patrolling NPCs move smoothly)
     for (const npc of map.npcs ?? []) {
       const iso = tileToIso(npc.pos.x, npc.pos.y);
+      const beaconIdx = this.overworldBeacons.length;
       this.overworldBeacons.push({ iso, color: npc.accentColor, radius: 18 });
 
       const g = new Graphics();
@@ -840,6 +852,7 @@ export class IsoRenderer {
       container.position.set(iso.x, iso.y - 64);
       this.textLayer.addChild(container);
       this.stationLabels.push(container);
+      this.npcNodes.set(npc.id, { body: g, label: container, beaconIdx });
     }
 
     // Pass 5: Overworld Zone Exits (roadside border signposts & pulsing threshold beacons)
@@ -1391,6 +1404,100 @@ export class IsoRenderer {
         py <= b.maxY + 1.6;
       const targetAlpha = isInside ? 0.06 : 1.0;
       rn.container.alpha += (targetAlpha - rn.container.alpha) * roofLerp;
+    }
+
+    // Sync patrolling NPCs (smooth movement, depth sorting, & moving beacons/nameplates)
+    for (const npc of engine.map.npcs ?? []) {
+      const node = this.npcNodes.get(npc.id);
+      if (!node) continue;
+      const nIso = tileToIso(npc.pos.x, npc.pos.y);
+      const inView =
+        nIso.x >= viewMinX && nIso.x <= viewMaxX && nIso.y >= viewMinY && nIso.y <= viewMaxY;
+      node.body.visible = inView;
+      node.label.visible = inView;
+      if (this.overworldBeacons[node.beaconIdx]) {
+        this.overworldBeacons[node.beaconIdx].iso = nIso;
+      }
+      if (!inView) continue;
+      node.body.position.set(nIso.x, nIso.y);
+      node.body.zIndex = isoDepth(npc.pos.x, npc.pos.y, 10);
+      node.label.position.set(nIso.x, nIso.y - 64);
+    }
+
+    // Sync ambient passive wildlife (viewport-culled)
+    const activeWildlifeIds = new Set<number>();
+    for (const w of engine.wildlife) {
+      activeWildlifeIds.add(w.id);
+      const wIso = tileToIso(w.pos.x, w.pos.y);
+      const inView =
+        wIso.x >= viewMinX && wIso.x <= viewMaxX && wIso.y >= viewMinY && wIso.y <= viewMaxY;
+      let g = this.wildlifeNodes.get(w.id);
+      if (!inView) {
+        if (g) g.visible = false;
+        continue;
+      }
+      if (!g) {
+        g = new Graphics();
+        this.entityLayer.addChild(g);
+        this.wildlifeNodes.set(w.id, g);
+      }
+      g.visible = true;
+      const moving = Math.hypot(w.vel.x, w.vel.y) > 0.1;
+      const hop = moving ? Math.abs(Math.sin(w.hopPhase)) * (w.kind === 'sheep' ? 2.5 : 5.5) : 0;
+      g.position.set(wIso.x, wIso.y - hop);
+      g.zIndex = isoDepth(w.pos.x, w.pos.y, 6);
+      this.drawWildlife(g, w);
+    }
+    for (const [id, g] of this.wildlifeNodes) {
+      if (!activeWildlifeIds.has(id)) {
+        this.entityLayer.removeChild(g);
+        g.destroy();
+        this.wildlifeNodes.delete(id);
+      }
+    }
+
+    // Sync overhead NPC speech barks
+    const activeBarkKeys = new Set<string>();
+    for (const bark of engine.npcBarks) {
+      const key = `${bark.npcId}:${bark.text}`;
+      activeBarkKeys.add(key);
+      let node = this.barkNodes.get(key);
+      if (!node) {
+        const container = new Container();
+        const bg = new Graphics();
+        const label = new Text({
+          text: `"${bark.text}"`,
+          style: {
+            fontFamily: 'Inter, system-ui, sans-serif',
+            fontSize: 10.5,
+            fontStyle: 'italic',
+            fontWeight: '600',
+            fill: '#fef3c7',
+          },
+        });
+        label.anchor.set(0.5);
+        const bw = label.width + 14;
+        const bh = label.height + 8;
+        bg.roundRect(-bw / 2, -bh / 2, bw, bh, 6)
+          .fill({ color: 0x0f121a, alpha: 0.9 })
+          .stroke({ color: 0xc59f63, width: 1.2, alpha: 0.85 });
+        container.addChild(bg);
+        container.addChild(label);
+        this.textLayer.addChild(container);
+        node = { container, bg, label };
+        this.barkNodes.set(key, node);
+      }
+      const bIso = tileToIso(bark.pos.x, bark.pos.y);
+      const pct = bark.age / bark.maxAge;
+      node.container.position.set(bIso.x, bIso.y - 84);
+      node.container.alpha = pct < 0.12 ? pct / 0.12 : pct > 0.8 ? (1 - pct) / 0.2 : 1;
+    }
+    for (const [key, node] of this.barkNodes) {
+      if (!activeBarkKeys.has(key)) {
+        this.textLayer.removeChild(node.container);
+        node.container.destroy({ children: true });
+        this.barkNodes.delete(key);
+      }
     }
 
     // Sync Overworld Waypoint Pedestals (lit once discovered)
@@ -1955,6 +2062,34 @@ export class IsoRenderer {
         .stroke({ color: 0xe0f2fe, width: 1.2 });
     } else {
       g.ellipse(0, -1, 15, 7.5).stroke({ color: 0x475569, width: 1.2, alpha: 0.7 });
+    }
+  }
+
+  private drawWildlife(g: Graphics, w: WildlifeEntity): void {
+    g.clear();
+    const dir = Math.cos(w.facingAngle) - Math.sin(w.facingAngle) >= 0 ? 1 : -1;
+    if (w.kind === 'sheep') {
+      g.ellipse(0, 2, 11, 5.5).fill({ color: 0x000000, alpha: 0.35 });
+      g.ellipse(0, -6, 10, 7).fill(0xf1f5f9).stroke({ color: 0x1e293b, width: 1.3 });
+      g.circle(dir * 8, -8, 4).fill(0x334155).stroke({ color: 0x0f172a, width: 1.1 });
+    } else if (w.kind === 'chicken') {
+      g.ellipse(0, 2, 6, 3).fill({ color: 0x000000, alpha: 0.35 });
+      g.ellipse(0, -4, 5.5, 4).fill(0xfef3c7).stroke({ color: 0x1e293b, width: 1.1 });
+      g.circle(dir * 4, -8, 2.6).fill(0xfef3c7);
+      g.circle(dir * 4.5, -10.5, 1.3).fill(0xef4444);
+    } else if (w.kind === 'rabbit') {
+      g.ellipse(0, 2, 6, 3).fill({ color: 0x000000, alpha: 0.32 });
+      g.ellipse(0, -4, 5.5, 3.8).fill(0xcbd5e1).stroke({ color: 0x1e293b, width: 1 });
+      g.ellipse(dir * 3, -9, 1.4, 3.5).fill(0xe2e8f0);
+    } else if (w.kind === 'frog') {
+      g.ellipse(0, 2, 5.5, 2.8).fill({ color: 0x000000, alpha: 0.32 });
+      g.ellipse(0, -3, 5, 3.2).fill(0x22c55e).stroke({ color: 0x064e3b, width: 1.1 });
+      g.circle(dir * 2.5, -5.5, 1.2).fill(0xfef08a);
+    } else {
+      // Raven
+      g.ellipse(0, 2, 6, 3).fill({ color: 0x000000, alpha: 0.35 });
+      g.ellipse(0, -5, 6.5, 3.8).fill(0x1e293b).stroke({ color: 0x020617, width: 1.1 });
+      g.poly([dir * 5, -6, dir * 10, -5, dir * 5, -4]).fill(0xf59e0b);
     }
   }
 }
