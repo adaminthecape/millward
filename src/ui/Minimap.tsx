@@ -189,6 +189,21 @@ function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): voi
     ctx.stroke();
   }
 
+  // Draw discovered ready gathering resource nodes (subtle sky/green/amber dots)
+  for (const r of gameEngine.resourceNodes) {
+    if (r.cooldown > 0) continue;
+    const tx = Math.floor(r.pos.x);
+    const ty = Math.floor(r.pos.y);
+    if (!explored[ty]?.[tx]) continue;
+    const p = toMini(r.pos.x, r.pos.y);
+    if (p.x < -8 || p.x > w + 8 || p.y < -8 || p.y > h + 8) continue;
+    ctx.fillStyle =
+      r.kind === 'fishing' ? '#38bdf8' : r.kind === 'foraging' ? '#4ade80' : '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // Draw Overworld Waypoint Pedestals (sky-blue rings)
   const mapWaypoints = map.waypoints ?? (map.waypoint ? [map.waypoint] : []);
   for (const wp of mapWaypoints) {

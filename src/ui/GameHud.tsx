@@ -50,6 +50,8 @@ interface GameHudProps {
   onCloseQuestJournal: () => void;
   onAcceptQuest: (id: QuestId) => void;
   onCompleteQuest: (id: QuestId) => void;
+  onUseRation: () => void;
+  onUseTonic: () => void;
   onDepositToStash: (itemId: string, tabIndex: number) => void;
   onWithdrawFromStash: (tabIndex: number, itemId: string) => void;
   onCloseNpcDialog: () => void;
@@ -101,6 +103,8 @@ export function GameHud({
   onCloseQuestJournal,
   onAcceptQuest,
   onCompleteQuest,
+  onUseRation,
+  onUseTonic,
   onDepositToStash,
   onWithdrawFromStash,
   onCloseNpcDialog,
@@ -399,6 +403,7 @@ export function GameHud({
           snapshot.nearShrine ||
           snapshot.nearObelisk ||
           snapshot.nearWaypoint ||
+          snapshot.nearResourceNode ||
           snapshot.nearLootLabel ||
           snapshot.nearChest ||
           snapshot.nearPortal) && (
@@ -417,13 +422,21 @@ export function GameHud({
                         ? 'Activate Cursed Obelisk (Ambush Event · Rare Loot)'
                         : snapshot.nearWaypoint
                           ? `Open Waypoint Map · ${snapshot.nearWaypoint.name}`
-                          : snapshot.nearLootLabel
-                            ? `Pick up ${snapshot.nearLootLabel}`
-                            : snapshot.nearChest
-                              ? 'Open Treasure Cache (or click)'
-                              : snapshot.bossAlive
-                                ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
-                                : snapshot.portalLabel}
+                          : snapshot.nearResourceNode
+                            ? `${
+                                snapshot.nearResourceNode.kind === 'fishing'
+                                  ? 'Fish'
+                                  : snapshot.nearResourceNode.kind === 'mining'
+                                    ? 'Mine'
+                                    : 'Forage'
+                              } ${snapshot.nearResourceNode.name} (or click)`
+                            : snapshot.nearLootLabel
+                              ? `Pick up ${snapshot.nearLootLabel}`
+                              : snapshot.nearChest
+                                ? 'Open Treasure Cache (or click)'
+                                : snapshot.bossAlive
+                                  ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
+                                  : snapshot.portalLabel}
             </span>
             {!snapshot.nearStation &&
               !snapshot.nearNpc &&
@@ -431,6 +444,7 @@ export function GameHud({
               !snapshot.nearShrine &&
               !snapshot.nearObelisk &&
               !snapshot.nearWaypoint &&
+              !snapshot.nearResourceNode &&
               !snapshot.nearLootLabel &&
               !snapshot.nearChest &&
               snapshot.nearPortal &&
@@ -448,7 +462,32 @@ export function GameHud({
           </div>
         )}
 
-      {/* Bottom-Left Glowing Glass Health Orb (PoE style) */}
+      {/* Active Gathering Channeling Progress Bar */}
+      {snapshot.activeGather && !snapshot.playerDead && (
+        <div className="gather-progress-wrap ornate-panel">
+          <div className="gather-progress-label">
+            {snapshot.activeGather.kind === 'fishing'
+              ? 'Fishing'
+              : snapshot.activeGather.kind === 'mining'
+                ? 'Mining'
+                : 'Foraging'}{' '}
+            {snapshot.activeGather.name}...
+          </div>
+          <div className="gather-progress-track">
+            <div
+              className="gather-progress-fill"
+              style={{
+                width: `${Math.min(
+                  100,
+                  (snapshot.activeGather.elapsed / snapshot.activeGather.duration) * 100,
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-Left Glowing Glass Health Orb + Field Supplies Belt */}
       <div className="orb-corner-left">
         <div className="health-orb-frame">
           <div className="health-orb-glass">
@@ -458,6 +497,37 @@ export function GameHud({
               <strong>{Math.round(snapshot.playerHp)}</strong>
               <span>/{snapshot.playerMaxHp}</span>
             </div>
+          </div>
+        </div>
+        <div className="supplies-belt">
+          <button
+            type="button"
+            className="supply-pill ornate-panel"
+            disabled={snapshot.supplies.rations <= 0 || snapshot.rationCooldown > 0}
+            onClick={onUseRation}
+            title="Hearty Ration (R): Restore 40% HP immediately (10s CD)"
+          >
+            <span className="supply-key">R</span>
+            <span>Ration ×{snapshot.supplies.rations}</span>
+            {snapshot.rationCooldown > 0 && (
+              <span className="supply-cd">{Math.ceil(snapshot.rationCooldown)}s</span>
+            )}
+          </button>
+          <button
+            type="button"
+            className={`supply-pill ornate-panel ${snapshot.tonicTimer > 0 ? 'is-active' : ''}`}
+            disabled={snapshot.supplies.tonics <= 0}
+            onClick={onUseTonic}
+            title="Herbal Tonic (V): +15% Speed & Power for 45s"
+          >
+            <span className="supply-key">V</span>
+            <span>Tonic ×{snapshot.supplies.tonics}</span>
+            {snapshot.tonicTimer > 0 && (
+              <span className="supply-cd">{Math.ceil(snapshot.tonicTimer)}s</span>
+            )}
+          </button>
+          <div className="supply-gather-lvl" title="Gathering Level (boosts double harvest chance)">
+            Gather Lv.{snapshot.gatheringLevel} · Ore {snapshot.supplies.oreShards}/4
           </div>
         </div>
       </div>

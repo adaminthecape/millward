@@ -21,6 +21,7 @@ import type {
   ObeliskState,
   OverworldBiomeId,
   OverworldZoneId,
+  ResourceNodeState,
   SanctuaryStation,
   ShrineState,
   TileKind,
@@ -136,6 +137,7 @@ export class IsoRenderer {
   private chestNodes = new Map<number, Graphics>();
   private shrineNodes = new Map<number, Graphics>();
   private obeliskNodes = new Map<number, Graphics>();
+  private resourceGraphicsNodes = new Map<number, Graphics>();
   private waypointNodes: Array<{ zoneId: OverworldZoneId; g: Graphics }> = [];
   private npcNodes = new Map<string, { body: Graphics; label: Container; beaconIdx: number }>();
   private wildlifeNodes = new Map<number, Graphics>();
@@ -308,6 +310,7 @@ export class IsoRenderer {
     this.chestNodes.clear();
     this.shrineNodes.clear();
     this.obeliskNodes.clear();
+    this.resourceGraphicsNodes.clear();
     this.waypointNodes = [];
     this.npcNodes.clear();
     this.wildlifeNodes.clear();
@@ -1500,6 +1503,36 @@ export class IsoRenderer {
       }
     }
 
+    // Sync Skilling-Lite Resource Nodes (viewport-culled)
+    const activeResIds = new Set<number>();
+    for (const node of engine.resourceNodes) {
+      activeResIds.add(node.id);
+      const rIso = tileToIso(node.pos.x, node.pos.y);
+      const inView =
+        rIso.x >= viewMinX && rIso.x <= viewMaxX && rIso.y >= viewMinY && rIso.y <= viewMaxY;
+      let g = this.resourceGraphicsNodes.get(node.id);
+      if (!inView) {
+        if (g) g.visible = false;
+        continue;
+      }
+      if (!g) {
+        g = new Graphics();
+        this.entityLayer.addChild(g);
+        this.resourceGraphicsNodes.set(node.id, g);
+      }
+      g.visible = true;
+      g.position.set(rIso.x, rIso.y);
+      g.zIndex = isoDepth(node.pos.x, node.pos.y, 5);
+      this.drawResourceNode(g, node);
+    }
+    for (const [id, g] of this.resourceGraphicsNodes) {
+      if (!activeResIds.has(id)) {
+        this.entityLayer.removeChild(g);
+        g.destroy();
+        this.resourceGraphicsNodes.delete(id);
+      }
+    }
+
     // Sync Overworld Waypoint Pedestals (lit once discovered)
     for (const wpNode of this.waypointNodes) {
       const inView =
@@ -2090,6 +2123,42 @@ export class IsoRenderer {
       g.ellipse(0, 2, 6, 3).fill({ color: 0x000000, alpha: 0.35 });
       g.ellipse(0, -5, 6.5, 3.8).fill(0x1e293b).stroke({ color: 0x020617, width: 1.1 });
       g.poly([dir * 5, -6, dir * 10, -5, dir * 5, -4]).fill(0xf59e0b);
+    }
+  }
+
+  private drawResourceNode(g: Graphics, node: ResourceNodeState): void {
+    g.clear();
+    const ready = node.cooldown <= 0;
+    const pulse = 0.86 + Math.sin(this.elapsed * 3.4 + node.id) * 0.14;
+
+    if (node.kind === 'fishing') {
+      if (!ready) {
+        g.ellipse(0, 0, 12, 6).stroke({ color: 0x38bdf8, width: 1, alpha: 0.25 });
+        return;
+      }
+      g.ellipse(0, 0, 18 * pulse, 9 * pulse).stroke({ color: 0x38bdf8, width: 1.6, alpha: 0.78 });
+      g.ellipse(0, 0, 10 * pulse, 5 * pulse).stroke({ color: 0xbae6fd, width: 1.2, alpha: 0.85 });
+      const glint = Math.sin(this.elapsed * 5 + node.id) * 4;
+      g.circle(glint, -2, 2.2).fill(0xe0f2fe);
+    } else if (node.kind === 'foraging') {
+      g.ellipse(0, 3, 14, 7).fill({ color: 0x000000, alpha: 0.32 });
+      const leafCol = ready ? 0x22c55e : 0x334155;
+      g.poly([-10, 2, -4, -10, 0, 2]).fill(leafCol).stroke({ color: 0x064e3b, width: 1 });
+      g.poly([0, 2, 5, -12, 10, 2]).fill(leafCol).stroke({ color: 0x064e3b, width: 1 });
+      if (ready) {
+        g.circle(-4, -10, 3 * pulse).fill(0xfef08a);
+        g.circle(5, -12, 3 * pulse).fill(0x34d399);
+      }
+    } else {
+      // Mining ore vein
+      g.ellipse(0, 3, 16, 8).fill({ color: 0x000000, alpha: 0.4 });
+      g.poly([-14, 2, -9, -15, 2, -19, 13, -10, 14, 2, 0, 6])
+        .fill(0x475569)
+        .stroke({ color: 0x0f172a, width: 1.5 });
+      if (ready) {
+        g.poly([-6, -8, -1, -13, 3, -9, -2, -5]).fill(0xf59e0b);
+        g.poly([4, -6, 9, -8, 8, -2, 3, -2]).fill(0xfde047);
+      }
     }
   }
 }

@@ -9,6 +9,7 @@ import type {
   OnboardingProgress,
   OverworldZoneId,
   QuestProgressMap,
+  SuppliesPouch,
   WaystoneItem,
 } from '../sim/types';
 
@@ -44,6 +45,10 @@ export interface RunSaveData {
   masteryRanks?: MasteryRanks;
   /** Phase D Handcrafted mini-quest progress */
   questProgress?: QuestProgressMap;
+  /** Phase E Skilling-lite supplies & gathering progression */
+  supplies?: SuppliesPouch;
+  gatheringLevel?: number;
+  gatheringXp?: number;
   /** New-player onboarding progress (optional for backward compatibility) */
   onboarding?: OnboardingProgress;
 }

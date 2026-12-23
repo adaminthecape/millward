@@ -3814,3 +3814,86 @@ kbd {
 .quest-reward {
   color: #fde68a;
 }
+
+/* Phase E: Gathering Progress Bar & Field Supplies Belt */
+.gather-progress-wrap {
+  position: fixed;
+  bottom: 132px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 240px;
+  padding: 7px 12px 9px;
+  z-index: 15;
+  text-align: center;
+}
+
+.gather-progress-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f5e6c8;
+  margin-bottom: 5px;
+}
+
+.gather-progress-track {
+  height: 7px;
+  background: rgba(15, 23, 42, 0.9);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.gather-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+  transition: width 0.06s linear;
+}
+
+.supplies-belt {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-left: 10px;
+}
+
+.supply-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.supply-pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.supply-pill.is-active {
+  border-color: #38bdf8 !important;
+  color: #bae6fd;
+}
+
+.supply-key {
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 10px;
+  color: #fde047;
+}
+
+.supply-cd {
+  color: #7dd3fc;
+  font-variant-numeric: tabular-nums;
+}
+
+.supply-gather-lvl {
+  font-size: 10px;
+  font-weight: 600;
+  color: #94a3b8;
+  padding-left: 3px;
+}

@@ -7,6 +7,7 @@ import type {
   OverworldCacheDef,
   OverworldCampDef,
   OverworldZoneId,
+  ResourceNodeDef,
   SanctuaryStation,
   ShrineKind,
   TileKind,
@@ -793,6 +794,26 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
     { pos: { x: 124.0, y: 44.0 } },
   ];
 
+  const resourceNodes: ResourceNodeDef[] = [
+    // Fishing spots along Havenbrook's brook & Mistfen Bog boardwalks
+    { kind: 'fishing', name: 'Brook Fishing Spot', pos: { x: 124.0, y: 96.0 } },
+    { kind: 'fishing', name: 'Brook Fishing Spot', pos: { x: 124.0, y: 114.0 } },
+    { kind: 'fishing', name: 'Brook Fishing Spot', pos: { x: 124.5, y: 123.0 } },
+    { kind: 'fishing', name: 'Mistfen Eel Pool', pos: { x: 56.0, y: 104.0 } },
+    { kind: 'fishing', name: 'Mistfen Eel Pool', pos: { x: 44.0, y: 118.0 } },
+    // Herb patches in Whispering Woods & Mistfen Bog
+    { kind: 'foraging', name: 'Sunleaf Herb Patch', pos: { x: 144.0, y: 111.0 } },
+    { kind: 'foraging', name: 'Sunleaf Herb Patch', pos: { x: 158.0, y: 91.0 } },
+    { kind: 'foraging', name: 'Sunleaf Herb Patch', pos: { x: 170.0, y: 117.0 } },
+    { kind: 'foraging', name: 'Glow-Moss Patch', pos: { x: 35.0, y: 108.0 } },
+    { kind: 'foraging', name: 'Glow-Moss Patch', pos: { x: 52.0, y: 130.0 } },
+    // Ore veins in Cragspire Pass, Old Millwatch & Sunken Causeway
+    { kind: 'mining', name: 'Iron Ore Vein', pos: { x: 94.0, y: 54.0 } },
+    { kind: 'mining', name: 'Obsidian Ore Vein', pos: { x: 124.0, y: 46.0 } },
+    { kind: 'mining', name: 'Iron Ore Vein', pos: { x: 212.0, y: 118.0 } },
+    { kind: 'mining', name: 'Runite Ore Vein', pos: { x: 142.0, y: 166.0 } },
+  ];
+
   const props: MapProp[] = [
     // Havenbrook settlement props
     { x: 106.0, y: 106.0, kind: 'campfire', variant: 0 },
@@ -985,6 +1006,7 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
     shrines,
     obelisks,
     waypoints: CONTINUOUS_WAYPOINTS,
+    resourceNodes,
     mapMods: [],
     modSummary: { ...EMPTY_MAP_MOD_SUMMARY },
     startTile,

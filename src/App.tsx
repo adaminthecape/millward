@@ -68,6 +68,8 @@ export function App() {
   const closeQuestJournal = useGameStore((s) => s.closeQuestJournal);
   const acceptQuest = useGameStore((s) => s.acceptQuest);
   const completeQuest = useGameStore((s) => s.completeQuest);
+  const useRation = useGameStore((s) => s.useRation);
+  const useTonic = useGameStore((s) => s.useTonic);
   const depositToStash = useGameStore((s) => s.depositToStash);
   const withdrawFromStash = useGameStore((s) => s.withdrawFromStash);
   const closeNpcDialog = useGameStore((s) => s.closeNpcDialog);
@@ -315,6 +317,12 @@ export function App() {
       } else if (e.code === 'KeyJ' && gameEngine.screen === 'playing' && !gameEngine.player.isDead) {
         e.preventDefault();
         gameEngine.toggleQuestJournal();
+      } else if (e.code === 'KeyR' && gameEngine.screen === 'playing' && !gameEngine.player.isDead) {
+        e.preventDefault();
+        gameEngine.useRation();
+      } else if (e.code === 'KeyV' && gameEngine.screen === 'playing' && !gameEngine.player.isDead) {
+        e.preventDefault();
+        gameEngine.useTonic();
       } else if (
         useGameStore.getState().tabPaused &&
         (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space')
@@ -411,6 +419,8 @@ export function App() {
           onCloseQuestJournal={closeQuestJournal}
           onAcceptQuest={acceptQuest}
           onCompleteQuest={completeQuest}
+          onUseRation={useRation}
+          onUseTonic={useTonic}
           onDepositToStash={depositToStash}
           onWithdrawFromStash={withdrawFromStash}
           onCloseNpcDialog={closeNpcDialog}

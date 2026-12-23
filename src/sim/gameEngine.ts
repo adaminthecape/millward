@@ -35,6 +35,7 @@ import {
 } from './items/waystones';
 import type {
   ActiveBuff,
+  ActiveGatherState,
   AoEZoneState,
   BossFragmentId,
   BossFragmentPouch,
@@ -66,10 +67,12 @@ import type {
   ProjectileState,
   QuestId,
   QuestProgressMap,
+  ResourceNodeState,
   SanctuaryStation,
   ShrineKind,
   ShrineState,
   SkillSlotKey,
+  SuppliesPouch,
   UiEnemyTarget,
   UiSkillState,
   UiSnapshot,
@@ -163,7 +166,14 @@ export class GameEngine {
   chests: ChestState[] = [];
   shrines: ShrineState[] = [];
   obelisks: ObeliskState[] = [];
+  resourceNodes: ResourceNodeState[] = [];
   activeBuffs: ActiveBuff[] = [];
+  activeGather: ActiveGatherState | null = null;
+  supplies: SuppliesPouch = { rations: 2, tonics: 1, oreShards: 0 };
+  gatheringLevel = 1;
+  gatheringXp = 0;
+  private rationCooldown = 0;
+  private tonicTimer = 0;
   wildlife: WildlifeEntity[] = [];
   npcBarks: NpcBark[] = [];
   private npcPatrolState = new Map<string, { idx: number; pause: number; barkTimer: number }>();
@@ -418,6 +428,9 @@ export class GameEngine {
       discoveredWaypoints: Array.from(this.discoveredWaypoints),
       masteryRanks: { ...this.masteryRanks },
       questProgress: structuredClone(this.questProgress),
+      supplies: { ...this.supplies },
+      gatheringLevel: this.gatheringLevel,
+      gatheringXp: this.gatheringXp,
       onboarding: cloneOnboarding(this.onboarding),
     };
   }
@@ -496,6 +509,14 @@ export class GameEngine {
     this.showMastery = false;
     this.questProgress = save.questProgress ? structuredClone(save.questProgress) : {};
     this.showQuestJournal = false;
+    this.supplies = save.supplies
+      ? { rations: save.supplies.rations ?? 2, tonics: save.supplies.tonics ?? 1, oreShards: save.supplies.oreShards ?? 0 }
+      : { rations: 2, tonics: 1, oreShards: 0 };
+    this.gatheringLevel = Math.max(1, save.gatheringLevel ?? 1);
+    this.gatheringXp = Math.max(0, save.gatheringXp ?? 0);
+    this.activeGather = null;
+    this.rationCooldown = 0;
+    this.tonicTimer = 0;
     this.overworldReturnPoint = null;
     this.dockCollapsed = false;
     this.dockControllerFocused = false;
@@ -568,6 +589,12 @@ export class GameEngine {
       this.showMastery = false;
       this.questProgress = {};
       this.showQuestJournal = false;
+      this.supplies = { rations: 2, tonics: 1, oreShards: 0 };
+      this.gatheringLevel = 1;
+      this.gatheringXp = 0;
+      this.activeGather = null;
+      this.rationCooldown = 0;
+      this.tonicTimer = 0;
       this.activeBuffs = [];
       this.overworldReturnPoint = null;
       this.dockCollapsed = false;
@@ -1236,6 +1263,12 @@ export class GameEngine {
       this.modifiers.hitsApplyChill = true;
     }
 
+    // Layer active Herbal Tonic buff (+15% Power & +15% Move Speed)
+    if (this.tonicTimer > 0) {
+      power = Math.round(power * 1.15);
+      moveSpeed *= 1.15;
+    }
+
     // Layer active Shrine buffs
     for (const buff of this.activeBuffs) {
       if (buff.remaining <= 0) continue;
@@ -1656,6 +1689,11 @@ export class GameEngine {
           this.emitSnapshot();
           return;
         }
+        const resNode = this.findNearestReadyResourceNode(2.8);
+        if (resNode) {
+          this.startGathering(resNode);
+          return;
+        }
         const nearLoot = this.findNearestLoot(2.4);
         if (nearLoot) {
           this.pickupLootById(nearLoot.id);
@@ -1738,6 +1776,19 @@ export class GameEngine {
           this.emitSnapshot();
           return;
         }
+        const clickedResource = this.resourceNodes.find(
+          (r) =>
+            r.cooldown <= 0 &&
+            Math.hypot(
+              r.pos.x - intent.clickMoveWorldPos!.x,
+              r.pos.y - intent.clickMoveWorldPos!.y,
+            ) < 1.8 &&
+            Math.hypot(r.pos.x - this.player.pos.x, r.pos.y - this.player.pos.y) < 3.6,
+        );
+        if (clickedResource) {
+          this.startGathering(clickedResource);
+          return;
+        }
         const clickedLoot = this.groundLoot.find(
           (l) =>
             Math.hypot(l.pos.x - intent.clickMoveWorldPos!.x, l.pos.y - intent.clickMoveWorldPos!.y) <
@@ -1794,6 +1845,7 @@ export class GameEngine {
       this.updateMovement(clampedDt, intent);
       this.revealFogAround(this.player.pos, 8.0);
       this.updateActiveBuffs(clampedDt);
+      this.updateGathering(clampedDt);
       this.updateObeliskEvents(clampedDt);
       this.updateLivingNpcsAndWildlife(clampedDt);
       this.discoverCurrentWaypoint(false);
@@ -2158,6 +2210,7 @@ export class GameEngine {
     }
     this.player.invulnTimer = 0.45;
     this.player.hitFlashTimer = 0.14;
+    this.activeGather = null;
     this.outOfCombatTimer = 0;
     this.screenShake = Math.max(this.screenShake, 0.28);
     sfx.playPlayerHit();
@@ -2907,6 +2960,15 @@ export class GameEngine {
       wave2Spawned: false,
       enemyIds: [],
     }));
+    this.resourceNodes = (this.map.resourceNodes ?? []).map((r) => ({
+      id: this.allocateId(),
+      kind: r.kind,
+      name: r.name,
+      pos: { x: r.pos.x, y: r.pos.y },
+      cooldown: 0,
+      maxCooldown: 35,
+    }));
+    this.activeGather = null;
     this.wildlife = spawnOverworldWildlife(this.map, this.allocateId);
     this.npcBarks = [];
     this.npcPatrolState.clear();
@@ -3529,6 +3591,207 @@ export class GameEngine {
     }
   }
 
+  private findNearestReadyResourceNode(maxDist: number): ResourceNodeState | null {
+    let best: ResourceNodeState | null = null;
+    let bestDist = maxDist;
+    for (const r of this.resourceNodes) {
+      if (r.cooldown > 0) continue;
+      const d = Math.hypot(r.pos.x - this.player.pos.x, r.pos.y - this.player.pos.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = r;
+      }
+    }
+    return best;
+  }
+
+  private startGathering(node: ResourceNodeState): void {
+    if (node.cooldown > 0) return;
+    this.player.path = [];
+    this.player.clickTarget = null;
+    this.player.vel = { x: 0, y: 0 };
+    this.activeGather = {
+      nodeId: node.id,
+      kind: node.kind,
+      name: node.name,
+      elapsed: 0,
+      duration: 1.8,
+    };
+    sfx.playPickup();
+    this.emitSnapshot();
+  }
+
+  private updateGathering(dt: number): void {
+    if (this.rationCooldown > 0) {
+      this.rationCooldown = Math.max(0, this.rationCooldown - dt);
+    }
+    if (this.tonicTimer > 0) {
+      this.tonicTimer = Math.max(0, this.tonicTimer - dt);
+      if (this.tonicTimer === 0) {
+        this.recomputePlayerStats(false);
+      }
+    }
+
+    for (const r of this.resourceNodes) {
+      if (r.cooldown > 0) {
+        r.cooldown = Math.max(0, r.cooldown - dt);
+      }
+    }
+
+    if (!this.activeGather) return;
+
+    // Cancel smoothly if player starts moving
+    if (Math.hypot(this.player.vel.x, this.player.vel.y) > 0.25) {
+      this.activeGather = null;
+      return;
+    }
+
+    const node = this.resourceNodes.find((r) => r.id === this.activeGather!.nodeId);
+    if (!node || node.cooldown > 0) {
+      this.activeGather = null;
+      return;
+    }
+
+    this.activeGather.elapsed += dt;
+    if (this.activeGather.elapsed >= this.activeGather.duration) {
+      this.completeGathering(node);
+      this.activeGather = null;
+    }
+  }
+
+  private completeGathering(node: ResourceNodeState): void {
+    node.cooldown = node.maxCooldown;
+    const doubleChance = Math.min(0.65, 0.1 + this.gatheringLevel * 0.05);
+    const mult = Math.random() < doubleChance ? 2 : 1;
+
+    if (node.kind === 'fishing') {
+      this.supplies.rations += mult;
+      this.particles.push(...createBurstParticles(node.pos, 0x38bdf8, 16, 3.6));
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: node.pos.x, y: node.pos.y },
+        text: `+${mult} Hearty Ration`,
+        color: '#7dd3fc',
+        age: 0,
+        maxAge: 1.5,
+        scale: 1.15,
+      });
+    } else if (node.kind === 'foraging') {
+      this.supplies.tonics += mult;
+      this.particles.push(...createBurstParticles(node.pos, 0x34d399, 16, 3.6));
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: node.pos.x, y: node.pos.y },
+        text: `+${mult} Herbal Tonic`,
+        color: '#6ee7b7',
+        age: 0,
+        maxAge: 1.5,
+        scale: 1.15,
+      });
+      // Foraging Glow-Moss in Mistfen Bog also advances Sister Maren's quest!
+      if (
+        this.questProgress.mistfen_remedies?.status === 'active' &&
+        node.name.includes('Glow-Moss')
+      ) {
+        const next = Math.min(6, (this.questProgress.mistfen_remedies.count ?? 0) + 2);
+        this.questProgress.mistfen_remedies = {
+          status: next >= 6 ? 'ready' : 'active',
+          count: next,
+        };
+      }
+    } else {
+      this.supplies.oreShards += 2 * mult;
+      this.particles.push(...createBurstParticles(node.pos, 0xf59e0b, 18, 4.0));
+      if (this.supplies.oreShards >= 4) {
+        const stones = Math.floor(this.supplies.oreShards / 4);
+        this.supplies.oreShards %= 4;
+        this.currencies.spiritStone = Math.min(
+          CURRENCY_MAX_STACK,
+          this.currencies.spiritStone + stones,
+        );
+        this.floatingTexts.push({
+          id: this.allocateId(),
+          pos: { x: node.pos.x, y: node.pos.y },
+          text: `Refined +${stones} Spirit Stone!`,
+          color: '#fde047',
+          age: 0,
+          maxAge: 1.8,
+          scale: 1.25,
+        });
+      } else {
+        this.floatingTexts.push({
+          id: this.allocateId(),
+          pos: { x: node.pos.x, y: node.pos.y },
+          text: `+${2 * mult} Ore Shards (${this.supplies.oreShards}/4)`,
+          color: '#fbbf24',
+          age: 0,
+          maxAge: 1.5,
+          scale: 1.15,
+        });
+      }
+    }
+
+    this.gatheringXp += 25;
+    if (this.gatheringXp >= 100) {
+      this.gatheringXp -= 100;
+      this.gatheringLevel += 1;
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: this.player.pos.x, y: this.player.pos.y },
+        text: `Gathering Lv.${this.gatheringLevel}!`,
+        color: '#fde047',
+        age: 0,
+        maxAge: 1.8,
+        scale: 1.25,
+      });
+    }
+    sfx.playCraft(true);
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
+  useRation(): void {
+    if (this.player.isDead || this.supplies.rations <= 0 || this.rationCooldown > 0) return;
+    if (this.player.hp >= this.player.maxHp) return;
+    this.supplies.rations -= 1;
+    this.rationCooldown = 10.0;
+    const heal = Math.round(this.player.maxHp * 0.4);
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+    this.particles.push(...createBurstParticles(this.player.pos, 0x34d399, 18, 3.8));
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: this.player.pos.x, y: this.player.pos.y },
+      text: `+${heal} HP (Ration)`,
+      color: '#6ee7b7',
+      age: 0,
+      maxAge: 1.2,
+      scale: 1.15,
+    });
+    sfx.playPickup();
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
+  useTonic(): void {
+    if (this.player.isDead || this.supplies.tonics <= 0) return;
+    this.supplies.tonics -= 1;
+    this.tonicTimer = 45.0;
+    this.recomputePlayerStats(false);
+    this.particles.push(...createBurstParticles(this.player.pos, 0x38bdf8, 22, 4.2));
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: this.player.pos.x, y: this.player.pos.y },
+      text: 'Herbal Tonic! +15% Speed & Power',
+      color: '#7dd3fc',
+      age: 0,
+      maxAge: 1.6,
+      scale: 1.2,
+    });
+    sfx.playCraft(true);
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
   getSnapshot(): UiSnapshot {
     const cls = CLASS_BY_ID[this.player.classId];
     const skills: UiSkillState[] = SLOT_ORDER.map((slot) => {
@@ -3630,6 +3893,15 @@ export class GameEngine {
           discovered: this.discoveredWaypoints.has(wp.zoneId),
         };
       })(),
+      nearResourceNode: (() => {
+        const r = this.findNearestReadyResourceNode(2.8);
+        return r ? { id: r.id, kind: r.kind, name: r.name } : null;
+      })(),
+      activeGather: this.activeGather ? { ...this.activeGather } : null,
+      supplies: { ...this.supplies },
+      gatheringLevel: this.gatheringLevel,
+      rationCooldown: this.rationCooldown,
+      tonicTimer: this.tonicTimer,
       regionBanner: this.regionBanner ? { ...this.regionBanner } : null,
       activeObeliskEvent: (() => {
         const active = this.obelisks.find((o) => o.status === 'active');

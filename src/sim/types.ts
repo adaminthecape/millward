@@ -96,6 +96,37 @@ export interface QuestProgress {
 
 export type QuestProgressMap = Partial<Record<QuestId, QuestProgress>>;
 
+export type ResourceNodeKind = 'fishing' | 'mining' | 'foraging';
+
+export interface ResourceNodeDef {
+  kind: ResourceNodeKind;
+  name: string;
+  pos: Vec2;
+}
+
+export interface ResourceNodeState {
+  id: number;
+  kind: ResourceNodeKind;
+  name: string;
+  pos: Vec2;
+  cooldown: number;
+  maxCooldown: number;
+}
+
+export interface SuppliesPouch {
+  rations: number;
+  tonics: number;
+  oreShards: number;
+}
+
+export interface ActiveGatherState {
+  nodeId: number;
+  kind: ResourceNodeKind;
+  name: string;
+  elapsed: number;
+  duration: number;
+}
+
 export type ModifierKind =
   | 'extraProjectile'
   | 'pierce'
@@ -573,6 +604,8 @@ export interface WorldMap {
   waypoint?: WaypointDef;
   /** Discoverable fast-travel Waypoints across the continuous overworld */
   waypoints?: WaypointDef[];
+  /** Skilling-lite gathering nodes (fishing, mining, foraging) */
+  resourceNodes?: ResourceNodeDef[];
   /** PoE-style randomized map-level modifiers active on this floor */
   mapMods: MapModifier[];
   /** Aggregated numerical effects & reward bonuses from mapMods */
@@ -851,6 +884,12 @@ export interface UiSnapshot {
   nearShrine: { id: number; kind: ShrineKind; name: string } | null;
   nearObelisk: { id: number } | null;
   nearWaypoint: { zoneId: OverworldZoneId; name: string; discovered: boolean } | null;
+  nearResourceNode: { id: number; kind: ResourceNodeKind; name: string } | null;
+  activeGather: ActiveGatherState | null;
+  supplies: SuppliesPouch;
+  gatheringLevel: number;
+  rationCooldown: number;
+  tonicTimer: number;
   regionBanner: { name: string; subtitle: string; tierLabel: string; seq: number } | null;
   activeObeliskEvent: { remainingEnemies: number; wave: number } | null;
   nearStation: SanctuaryStation | null;

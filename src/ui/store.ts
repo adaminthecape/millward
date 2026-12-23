@@ -141,6 +141,8 @@ interface GameStore {
   closeQuestJournal: () => void;
   acceptQuest: (id: QuestId) => void;
   completeQuest: (id: QuestId) => void;
+  useRation: () => void;
+  useTonic: () => void;
   depositToStash: (itemId: string, tabIndex: number) => void;
   withdrawFromStash: (tabIndex: number, itemId: string) => void;
   closeNpcDialog: () => void;
@@ -263,6 +265,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   closeQuestJournal: () => gameEngine.closeQuestJournal(),
   acceptQuest: (id) => gameEngine.acceptQuest(id),
   completeQuest: (id) => gameEngine.completeQuest(id),
+  useRation: () => gameEngine.useRation(),
+  useTonic: () => gameEngine.useTonic(),
   depositToStash: (itemId, tabIndex) => gameEngine.depositToStash(itemId, tabIndex),
   withdrawFromStash: (tabIndex, itemId) => gameEngine.withdrawFromStash(tabIndex, itemId),
   closeNpcDialog: () => gameEngine.closeNpcDialog(),
