@@ -59,13 +59,13 @@ const ARCHETYPES: Record<EnemyArchetype, ArchetypeTemplate> = {
   boss: {
     name: 'Region Boss',
     spriteId: 'enemy.boss',
-    hp: 340,
-    moveSpeed: 2.05,
-    damage: 18,
+    hp: 720,
+    moveSpeed: 2.1,
+    damage: 24,
     radius: 0.48,
-    aggroRange: 8.5,
+    aggroRange: 8.8,
     attackRange: 5.5,
-    attackCooldown: 1.9,
+    attackCooldown: 1.65,
   },
 };
 
@@ -161,12 +161,12 @@ export function spawnMapEncounters(map: WorldMap): {
     const sovereign = createEnemy('boss', 'boss', center, ['nova', 'barrage', 'swift']);
     sovereign.name = 'The Ashen Sovereign';
     const depth = Math.max(7, map.mapIndex - 1);
-    const hpScale = Math.pow(1.19, depth) * 1.9;
-    const dmgScale = Math.pow(1.095, depth) * 1.25;
+    const hpScale = Math.pow(1.16, depth) * 2.2;
+    const dmgScale = Math.pow(1.075, depth) * 1.45;
     sovereign.maxHp = Math.round(sovereign.maxHp * hpScale);
     sovereign.hp = sovereign.maxHp;
     sovereign.damage = Math.round(sovereign.damage * dmgScale);
-    sovereign.damageReduction = 0.22;
+    sovereign.damageReduction = 0.28;
     sovereign.aggroRange = 11.5;
     enemies.push(sovereign);
 
@@ -178,10 +178,10 @@ export function spawnMapEncounters(map: WorldMap): {
       const gPos = { x: center.x + ox, y: center.y + oy };
       const guard = createEnemy('brute', 'rare', gPos, ['nova', 'juggernaut']);
       guard.name = 'Sovereign Oathguard';
-      guard.maxHp = Math.round(guard.maxHp * Math.pow(1.19, depth));
+      guard.maxHp = Math.round(guard.maxHp * Math.pow(1.16, depth) * 1.35);
       guard.hp = guard.maxHp;
-      guard.damage = Math.round(guard.damage * Math.pow(1.095, depth));
-      guard.damageReduction = 0.15;
+      guard.damage = Math.round(guard.damage * Math.pow(1.075, depth) * 1.15);
+      guard.damageReduction = 0.18;
       enemies.push(guard);
     }
 
@@ -205,18 +205,13 @@ export function spawnMapEncounters(map: WorldMap): {
     }
   };
 
-  const depth = Math.max(0, map.mapIndex - 1);
+  const depth = Math.max(0, (map.mode === 'descent' ? (map.descentDepth ?? map.mapIndex) : map.mapIndex) - 1);
   const mod = map.modSummary;
+  const modeScaling = getModeScaling(map, depth);
 
-  // Compound HP curve matches multiplicative player gear/enhancement growth
-  // (Floor 1 = 1.0x, Floor 6 = 2.39x, Floor 10 = 4.79x, Floor 20 = 27.3x)
-  const hpScale = Math.pow(1.19, depth) * mod.enemyHpMult;
-  // Controlled compound damage curve keeps hits scary without cheap one-shots
-  // (Floor 1 = 1.0x, Floor 6 = 1.57x, Floor 10 = 2.26x, Floor 20 = 5.61x)
-  const dmgScale = Math.pow(1.095, depth) * mod.enemyDamageMult;
-  // Subtle depth toughness (caps at 24%) + map mod reduction (e.g. Fortified +18%)
-  const baseDepthDr = Math.min(0.24, depth * 0.012);
-  const totalDr = Math.min(0.5, baseDepthDr + mod.enemyDamageReduction);
+  const hpScale = modeScaling.hpScale * mod.enemyHpMult;
+  const dmgScale = modeScaling.dmgScale * mod.enemyDamageMult;
+  const totalDr = Math.min(0.55, modeScaling.baseDr + mod.enemyDamageReduction);
   const packMult = 1 + mod.packSizeBonus / 100;
 
   // Helper to roll extra modifiers for Rare elites at deeper floors
@@ -351,13 +346,18 @@ export function spawnMapEncounters(map: WorldMap): {
     }
   }
 
-  // Apply unified compound depth + map modifier scaling cleanly once to every enemy
+  // Apply unified mode-aware depth + map modifier scaling, with heavy boss scaling
   for (const e of enemies) {
-    const tierExtraHp = e.tier === 'boss' ? 1.15 : e.tier === 'rare' ? 1.08 : 1.0;
+    const isBoss = e.tier === 'boss';
+    const isRare = e.tier === 'rare';
+    const tierExtraHp = isBoss ? modeScaling.bossHpMult : isRare ? 1.1 : 1.0;
+    const tierExtraDmg = isBoss ? modeScaling.bossDmgMult : isRare ? 1.04 : 1.0;
+    const tierExtraDr = isBoss ? modeScaling.bossExtraDr : 0;
+
     e.maxHp = Math.max(1, Math.round(e.maxHp * hpScale * tierExtraHp));
     e.hp = e.maxHp;
-    e.damage = Math.max(1, Math.round(e.damage * dmgScale));
-    e.damageReduction = totalDr;
+    e.damage = Math.max(1, Math.round(e.damage * dmgScale * tierExtraDmg));
+    e.damageReduction = Math.min(0.58, totalDr + tierExtraDr);
     if (mod.enemySpeedMult !== 1) {
       e.moveSpeed *= mod.enemySpeedMult;
       e.attackCooldown = Math.max(0.55, e.attackCooldown / mod.enemySpeedMult);
@@ -365,6 +365,56 @@ export function spawnMapEncounters(map: WorldMap): {
   }
 
   return { enemies, chests };
+}
+
+interface ModeScalingProfile {
+  hpScale: number;
+  dmgScale: number;
+  baseDr: number;
+  bossHpMult: number;
+  bossDmgMult: number;
+  bossExtraDr: number;
+}
+
+/**
+ * Mode-differentiated power scaling:
+ * - Campaign: gentle progression so Regions I–III stay approachable
+ * - Waystone: moderate T1–T16 endgame scaling
+ * - Sunken Descent: heavy exponential scaling for endless delves
+ * - Bosses: scaled significantly harder across all tracks
+ */
+function getModeScaling(map: WorldMap, depth: number): ModeScalingProfile {
+  if (map.mode === 'descent') {
+    return {
+      hpScale: Math.pow(1.27, depth),
+      dmgScale: Math.pow(1.125, depth),
+      baseDr: Math.min(0.36, depth * 0.022),
+      bossHpMult: 1.9,
+      bossDmgMult: 1.38,
+      bossExtraDr: 0.12,
+    };
+  }
+
+  if (map.mode === 'waystone') {
+    return {
+      hpScale: Math.pow(1.16, depth),
+      dmgScale: Math.pow(1.075, depth),
+      baseDr: Math.min(0.22, depth * 0.014),
+      bossHpMult: 1.75,
+      bossDmgMult: 1.32,
+      bossExtraDr: 0.12,
+    };
+  }
+
+  // Campaign Trail (Stages 1–6): light scaling for regular packs, tough region bosses
+  return {
+    hpScale: Math.pow(1.11, depth),
+    dmgScale: Math.pow(1.055, depth),
+    baseDr: Math.min(0.08, depth * 0.015),
+    bossHpMult: 1.45,
+    bossDmgMult: 1.22,
+    bossExtraDr: 0.08,
+  };
 }
 
 function findSpawnSpotNear(
