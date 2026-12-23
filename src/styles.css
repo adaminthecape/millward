@@ -3401,3 +3401,89 @@ kbd {
   font-size: 11px;
   color: #a7f3d0;
 }
+
+/* Phase 2: Shrine Buffs, Cursed Obelisk Ambush & Waypoint Fast Travel */
+.hud-buffs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.hud-buff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f5e6c8;
+  border-width: 1.5px;
+  border-style: solid;
+}
+
+.buff-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.buff-timer {
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-obelisk-banner {
+  margin-top: 6px;
+  padding: 6px 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #fecaca;
+  border-color: rgba(239, 68, 68, 0.85) !important;
+  background: rgba(69, 10, 10, 0.86) !important;
+}
+
+.obelisk-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 10px #ef4444;
+}
+
+.worldmap-node {
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  width: 140px;
+}
+
+.worldmap-node.can-travel {
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.worldmap-node.can-travel:hover,
+.worldmap-node.is-selected {
+  transform: translateY(-2px);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.45);
+}
+
+.wm-node-bottom {
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.wm-waypoint-pill {
+  color: #7dd3fc;
+}
+
+.wm-waypoint-locked {
+  color: #64748b;
+}

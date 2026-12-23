@@ -7,6 +7,7 @@ import type {
   MapProp,
   MapPropKind,
   SectorInfo,
+  ShrineKind,
   TileKind,
   Vec2,
   WorldMap,
@@ -526,6 +527,53 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
   // 9. Populate atmospheric non-blocking environmental props (braziers, rubble, moss, cracks, bones)
   const props = generateMapProps(tiles, noise, nodes, startTile, exitTile, region.palette.hazardStyle);
 
+  // 9b. Place interactive Shrines (2-3) and Cursed Obelisks (1-2) in interior chambers
+  const interiorNodes = nodes.filter((n) => !n.isStart && !n.isExit);
+  const shuffledInterior = [...interiorNodes].sort(() => Math.random() - 0.5);
+  const shrineKinds: ShrineKind[] = ['haste', 'frenzy', 'aegis', 'greed'].sort(
+    () => Math.random() - 0.5,
+  ) as ShrineKind[];
+  const shrines: Array<{ kind: ShrineKind; pos: Vec2 }> = [];
+  const obelisks: Array<{ pos: Vec2 }> = [];
+
+  const pickWalkableNear = (cx: number, cy: number): Vec2 | null => {
+    const baseX = Math.round(cx);
+    const baseY = Math.round(cy);
+    for (let r = 0; r <= 3; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const tx = baseX + dx;
+          const ty = baseY + dy;
+          if (tx < 2 || ty < 2 || tx >= width - 2 || ty >= height - 2) continue;
+          if (!isTileWalkable(tiles[ty][tx])) continue;
+          if (tx === startTile.x && ty === startTile.y) continue;
+          if (tx === exitTile.x && ty === exitTile.y) continue;
+          return { x: tx + 0.5, y: ty + 0.5 };
+        }
+      }
+    }
+    return null;
+  };
+
+  const targetShrines = Math.min(3, Math.max(2, Math.floor(interiorNodes.length / 4)));
+  const targetObelisks = Math.min(2, Math.max(1, Math.floor(interiorNodes.length / 6)));
+  let nodeCursor = 0;
+
+  for (let i = 0; i < targetShrines && nodeCursor < shuffledInterior.length; i++, nodeCursor++) {
+    const node = shuffledInterior[nodeCursor];
+    const spot = pickWalkableNear(node.cx, node.cy);
+    if (spot) {
+      shrines.push({ kind: shrineKinds[i % shrineKinds.length], pos: spot });
+    }
+  }
+  for (let i = 0; i < targetObelisks && nodeCursor < shuffledInterior.length; i++, nodeCursor++) {
+    const node = shuffledInterior[nodeCursor];
+    const spot = pickWalkableNear(node.cx, node.cy);
+    if (spot) {
+      obelisks.push({ pos: spot });
+    }
+  }
+
   // 10. Compute BFS sector distances for enemySpawner.ts
   const sectorDist = new Map<number, number>();
   const sQueue: number[] = [startNode.id];
@@ -589,6 +637,8 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
     noise,
     props,
     stations: [],
+    shrines,
+    obelisks,
     mapMods: rolled.mods,
     modSummary: rolled.summary,
     startTile,

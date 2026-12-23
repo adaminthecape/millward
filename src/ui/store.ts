@@ -6,6 +6,7 @@ import type {
   CurrencyId,
   EquipSlot,
   MapRunRecord,
+  OverworldZoneId,
   UiSnapshot,
 } from '../sim/types';
 import {
@@ -130,6 +131,7 @@ interface GameStore {
   closeStash: () => void;
   toggleWorldMap: () => void;
   closeWorldMap: () => void;
+  fastTravelToWaypoint: (zoneId: OverworldZoneId) => void;
   depositToStash: (itemId: string, tabIndex: number) => void;
   withdrawFromStash: (tabIndex: number, itemId: string) => void;
   closeNpcDialog: () => void;
@@ -244,6 +246,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   closeStash: () => gameEngine.closeStash(),
   toggleWorldMap: () => gameEngine.toggleWorldMap(),
   closeWorldMap: () => gameEngine.closeWorldMap(),
+  fastTravelToWaypoint: (zoneId) => gameEngine.fastTravelToWaypoint(zoneId),
   depositToStash: (itemId, tabIndex) => gameEngine.depositToStash(itemId, tabIndex),
   withdrawFromStash: (tabIndex, itemId) => gameEngine.withdrawFromStash(tabIndex, itemId),
   closeNpcDialog: () => gameEngine.closeNpcDialog(),

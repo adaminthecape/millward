@@ -17,7 +17,9 @@ import type {
   EquipmentItem,
   EquipSlot,
   GroundLoot,
+  ObeliskState,
   SanctuaryStation,
+  ShrineState,
   TileKind,
   Vec2,
   WorldMap,
@@ -112,6 +114,9 @@ export class IsoRenderer {
   private playerGearSignature: string | null = null;
   private enemyNodes = new Map<number, EnemyVisualNode>();
   private chestNodes = new Map<number, Graphics>();
+  private shrineNodes = new Map<number, Graphics>();
+  private obeliskNodes = new Map<number, Graphics>();
+  private waypointNode: Graphics | null = null;
   private lootNodes = new Map<number, { container: Container; bg: Graphics; label: Text }>();
   private textNodes = new Map<number, Text>();
 
@@ -235,6 +240,9 @@ export class IsoRenderer {
     }
     this.enemyNodes.clear();
     this.chestNodes.clear();
+    this.shrineNodes.clear();
+    this.obeliskNodes.clear();
+    this.waypointNode = null;
     this.ambientLightLayer.removeChildren();
     this.braziers = [];
     this.stationVisuals = [];
@@ -782,6 +790,42 @@ export class IsoRenderer {
       this.stationLabels.push(container);
     }
 
+    // Pass 7: Overworld Waypoint Pedestal (discoverable fast-travel landmark)
+    if (map.waypoint) {
+      const wp = map.waypoint;
+      const iso = tileToIso(wp.pos.x, wp.pos.y);
+      this.overworldBeacons.push({ iso, color: 0x38bdf8, radius: 28 });
+
+      const g = new Graphics();
+      g.position.set(iso.x, iso.y);
+      g.zIndex = isoDepth(wp.pos.x, wp.pos.y, 7);
+      this.entityLayer.addChild(g);
+      this.waypointNode = g;
+
+      const container = new Container();
+      const bg = new Graphics();
+      const title = new Text({
+        text: `✦ WAYPOINT · ${wp.name.toUpperCase()}`,
+        style: {
+          fontFamily: 'Cinzel, Georgia, serif',
+          fontSize: 10,
+          fontWeight: '700',
+          fill: '#bae6fd',
+        },
+      });
+      title.anchor.set(0.5);
+      const bw = title.width + 18;
+      const bh = title.height + 6;
+      bg.roundRect(-bw / 2, -bh / 2, bw, bh, 4)
+        .fill({ color: 0x08101c, alpha: 0.9 })
+        .stroke({ color: 0x38bdf8, width: 1.4, alpha: 0.9 });
+      container.addChild(bg);
+      container.addChild(title);
+      container.position.set(iso.x, iso.y - 54);
+      this.textLayer.addChild(container);
+      this.stationLabels.push(container);
+    }
+
     this.builtMapId = map.id;
   }
 
@@ -1046,6 +1090,72 @@ export class IsoRenderer {
         g.destroy();
         this.chestNodes.delete(id);
       }
+    }
+
+    // Sync Shrines (viewport-culled)
+    const activeShrineIds = new Set<number>();
+    for (const shrine of engine.shrines) {
+      activeShrineIds.add(shrine.id);
+      const sIso = tileToIso(shrine.pos.x, shrine.pos.y);
+      const inView =
+        sIso.x >= viewMinX && sIso.x <= viewMaxX && sIso.y >= viewMinY && sIso.y <= viewMaxY;
+      let g = this.shrineNodes.get(shrine.id);
+      if (!inView) {
+        if (g) g.visible = false;
+        continue;
+      }
+      if (!g) {
+        g = new Graphics();
+        this.entityLayer.addChild(g);
+        this.shrineNodes.set(shrine.id, g);
+      }
+      g.visible = true;
+      g.position.set(sIso.x, sIso.y);
+      g.zIndex = isoDepth(shrine.pos.x, shrine.pos.y, 7);
+      this.drawShrine(g, shrine);
+    }
+    for (const [id, g] of this.shrineNodes) {
+      if (!activeShrineIds.has(id)) {
+        this.entityLayer.removeChild(g);
+        g.destroy();
+        this.shrineNodes.delete(id);
+      }
+    }
+
+    // Sync Cursed Obelisks (viewport-culled)
+    const activeObeliskIds = new Set<number>();
+    for (const obelisk of engine.obelisks) {
+      activeObeliskIds.add(obelisk.id);
+      const oIso = tileToIso(obelisk.pos.x, obelisk.pos.y);
+      const inView =
+        oIso.x >= viewMinX && oIso.x <= viewMaxX && oIso.y >= viewMinY && oIso.y <= viewMaxY;
+      let g = this.obeliskNodes.get(obelisk.id);
+      if (!inView) {
+        if (g) g.visible = false;
+        continue;
+      }
+      if (!g) {
+        g = new Graphics();
+        this.entityLayer.addChild(g);
+        this.obeliskNodes.set(obelisk.id, g);
+      }
+      g.visible = true;
+      g.position.set(oIso.x, oIso.y);
+      g.zIndex = isoDepth(obelisk.pos.x, obelisk.pos.y, 8);
+      this.drawObelisk(g, obelisk);
+    }
+    for (const [id, g] of this.obeliskNodes) {
+      if (!activeObeliskIds.has(id)) {
+        this.entityLayer.removeChild(g);
+        g.destroy();
+        this.obeliskNodes.delete(id);
+      }
+    }
+
+    // Sync Overworld Waypoint Pedestal state (lit once discovered)
+    if (this.waypointNode && engine.map.waypoint) {
+      const discovered = engine.discoveredWaypoints.has(engine.map.waypoint.zoneId);
+      this.drawWaypoint(this.waypointNode, discovered);
     }
 
     // Sync enemy visuals (viewport-culled so offscreen monsters on 4x maps cost zero render work)
@@ -1474,5 +1584,77 @@ export class IsoRenderer {
     g.poly([-12, -14 + lidOffset, 0, -20 + lidOffset, 12, -14 + lidOffset, 0, -8 + lidOffset])
       .fill(chest.opened ? 0x1a1715 : trim)
       .stroke({ color: 0x1c140d, width: 1.2 });
+  }
+
+  private drawShrine(g: Graphics, shrine: ShrineState): void {
+    g.clear();
+    const color =
+      shrine.kind === 'haste'
+        ? 0x34d399
+        : shrine.kind === 'frenzy'
+          ? 0xf87171
+          : shrine.kind === 'aegis'
+            ? 0x60a5fa
+            : 0xfacc15;
+    const pulse = 0.86 + Math.sin(this.elapsed * 3.8 + shrine.id) * 0.14;
+    const bob = shrine.used ? 0 : Math.sin(this.elapsed * 3.2 + shrine.id) * 3;
+
+    g.ellipse(0, 4, 22, 11).fill({ color: 0x000000, alpha: 0.45 });
+    if (!shrine.used) {
+      g.ellipse(0, 2, 26 * pulse, 13 * pulse)
+        .fill({ color, alpha: 0.16 })
+        .stroke({ color, width: 1.6, alpha: 0.85 });
+    }
+    // Stone altar base
+    g.poly([-14, 2, 0, 8, 14, 2, 11, -14, 0, -9, -11, -14])
+      .fill(0x3f434e)
+      .stroke({ color: 0x0b0c10, width: 1.6 });
+    // Floating crystal / lantern
+    g.poly([0, -40 + bob, 9, -27 + bob, 0, -15 + bob, -9, -27 + bob])
+      .fill(shrine.used ? 0x2b2f38 : color)
+      .stroke({ color: shrine.used ? 0x475569 : 0xffffff, width: 1.4, alpha: shrine.used ? 0.6 : 0.9 });
+  }
+
+  private drawObelisk(g: Graphics, obelisk: ObeliskState): void {
+    g.clear();
+    const isActive = obelisk.status === 'active';
+    const isDone = obelisk.status === 'completed';
+    const runeColor = isDone ? 0x94a3b8 : isActive ? 0xfb923c : 0xef4444;
+    const pulse = 0.85 + Math.sin(this.elapsed * (isActive ? 8.5 : 3.2) + obelisk.id) * 0.18;
+
+    g.ellipse(0, 4, 24, 12).fill({ color: 0x000000, alpha: 0.5 });
+    if (!isDone) {
+      g.ellipse(0, 2, (isActive ? 36 : 26) * pulse, (isActive ? 18 : 13) * pulse)
+        .fill({ color: runeColor, alpha: isActive ? 0.24 : 0.14 })
+        .stroke({ color: runeColor, width: isActive ? 2.4 : 1.6, alpha: 0.9 });
+    }
+    // Jagged dark-obsidian obelisk
+    g.poly([-12, 2, 0, 7, 12, 2, 8, -46, 0, -60, -8, -46])
+      .fill(0x1f1924)
+      .stroke({ color: isDone ? 0x475569 : runeColor, width: 1.8 });
+    g.poly([-12, 2, 0, 7, 0, -60, -8, -46]).fill(0x2d2336);
+    // Glowing rune sigil
+    if (!isDone) {
+      g.poly([0, -42, 4.5, -28, 0, -16, -4.5, -28]).fill(runeColor);
+    }
+  }
+
+  private drawWaypoint(g: Graphics, discovered: boolean): void {
+    g.clear();
+    const pulse = 0.88 + Math.sin(this.elapsed * 3.0) * 0.12;
+    g.ellipse(0, 2, 28, 14).fill({ color: 0x000000, alpha: 0.45 });
+    g.ellipse(0, 0, 24, 12)
+      .fill(0x283244)
+      .stroke({ color: discovered ? 0x38bdf8 : 0x64748b, width: 2 });
+    if (discovered) {
+      g.ellipse(0, -1, 18 * pulse, 9 * pulse)
+        .fill({ color: 0x38bdf8, alpha: 0.28 })
+        .stroke({ color: 0xbae6fd, width: 1.6, alpha: 0.9 });
+      g.poly([0, -34, 6, -18, 0, -8, -6, -18])
+        .fill({ color: 0x38bdf8, alpha: 0.78 })
+        .stroke({ color: 0xe0f2fe, width: 1.2 });
+    } else {
+      g.ellipse(0, -1, 15, 7.5).stroke({ color: 0x475569, width: 1.2, alpha: 0.7 });
+    }
   }
 }

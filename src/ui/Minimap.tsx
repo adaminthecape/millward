@@ -146,6 +146,68 @@ function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): voi
     ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
   }
 
+  // Draw discovered unused Shrines (colored diamonds)
+  for (const shrine of gameEngine.shrines) {
+    if (shrine.used) continue;
+    const tx = Math.floor(shrine.pos.x);
+    const ty = Math.floor(shrine.pos.y);
+    if (!explored[ty]?.[tx]) continue;
+    const p = toMini(shrine.pos.x, shrine.pos.y);
+    ctx.fillStyle =
+      shrine.kind === 'haste'
+        ? '#34d399'
+        : shrine.kind === 'frenzy'
+          ? '#f87171'
+          : shrine.kind === 'aegis'
+            ? '#60a5fa'
+            : '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - 4);
+    ctx.lineTo(p.x + 3.5, p.y);
+    ctx.lineTo(p.x, p.y + 4);
+    ctx.lineTo(p.x - 3.5, p.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Draw discovered Cursed Obelisks (crimson markers)
+  for (const obelisk of gameEngine.obelisks) {
+    if (obelisk.status === 'completed') continue;
+    const tx = Math.floor(obelisk.pos.x);
+    const ty = Math.floor(obelisk.pos.y);
+    if (!explored[ty]?.[tx]) continue;
+    const p = toMini(obelisk.pos.x, obelisk.pos.y);
+    ctx.fillStyle = obelisk.status === 'active' ? '#fb923c' : '#ef4444';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - 4.5);
+    ctx.lineTo(p.x + 4, p.y + 3);
+    ctx.lineTo(p.x - 4, p.y + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Draw Overworld Waypoint Pedestal (sky-blue ring)
+  if (map.waypoint) {
+    const wp = map.waypoint;
+    const tx = Math.floor(wp.pos.x);
+    const ty = Math.floor(wp.pos.y);
+    if (explored[ty]?.[tx] || gameEngine.discoveredWaypoints.has(wp.zoneId)) {
+      const p = toMini(wp.pos.x, wp.pos.y);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4.4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#bae6fd';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   // Draw nearby Rare Elites (bright yellow dots) & Magic enemies (blue)
   for (const enemy of gameEngine.enemies) {
     if (enemy.hp <= 0) continue;

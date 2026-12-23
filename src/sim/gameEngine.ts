@@ -14,7 +14,7 @@ import {
 import { CLASS_BY_ID } from './data/classes';
 import { getRegionForMapIndex } from './data/regions';
 import { updateEnemies } from './entities/enemyAi';
-import { spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
+import { createEnemy, spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
 import { applyCurrencyToItem } from './items/crafting';
 import { CURRENCY_BY_ID, CURRENCY_MAX_STACK } from './items/itemData';
 import { computePlayerBuild } from './items/itemStats';
@@ -31,6 +31,7 @@ import {
   generateWaystone,
 } from './items/waystones';
 import type {
+  ActiveBuff,
   AoEZoneState,
   BossFragmentId,
   BossFragmentPouch,
@@ -40,6 +41,7 @@ import type {
   CurrencyId,
   CurrencyPouch,
   DungeonEntrance,
+  EnemyArchetype,
   EnemyState,
   EquipmentItem,
   EquipSlot,
@@ -51,11 +53,14 @@ import type {
   OnboardingProgress,
   MapRunOutcome,
   MapRunRecord,
+  ObeliskState,
   OverworldZoneId,
   ParticleState,
   PlayerState,
   ProjectileState,
   SanctuaryStation,
+  ShrineKind,
+  ShrineState,
   SkillSlotKey,
   UiEnemyTarget,
   UiSkillState,
@@ -83,6 +88,40 @@ const SLOT_GLYPHS: Record<SkillSlotKey, { keyLabel: string; xboxLabel: string }>
   dash: { keyLabel: 'Space', xboxLabel: 'B' },
 };
 
+const SHRINE_META: Record<
+  ShrineKind,
+  { name: string; description: string; color: string; hexColor: number; duration: number }
+> = {
+  haste: {
+    name: 'Shrine of Haste',
+    description: '+32% Speed · -28% Cooldowns',
+    color: '#34d399',
+    hexColor: 0x34d399,
+    duration: 25,
+  },
+  frenzy: {
+    name: 'Shrine of Frenzy',
+    description: '+38% Power',
+    color: '#f87171',
+    hexColor: 0xf87171,
+    duration: 25,
+  },
+  aegis: {
+    name: 'Shrine of Aegis',
+    description: '+100% Armor · +45% Heal',
+    color: '#60a5fa',
+    hexColor: 0x60a5fa,
+    duration: 25,
+  },
+  greed: {
+    name: 'Shrine of Greed',
+    description: '+85% Loot & Currency Luck',
+    color: '#facc15',
+    hexColor: 0xfacc15,
+    duration: 30,
+  },
+};
+
 export type SnapshotListener = (snapshot: UiSnapshot) => void;
 
 function normalizeAngleDiff(a: number, b: number): number {
@@ -106,6 +145,9 @@ export class GameEngine {
   enemies: EnemyState[] = [];
   enemiesTotal = 0;
   chests: ChestState[] = [];
+  shrines: ShrineState[] = [];
+  obelisks: ObeliskState[] = [];
+  activeBuffs: ActiveBuff[] = [];
   groundLoot: GroundLoot[] = [];
   explored: boolean[][] = [];
   projectiles: ProjectileState[] = [];
@@ -158,6 +200,7 @@ export class GameEngine {
   private zoneTransitionCooldown = 0;
   private overworldExplored = new Map<string, string>();
   private discoveredOverworldZones = new Set<OverworldZoneId>(['havenbrook']);
+  discoveredWaypoints = new Set<OverworldZoneId>(['havenbrook']);
   private overworldReturnPoint: { zoneId: OverworldZoneId; pos: Vec2 } | null = null;
   private sanctuaryReturnPoint: { zoneId: OverworldZoneId; zoneName: string; pos: Vec2 } | null =
     null;
@@ -338,6 +381,7 @@ export class GameEngine {
         this.map.mode === 'overworld' ? (this.map.overworldZoneId ?? null) : null,
       overworldExplored: overworldExploredObj,
       discoveredOverworldZones: Array.from(this.discoveredOverworldZones),
+      discoveredWaypoints: Array.from(this.discoveredWaypoints),
       onboarding: cloneOnboarding(this.onboarding),
     };
   }
@@ -407,6 +451,11 @@ export class GameEngine {
         ? save.discoveredOverworldZones
         : ['havenbrook'],
     );
+    this.discoveredWaypoints = new Set<OverworldZoneId>(
+      save.discoveredWaypoints && save.discoveredWaypoints.length > 0
+        ? save.discoveredWaypoints
+        : ['havenbrook'],
+    );
     this.overworldReturnPoint = null;
     this.dockCollapsed = false;
     this.dockControllerFocused = false;
@@ -474,6 +523,8 @@ export class GameEngine {
       this.player.xp = 0;
       this.overworldExplored.clear();
       this.discoveredOverworldZones = new Set<OverworldZoneId>(['havenbrook']);
+      this.discoveredWaypoints = new Set<OverworldZoneId>(['havenbrook']);
+      this.activeBuffs = [];
       this.overworldReturnPoint = null;
       this.dockCollapsed = false;
       this.dockControllerFocused = false;
@@ -512,6 +563,7 @@ export class GameEngine {
     this.recomputePlayerStats(true);
     this.enemies = [];
     this.chests = [];
+    this.initMapPois();
     this.groundLoot = [];
     this.enemiesTotal = 0;
     this.initFogOfWar();
@@ -569,6 +621,7 @@ export class GameEngine {
       opened: false,
       tier: c.tier,
     }));
+    this.initMapPois();
     this.groundLoot = [];
     this.enemiesTotal = this.enemies.length;
     this.initFogOfWar();
@@ -612,6 +665,7 @@ export class GameEngine {
     const encounters = spawnMapEncounters(this.map);
     this.enemies = encounters.enemies;
     this.chests = encounters.chests;
+    this.initMapPois();
     this.groundLoot = [];
     this.enemiesTotal = this.enemies.length;
     this.initFogOfWar();
@@ -1090,11 +1144,31 @@ export class GameEngine {
       power: cls.baseStats.power + levelBonusPower,
     };
     const build = computePlayerBuild(scaledClassBase, this.equipped);
-    this.modifiers = build.modifiers;
-    this.player.maxHp = build.stats.maxHp;
-    this.player.armor = build.stats.armor;
-    this.player.power = build.stats.power;
-    this.player.moveSpeed = build.stats.moveSpeed;
+    this.modifiers = { ...build.modifiers };
+    let maxHp = build.stats.maxHp;
+    let armor = build.stats.armor;
+    let power = build.stats.power;
+    let moveSpeed = build.stats.moveSpeed;
+
+    // Layer active Shrine buffs
+    for (const buff of this.activeBuffs) {
+      if (buff.remaining <= 0) continue;
+      if (buff.kind === 'haste') {
+        moveSpeed *= 1.32;
+        this.modifiers.cooldownMultiplier *= 0.72;
+      } else if (buff.kind === 'frenzy') {
+        power = Math.round(power * 1.38);
+      } else if (buff.kind === 'aegis') {
+        armor = Math.round(armor * 2.0);
+      } else if (buff.kind === 'greed') {
+        this.modifiers.lootRarityBonus += 85;
+      }
+    }
+
+    this.player.maxHp = maxHp;
+    this.player.armor = armor;
+    this.player.power = power;
+    this.player.moveSpeed = moveSpeed;
     if (refillHp) {
       this.player.hp = this.player.maxHp;
     } else if (this.player.maxHp > prevMaxHp) {
@@ -1456,7 +1530,7 @@ export class GameEngine {
         return;
       }
 
-      // Interact: Sanctuary stations -> NPCs -> Overworld dungeon entrances -> ground loot -> chest -> NW portal
+      // Interact: Sanctuary stations -> NPCs -> Overworld dungeon entrances -> Shrines -> Obelisks -> Waypoint -> ground loot -> chest -> NW portal
       if (intent.interactPressed) {
         const station = this.findNearestStation(2.6);
         if (station) {
@@ -1471,6 +1545,22 @@ export class GameEngine {
         const entrance = this.findNearestDungeonEntrance(2.6);
         if (entrance) {
           this.activateDungeonEntrance(entrance);
+          return;
+        }
+        const shrine = this.findNearestUnusedShrine(2.6);
+        if (shrine) {
+          this.activateShrine(shrine);
+          return;
+        }
+        const obelisk = this.findNearestIdleObelisk(2.8);
+        if (obelisk) {
+          this.activateObelisk(obelisk);
+          return;
+        }
+        if (this.isNearWaypoint(2.8)) {
+          this.discoverCurrentWaypoint(true);
+          this.showWorldMap = true;
+          this.emitSnapshot();
           return;
         }
         const nearLoot = this.findNearestLoot(2.4);
@@ -1517,6 +1607,41 @@ export class GameEngine {
         );
         if (clickedEntrance) {
           this.activateDungeonEntrance(clickedEntrance);
+          return;
+        }
+        const clickedShrine = this.shrines.find(
+          (s) =>
+            !s.used &&
+            Math.hypot(s.pos.x - intent.clickMoveWorldPos!.x, s.pos.y - intent.clickMoveWorldPos!.y) <
+              1.6 &&
+            Math.hypot(s.pos.x - this.player.pos.x, s.pos.y - this.player.pos.y) < 3.6,
+        );
+        if (clickedShrine) {
+          this.activateShrine(clickedShrine);
+          return;
+        }
+        const clickedObelisk = this.obelisks.find(
+          (o) =>
+            o.status === 'idle' &&
+            Math.hypot(o.pos.x - intent.clickMoveWorldPos!.x, o.pos.y - intent.clickMoveWorldPos!.y) <
+              1.6 &&
+            Math.hypot(o.pos.x - this.player.pos.x, o.pos.y - this.player.pos.y) < 3.8,
+        );
+        if (clickedObelisk) {
+          this.activateObelisk(clickedObelisk);
+          return;
+        }
+        if (
+          this.map.waypoint &&
+          Math.hypot(
+            this.map.waypoint.pos.x - intent.clickMoveWorldPos.x,
+            this.map.waypoint.pos.y - intent.clickMoveWorldPos.y,
+          ) < 1.8 &&
+          this.isNearWaypoint(3.8)
+        ) {
+          this.discoverCurrentWaypoint(true);
+          this.showWorldMap = true;
+          this.emitSnapshot();
           return;
         }
         const clickedLoot = this.groundLoot.find(
@@ -1574,6 +1699,9 @@ export class GameEngine {
 
       this.updateMovement(clampedDt, intent);
       this.revealFogAround(this.player.pos, 8.0);
+      this.updateActiveBuffs(clampedDt);
+      this.updateObeliskEvents(clampedDt);
+      this.discoverCurrentWaypoint(false);
       if (this.checkZoneExitTransitions()) {
         return;
       }
@@ -2632,6 +2760,286 @@ export class GameEngine {
     return { label: '', allowsSanctuaryReturn: false };
   }
 
+  private initMapPois(): void {
+    this.shrines = (this.map.shrines ?? []).map((s) => ({
+      id: this.allocateId(),
+      kind: s.kind,
+      name: SHRINE_META[s.kind].name,
+      pos: { x: s.pos.x, y: s.pos.y },
+      used: false,
+    }));
+    this.obelisks = (this.map.obelisks ?? []).map((o) => ({
+      id: this.allocateId(),
+      pos: { x: o.pos.x, y: o.pos.y },
+      status: 'idle',
+      elapsed: 0,
+      wave2Spawned: false,
+      enemyIds: [],
+    }));
+  }
+
+  private findNearestUnusedShrine(maxDist: number): ShrineState | null {
+    let best: ShrineState | null = null;
+    let bestDist = maxDist;
+    for (const s of this.shrines) {
+      if (s.used) continue;
+      const d = Math.hypot(s.pos.x - this.player.pos.x, s.pos.y - this.player.pos.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  private findNearestIdleObelisk(maxDist: number): ObeliskState | null {
+    let best: ObeliskState | null = null;
+    let bestDist = maxDist;
+    for (const o of this.obelisks) {
+      if (o.status !== 'idle') continue;
+      const d = Math.hypot(o.pos.x - this.player.pos.x, o.pos.y - this.player.pos.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = o;
+      }
+    }
+    return best;
+  }
+
+  private isNearWaypoint(maxDist: number): boolean {
+    const wp = this.map.waypoint;
+    if (!wp) return false;
+    return Math.hypot(wp.pos.x - this.player.pos.x, wp.pos.y - this.player.pos.y) <= maxDist;
+  }
+
+  private activateShrine(shrine: ShrineState): void {
+    shrine.used = true;
+    const meta = SHRINE_META[shrine.kind];
+    const existing = this.activeBuffs.find((b) => b.kind === shrine.kind);
+    if (existing) {
+      existing.remaining = meta.duration;
+      existing.duration = meta.duration;
+    } else {
+      this.activeBuffs.push({
+        kind: shrine.kind,
+        name: meta.name,
+        description: meta.description,
+        color: meta.color,
+        remaining: meta.duration,
+        duration: meta.duration,
+      });
+    }
+    this.recomputePlayerStats(false);
+    if (shrine.kind === 'aegis') {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.45));
+    }
+    this.particles.push(...createBurstParticles(shrine.pos, meta.hexColor, 26, 4.8));
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: shrine.pos.x, y: shrine.pos.y },
+      text: `${meta.name}!`,
+      color: meta.color,
+      age: 0,
+      maxAge: 1.5,
+      scale: 1.25,
+    });
+    sfx.playCraft(true);
+    this.emitSnapshot();
+  }
+
+  private updateActiveBuffs(dt: number): void {
+    if (this.activeBuffs.length === 0) return;
+    let expired = false;
+    for (let i = this.activeBuffs.length - 1; i >= 0; i--) {
+      this.activeBuffs[i].remaining -= dt;
+      if (this.activeBuffs[i].remaining <= 0) {
+        this.activeBuffs.splice(i, 1);
+        expired = true;
+      }
+    }
+    if (expired) {
+      this.recomputePlayerStats(false);
+    }
+  }
+
+  private spawnObeliskWave(obelisk: ObeliskState, wave: 1 | 2): void {
+    const depth = Math.max(0, this.map.mapIndex - 1);
+    const hpScale = Math.pow(1.14, depth);
+    const dmgScale = Math.pow(1.07, depth);
+    const pool: EnemyArchetype[] =
+      this.map.regionIndex === 2
+        ? ['hound', 'cultist', 'brute']
+        : this.map.regionIndex === 1
+          ? ['skitter', 'cultist', 'golem']
+          : ['shambler', 'archer', 'hound'];
+
+    const count = wave === 1 ? 4 : 4;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + (wave === 2 ? 0.5 : 0);
+      const dist = 3.2 + (i % 2) * 1.1;
+      let sx = obelisk.pos.x + Math.cos(ang) * dist;
+      let sy = obelisk.pos.y + Math.sin(ang) * dist;
+      if (!isCellWalkable(this.map, Math.floor(sx), Math.floor(sy))) {
+        sx = obelisk.pos.x;
+        sy = obelisk.pos.y;
+      }
+      const isRare = wave === 2 && i === 0;
+      const arch = isRare ? pool[pool.length - 1] : pool[i % pool.length];
+      const tier = isRare ? 'rare' : wave === 2 && i === 1 ? 'magic' : 'normal';
+      const mods = isRare ? (['swift', 'nova'] as const) : [];
+      const enemy = createEnemy(arch, tier, { x: sx, y: sy }, [...mods]);
+      if (isRare) {
+        enemy.name = `Obelisk Warden`;
+      }
+      enemy.maxHp = Math.round(enemy.maxHp * hpScale);
+      enemy.hp = enemy.maxHp;
+      enemy.damage = Math.round(enemy.damage * dmgScale);
+      enemy.alerted = true;
+      this.enemies.push(enemy);
+      this.enemiesTotal += 1;
+      obelisk.enemyIds.push(enemy.id);
+      this.particles.push(...createBurstParticles(enemy.pos, 0xef4444, 10, 3.2));
+    }
+  }
+
+  private activateObelisk(obelisk: ObeliskState): void {
+    obelisk.status = 'active';
+    obelisk.elapsed = 0;
+    obelisk.wave2Spawned = false;
+    obelisk.enemyIds = [];
+    this.screenShake = Math.max(this.screenShake, 0.4);
+    this.particles.push(...createBurstParticles(obelisk.pos, 0xef4444, 28, 5.2));
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: obelisk.pos.x, y: obelisk.pos.y },
+      text: 'Cursed Ambush! Wave 1',
+      color: '#f87171',
+      age: 0,
+      maxAge: 1.6,
+      scale: 1.3,
+    });
+    sfx.playPortal();
+    this.spawnObeliskWave(obelisk, 1);
+    this.emitSnapshot();
+  }
+
+  private updateObeliskEvents(dt: number): void {
+    for (const obelisk of this.obelisks) {
+      if (obelisk.status !== 'active') continue;
+      obelisk.elapsed += dt;
+
+      const aliveSet = new Set(this.enemies.filter((e) => e.hp > 0).map((e) => e.id));
+      const aliveCount = obelisk.enemyIds.filter((id) => aliveSet.has(id)).length;
+
+      if (!obelisk.wave2Spawned && (obelisk.elapsed >= 4.5 || aliveCount === 0)) {
+        obelisk.wave2Spawned = true;
+        this.spawnObeliskWave(obelisk, 2);
+        this.floatingTexts.push({
+          id: this.allocateId(),
+          pos: { x: obelisk.pos.x, y: obelisk.pos.y },
+          text: 'Wave 2 · Warden Approaches!',
+          color: '#fb923c',
+          age: 0,
+          maxAge: 1.5,
+          scale: 1.25,
+        });
+        this.emitSnapshot();
+        continue;
+      }
+
+      if (obelisk.wave2Spawned && aliveCount === 0) {
+        obelisk.status = 'completed';
+        this.particles.push(...createBurstParticles(obelisk.pos, 0xfacc15, 36, 5.6));
+        this.screenShake = Math.max(this.screenShake, 0.45);
+        this.floatingTexts.push({
+          id: this.allocateId(),
+          pos: { x: obelisk.pos.x, y: obelisk.pos.y },
+          text: 'Obelisk Cleansed!',
+          color: '#fde047',
+          age: 0,
+          maxAge: 1.8,
+          scale: 1.35,
+        });
+        sfx.playLootDrop(true);
+
+        // Reward shower: 2-3 currencies + guaranteed Rare/Unique gear
+        const curDrops = 2 + (Math.random() < 0.45 ? 1 : 0);
+        for (let i = 0; i < curDrops; i++) {
+          const ang = (i / curDrops) * Math.PI * 2;
+          const curId = rollRandomCurrency();
+          this.groundLoot.push({
+            id: this.allocateId(),
+            pos: {
+              x: obelisk.pos.x + Math.cos(ang) * 1.1,
+              y: obelisk.pos.y + Math.sin(ang) * 1.1,
+            },
+            kind: 'currency',
+            currencyId: curId,
+            amount: 1,
+            age: 0,
+          });
+        }
+        const gear = generateEquipmentItem(
+          this.map.mapIndex + 1,
+          Math.random() < 0.14 ? 'unique' : 'rare',
+          this.modifiers.lootRarityBonus + 80,
+        );
+        this.groundLoot.push({
+          id: this.allocateId(),
+          pos: { x: obelisk.pos.x + 0.4, y: obelisk.pos.y + 0.9 },
+          kind: 'equipment',
+          item: gear,
+          age: 0,
+        });
+        this.emitSnapshot();
+      }
+    }
+  }
+
+  private discoverCurrentWaypoint(forceNotify: boolean): void {
+    const wp = this.map.waypoint;
+    if (!wp) return;
+    if (this.discoveredWaypoints.has(wp.zoneId)) return;
+    const dist = Math.hypot(wp.pos.x - this.player.pos.x, wp.pos.y - this.player.pos.y);
+    if (!forceNotify && dist > 6.0) return;
+    this.discoveredWaypoints.add(wp.zoneId);
+    this.particles.push(...createBurstParticles(wp.pos, 0x38bdf8, 28, 4.8));
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: wp.pos.x, y: wp.pos.y },
+      text: `Waypoint Discovered: ${wp.name}`,
+      color: '#38bdf8',
+      age: 0,
+      maxAge: 2.0,
+      scale: 1.25,
+    });
+    sfx.playPortal();
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
+  fastTravelToWaypoint(zoneId: OverworldZoneId): void {
+    if (!this.discoveredWaypoints.has(zoneId)) return;
+    const def = OVERWORLD_ZONES[zoneId];
+    if (!def) return;
+    const built = def.buildMap();
+    const wpPos = built.waypoint
+      ? { x: built.waypoint.pos.x, y: built.waypoint.pos.y + 1.8 }
+      : def.defaultSpawn;
+    this.enterOverworldZone(zoneId, wpPos, true);
+    sfx.playPortal();
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: this.player.pos.x, y: this.player.pos.y },
+      text: `Arrived at ${def.name}`,
+      color: '#7dd3fc',
+      age: 0,
+      maxAge: 1.5,
+      scale: 1.2,
+    });
+    this.emitSnapshot();
+  }
+
   getSnapshot(): UiSnapshot {
     const cls = CLASS_BY_ID[this.player.classId];
     const skills: UiSkillState[] = SLOT_ORDER.map((slot) => {
@@ -2707,6 +3115,32 @@ export class GameEngine {
       currentOverworldZoneId:
         this.map.mode === 'overworld' ? (this.map.overworldZoneId ?? null) : null,
       discoveredOverworldZones: Array.from(this.discoveredOverworldZones),
+      discoveredWaypoints: Array.from(this.discoveredWaypoints),
+      activeBuffs: this.activeBuffs.map((b) => ({ ...b })),
+      nearShrine: (() => {
+        const s = this.findNearestUnusedShrine(2.6);
+        return s ? { id: s.id, kind: s.kind, name: s.name } : null;
+      })(),
+      nearObelisk: (() => {
+        const o = this.findNearestIdleObelisk(2.8);
+        return o ? { id: o.id } : null;
+      })(),
+      nearWaypoint: (() => {
+        const wp = this.map.waypoint;
+        if (!wp || !this.isNearWaypoint(2.8)) return null;
+        return {
+          zoneId: wp.zoneId,
+          name: wp.name,
+          discovered: this.discoveredWaypoints.has(wp.zoneId),
+        };
+      })(),
+      activeObeliskEvent: (() => {
+        const active = this.obelisks.find((o) => o.status === 'active');
+        if (!active) return null;
+        const aliveIds = new Set(this.enemies.filter((e) => e.hp > 0).map((e) => e.id));
+        const remainingEnemies = active.enemyIds.filter((id) => aliveIds.has(id)).length;
+        return { remainingEnemies, wave: active.wave2Spawned ? 2 : 1 };
+      })(),
       nearStation,
       nearNpc: this.findNearestNpc(2.6),
       nearDungeonEntrance: this.findNearestDungeonEntrance(2.6),

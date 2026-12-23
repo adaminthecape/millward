@@ -270,6 +270,40 @@ export interface OverworldCacheDef {
   tier: 'standard' | 'ornate';
 }
 
+export type ShrineKind = 'haste' | 'frenzy' | 'aegis' | 'greed';
+
+export interface ShrineState {
+  id: number;
+  kind: ShrineKind;
+  name: string;
+  pos: Vec2;
+  used: boolean;
+}
+
+export interface ActiveBuff {
+  kind: ShrineKind;
+  name: string;
+  description: string;
+  color: string;
+  remaining: number;
+  duration: number;
+}
+
+export interface ObeliskState {
+  id: number;
+  pos: Vec2;
+  status: 'idle' | 'active' | 'completed';
+  elapsed: number;
+  wave2Spawned: boolean;
+  enemyIds: number[];
+}
+
+export interface WaypointDef {
+  zoneId: OverworldZoneId;
+  name: string;
+  pos: Vec2;
+}
+
 export type SanctuaryStationId =
   | 'waygate'
   | 'forge'
@@ -448,6 +482,12 @@ export interface WorldMap {
   overworldCamps?: OverworldCampDef[];
   /** Hidden treasure caches tucked in off-road Overworld clearings */
   overworldCaches?: OverworldCacheDef[];
+  /** Interactive buff Shrines placed in dungeons & overworld zones */
+  shrines?: Array<{ kind: ShrineKind; pos: Vec2 }>;
+  /** Interactive Cursed Obelisks (ambush event POIs) */
+  obelisks?: Array<{ pos: Vec2 }>;
+  /** Discoverable fast-travel Waypoint in Overworld zones */
+  waypoint?: WaypointDef;
   /** PoE-style randomized map-level modifiers active on this floor */
   mapMods: MapModifier[];
   /** Aggregated numerical effects & reward bonuses from mapMods */
@@ -714,6 +754,12 @@ export interface UiSnapshot {
   waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle';
   currentOverworldZoneId: OverworldZoneId | null;
   discoveredOverworldZones: OverworldZoneId[];
+  discoveredWaypoints: OverworldZoneId[];
+  activeBuffs: ActiveBuff[];
+  nearShrine: { id: number; kind: ShrineKind; name: string } | null;
+  nearObelisk: { id: number } | null;
+  nearWaypoint: { zoneId: OverworldZoneId; name: string; discovered: boolean } | null;
+  activeObeliskEvent: { remainingEnemies: number; wave: number } | null;
   nearStation: SanctuaryStation | null;
   nearNpc: WorldNpc | null;
   nearDungeonEntrance: DungeonEntrance | null;

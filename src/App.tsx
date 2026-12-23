@@ -60,6 +60,7 @@ export function App() {
   const closeStash = useGameStore((s) => s.closeStash);
   const toggleWorldMap = useGameStore((s) => s.toggleWorldMap);
   const closeWorldMap = useGameStore((s) => s.closeWorldMap);
+  const fastTravelToWaypoint = useGameStore((s) => s.fastTravelToWaypoint);
   const depositToStash = useGameStore((s) => s.depositToStash);
   const withdrawFromStash = useGameStore((s) => s.withdrawFromStash);
   const closeNpcDialog = useGameStore((s) => s.closeNpcDialog);
@@ -158,6 +159,8 @@ export function App() {
           const nav = input.pollMenuNav(dt);
           if (nav.cancel || nav.toggleInventory) {
             gameEngine.closeWorldMap();
+          } else if (nav.left || nav.right || nav.up || nav.down || nav.confirm) {
+            window.dispatchEvent(new CustomEvent('millward:worldmap-nav', { detail: nav }));
           }
         } else if (gameEngine.isNpcDialogOpen()) {
           const nav = input.pollMenuNav(dt);
@@ -375,6 +378,7 @@ export function App() {
           onCloseStash={closeStash}
           onToggleWorldMap={toggleWorldMap}
           onCloseWorldMap={closeWorldMap}
+          onFastTravelWaypoint={fastTravelToWaypoint}
           onDepositToStash={depositToStash}
           onWithdrawFromStash={withdrawFromStash}
           onCloseNpcDialog={closeNpcDialog}

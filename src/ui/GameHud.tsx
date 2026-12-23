@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
+import type { CurrencyId, EquipSlot, OverworldZoneId, UiSnapshot } from '../sim/types';
 import { Minimap } from './Minimap';
 import { NpcDialogModal } from './NpcDialogModal';
 import { OnboardingTracker } from './OnboardingTracker';
@@ -40,6 +40,7 @@ interface GameHudProps {
   onCloseStash: () => void;
   onToggleWorldMap: () => void;
   onCloseWorldMap: () => void;
+  onFastTravelWaypoint: (zoneId: OverworldZoneId) => void;
   onDepositToStash: (itemId: string, tabIndex: number) => void;
   onWithdrawFromStash: (tabIndex: number, itemId: string) => void;
   onCloseNpcDialog: () => void;
@@ -83,6 +84,7 @@ export function GameHud({
   onCloseStash,
   onToggleWorldMap,
   onCloseWorldMap,
+  onFastTravelWaypoint,
   onDepositToStash,
   onWithdrawFromStash,
   onCloseNpcDialog,
@@ -219,6 +221,34 @@ export function GameHud({
           </div>
         )}
 
+        {/* Active Shrine Buffs & Cursed Obelisk Ambush Status */}
+        {snapshot.activeBuffs.length > 0 && (
+          <div className="hud-buffs-row">
+            {snapshot.activeBuffs.map((buff) => (
+              <div
+                key={buff.kind}
+                className="hud-buff-pill ornate-panel"
+                style={{ borderColor: buff.color }}
+                title={buff.description}
+              >
+                <span className="buff-dot" style={{ background: buff.color }} />
+                <span className="buff-name">{buff.name.replace('Shrine of ', '')}</span>
+                <span className="buff-timer">{Math.ceil(buff.remaining)}s</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {snapshot.activeObeliskEvent && (
+          <div className="hud-obelisk-banner ornate-panel">
+            <span className="obelisk-pulse-dot" />
+            <span>
+              CURSED AMBUSH · WAVE {snapshot.activeObeliskEvent.wave}/2 ·{' '}
+              <strong>{snapshot.activeObeliskEvent.remainingEnemies}</strong> FOES LEFT
+            </span>
+          </div>
+        )}
+
         {/* New-Player 5-Step Objective Tracker */}
         {snapshot.onboarding.welcomeDismissed && !snapshot.onboarding.trackerDismissed && (
           <OnboardingTracker
@@ -306,6 +336,9 @@ export function GameHud({
         (snapshot.nearStation ||
           snapshot.nearNpc ||
           snapshot.nearDungeonEntrance ||
+          snapshot.nearShrine ||
+          snapshot.nearObelisk ||
+          snapshot.nearWaypoint ||
           snapshot.nearLootLabel ||
           snapshot.nearChest ||
           snapshot.nearPortal) && (
@@ -318,17 +351,26 @@ export function GameHud({
                   ? `Talk to ${snapshot.nearNpc.name} (${snapshot.nearNpc.title})`
                   : snapshot.nearDungeonEntrance
                     ? `Enter ${snapshot.nearDungeonEntrance.name} (${snapshot.nearDungeonEntrance.subtitle})`
-                    : snapshot.nearLootLabel
-                      ? `Pick up ${snapshot.nearLootLabel}`
-                      : snapshot.nearChest
-                        ? 'Open Treasure Cache (or click)'
-                        : snapshot.bossAlive
-                          ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
-                          : snapshot.portalLabel}
+                    : snapshot.nearShrine
+                      ? `Claim ${snapshot.nearShrine.name} (or click)`
+                      : snapshot.nearObelisk
+                        ? 'Activate Cursed Obelisk (Ambush Event · Rare Loot)'
+                        : snapshot.nearWaypoint
+                          ? `Open Waypoint Map · ${snapshot.nearWaypoint.name}`
+                          : snapshot.nearLootLabel
+                            ? `Pick up ${snapshot.nearLootLabel}`
+                            : snapshot.nearChest
+                              ? 'Open Treasure Cache (or click)'
+                              : snapshot.bossAlive
+                                ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
+                                : snapshot.portalLabel}
             </span>
             {!snapshot.nearStation &&
               !snapshot.nearNpc &&
               !snapshot.nearDungeonEntrance &&
+              !snapshot.nearShrine &&
+              !snapshot.nearObelisk &&
+              !snapshot.nearWaypoint &&
               !snapshot.nearLootLabel &&
               !snapshot.nearChest &&
               snapshot.nearPortal &&
@@ -426,7 +468,11 @@ export function GameHud({
 
       {/* World Map Modal */}
       {snapshot.showWorldMap && !snapshot.playerDead && (
-        <WorldMapModal snapshot={snapshot} onClose={onCloseWorldMap} />
+        <WorldMapModal
+          snapshot={snapshot}
+          onClose={onCloseWorldMap}
+          onFastTravel={onFastTravelWaypoint}
+        />
       )}
 
       {/* Global Stash Modal (Equipment-only shared vault) */}
