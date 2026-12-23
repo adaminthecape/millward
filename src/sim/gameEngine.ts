@@ -12,7 +12,7 @@ import {
 import { CLASS_BY_ID } from './data/classes';
 import { getRegionForMapIndex } from './data/regions';
 import { updateEnemies } from './entities/enemyAi';
-import { spawnMapEncounters } from './entities/enemySpawner';
+import { spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
 import { applyCurrencyToItem } from './items/crafting';
 import { CURRENCY_BY_ID, CURRENCY_MAX_STACK } from './items/itemData';
 import { computePlayerBuild } from './items/itemStats';
@@ -37,6 +37,7 @@ import type {
   CombatModifiers,
   CurrencyId,
   CurrencyPouch,
+  DungeonEntrance,
   EnemyState,
   EquipmentItem,
   EquipSlot,
@@ -47,6 +48,7 @@ import type {
   InputMode,
   MapRunOutcome,
   MapRunRecord,
+  OverworldZoneId,
   ParticleState,
   PlayerState,
   ProjectileState,
@@ -60,6 +62,11 @@ import type {
   WorldMap,
 } from './types';
 import { generateNorthwestMap, type MapGenOptions } from './world/mapGenerator';
+import {
+  decodeExploredGrid,
+  encodeExploredGrid,
+  OVERWORLD_ZONES,
+} from './world/overworld';
 import { findPath, isCellWalkable } from './world/pathfinding';
 import { createSanctuaryMap } from './world/sanctuaryMap';
 
@@ -139,6 +146,10 @@ export class GameEngine {
   private uiEmitTimer = 0;
   private outOfCombatTimer = 0;
   private mapRunFlushTimer = 0;
+  private zoneTransitionCooldown = 0;
+  private overworldExplored = new Map<string, string>();
+  private overworldReturnPoint: { zoneId: OverworldZoneId; pos: Vec2 } | null = null;
+  private campRespawnTimers = new Map<string, number>();
   private saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private onSaveUpdated: ((save: RunSaveData) => void) | null = null;
   private onMapRunUpdated: ((run: MapRunRecord) => void) | null = null;
@@ -155,7 +166,24 @@ export class GameEngine {
     this.initFogOfWar();
   }
 
+  private saveCurrentOverworldFog(): void {
+    if (this.map.mode === 'overworld' && this.map.overworldZoneId && this.explored.length > 0) {
+      this.overworldExplored.set(
+        this.map.overworldZoneId,
+        encodeExploredGrid(this.explored),
+      );
+    }
+  }
+
   private initFogOfWar(): void {
+    if (this.map.mode === 'overworld' && this.map.overworldZoneId) {
+      const saved = this.overworldExplored.get(this.map.overworldZoneId);
+      if (saved) {
+        this.explored = decodeExploredGrid(saved, this.map.width, this.map.height);
+        this.revealFogAround(this.player.pos, 6.5);
+        return;
+      }
+    }
     const revealAll = this.map.mode === 'sanctuary';
     this.explored = Array.from({ length: this.map.height }, () =>
       Array.from({ length: this.map.width }, () => revealAll),
@@ -255,6 +283,11 @@ export class GameEngine {
   }
 
   exportSaveData(): RunSaveData {
+    this.saveCurrentOverworldFog();
+    const overworldExploredObj: Record<string, string> = {};
+    for (const [zoneId, encoded] of this.overworldExplored.entries()) {
+      overworldExploredObj[zoneId] = encoded;
+    }
     return {
       version: 1,
       savedAt: Date.now(),
@@ -274,6 +307,9 @@ export class GameEngine {
       pinnacleClears: this.pinnacleClears,
       waystones: structuredClone(this.waystones),
       bossFragments: { ...this.bossFragments },
+      currentOverworldZoneId:
+        this.map.mode === 'overworld' ? (this.map.overworldZoneId ?? null) : null,
+      overworldExplored: overworldExploredObj,
     };
   }
 
@@ -315,13 +351,24 @@ export class GameEngine {
       ...(save.bossFragments ?? {}),
     };
     sfx.muted = Boolean(save.sfxMuted);
+    this.overworldExplored.clear();
+    if (save.overworldExplored) {
+      for (const [k, v] of Object.entries(save.overworldExplored)) {
+        this.overworldExplored.set(k, v);
+      }
+    }
+    this.overworldReturnPoint = null;
     this.dockCollapsed = false;
     this.dockControllerFocused = false;
     this.showWaygate = false;
     this.craftFeedback = null;
     this.player.level = Math.max(1, save.level ?? 1);
     this.player.xp = Math.max(0, save.xp ?? 0);
-    this.enterSanctuary(true);
+    if (save.currentOverworldZoneId && OVERWORLD_ZONES[save.currentOverworldZoneId]) {
+      this.enterOverworldZone(save.currentOverworldZoneId, undefined, true);
+    } else {
+      this.enterSanctuary(true);
+    }
     if (repairedDuplicateIds) {
       this.schedulePersist();
     }
@@ -367,6 +414,8 @@ export class GameEngine {
       this.pinnacleClears = 0;
       this.player.level = 1;
       this.player.xp = 0;
+      this.overworldExplored.clear();
+      this.overworldReturnPoint = null;
       this.dockCollapsed = false;
       this.dockControllerFocused = false;
       this.showWaygate = false;
@@ -375,15 +424,21 @@ export class GameEngine {
     this.enterSanctuary(true);
   }
 
-  enterSanctuary(abandonActiveRun = true): void {
+  enterSanctuary(abandonActiveRun = true, spawnPos?: Vec2): void {
+    this.saveCurrentOverworldFog();
     if (abandonActiveRun) {
       this.finalizeCurrentMapRun('abandoned');
     }
+    this.overworldReturnPoint = null;
+    this.campRespawnTimers.clear();
     this.currentMapRun = null;
     this.map = createSanctuaryMap();
     this.runVictory = false;
     this.showWaygate = false;
     this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
+    if (spawnPos) {
+      this.player.pos = { x: spawnPos.x, y: spawnPos.y };
+    }
     this.recomputePlayerStats(true);
     this.enemies = [];
     this.chests = [];
@@ -396,12 +451,68 @@ export class GameEngine {
     this.particles = [];
     this.lastDamagedEnemyId = null;
     this.skillCooldowns = { primary: 0, secondary: 0, heavy: 0, dash: 0 };
+    this.zoneTransitionCooldown = 0.75;
     this.screen = 'playing';
     this.clickRipplePos = null;
     this.clickRippleAge = 1;
     this.screenShake = 0;
     this.emitSnapshot();
     this.schedulePersist();
+  }
+
+  enterOverworldZone(
+    zoneId: OverworldZoneId,
+    spawnPos?: Vec2,
+    abandonActiveRun = true,
+  ): void {
+    const def = OVERWORLD_ZONES[zoneId];
+    if (!def) return;
+    this.saveCurrentOverworldFog();
+    if (abandonActiveRun) {
+      this.finalizeCurrentMapRun('abandoned');
+    }
+    this.currentMapRun = null;
+    this.campRespawnTimers.clear();
+    this.map = def.buildMap();
+    this.runVictory = false;
+    this.showWaygate = false;
+    this.dockControllerFocused = false;
+    this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
+    const targetSpawn = spawnPos ?? def.defaultSpawn;
+    this.player.pos = { x: targetSpawn.x, y: targetSpawn.y };
+    this.recomputePlayerStats(true);
+
+    this.enemies = [];
+    for (const camp of this.map.overworldCamps ?? []) {
+      this.enemies.push(...spawnOverworldCamp(this.map, camp, this.enemies));
+    }
+    this.chests = [];
+    this.groundLoot = [];
+    this.enemiesTotal = this.enemies.length;
+    this.initFogOfWar();
+    this.projectiles = [];
+    this.aoeZones = [];
+    this.floatingTexts = [];
+    this.particles = [];
+    this.lastDamagedEnemyId = null;
+    this.skillCooldowns = { primary: 0, secondary: 0, heavy: 0, dash: 0 };
+    this.zoneTransitionCooldown = 0.75;
+    this.screen = 'playing';
+    this.clickRipplePos = null;
+    this.clickRippleAge = 1;
+    this.screenShake = 0;
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
+  private returnAfterDungeon(): void {
+    if (this.overworldReturnPoint) {
+      const { zoneId, pos } = this.overworldReturnPoint;
+      this.overworldReturnPoint = null;
+      this.enterOverworldZone(zoneId, pos, false);
+      return;
+    }
+    this.enterSanctuary(false);
   }
 
   private launchExpedition(mapIndex: number, options: MapGenOptions): void {
@@ -624,22 +735,22 @@ export class GameEngine {
       return;
     }
 
-    // Waystone expeditions return to The Ashen Sanctuary with all loot & unlocked tiers
+    // Waystone expeditions return to Overworld doorway (if entered from Overworld) or Sanctuary
     sfx.playPortal();
-    this.enterSanctuary(false);
+    this.returnAfterDungeon();
   }
 
   completeAndReturnToSanctuary(): void {
     if (this.isBossAlive() || !this.isNearPortal()) return;
     this.recordMapCompletion();
     sfx.playPortal();
-    this.enterSanctuary(false);
+    this.returnAfterDungeon();
   }
 
   continueEndless(): void {
     this.runVictory = false;
     sfx.playPortal();
-    this.enterSanctuary(false);
+    this.returnAfterDungeon();
   }
 
   toggleMute(): void {
@@ -966,6 +1077,10 @@ export class GameEngine {
       this.emitSnapshot();
     }
 
+    if (this.zoneTransitionCooldown > 0) {
+      this.zoneTransitionCooldown = Math.max(0, this.zoneTransitionCooldown - clampedDt);
+    }
+
     if (this.screenShake > 0) {
       this.screenShake = Math.max(0, this.screenShake - clampedDt * 2.8);
     }
@@ -1041,11 +1156,16 @@ export class GameEngine {
         return;
       }
 
-      // Interact: Sanctuary stations OR ground loot -> chest -> NW portal
+      // Interact: Sanctuary stations -> Overworld dungeon entrances -> ground loot -> chest -> NW portal
       if (intent.interactPressed) {
         const station = this.findNearestStation(2.6);
         if (station) {
           this.activateStation(station);
+          return;
+        }
+        const entrance = this.findNearestDungeonEntrance(2.6);
+        if (entrance) {
+          this.activateDungeonEntrance(entrance);
           return;
         }
         const nearLoot = this.findNearestLoot(2.4);
@@ -1062,7 +1182,7 @@ export class GameEngine {
         }
       }
 
-      // Click directly on nearby Sanctuary station, ground loot, chest, or portal to interact
+      // Click directly on nearby Sanctuary station, Overworld dungeon entrance, ground loot, chest, or portal
       if (intent.clickMoveJustPressed && intent.clickMoveWorldPos) {
         const clickedStation = this.map.stations.find(
           (s) =>
@@ -1072,6 +1192,16 @@ export class GameEngine {
         );
         if (clickedStation) {
           this.activateStation(clickedStation);
+          return;
+        }
+        const clickedEntrance = (this.map.dungeonEntrances ?? []).find(
+          (e) =>
+            Math.hypot(e.pos.x - intent.clickMoveWorldPos!.x, e.pos.y - intent.clickMoveWorldPos!.y) <
+              1.8 &&
+            Math.hypot(e.pos.x - this.player.pos.x, e.pos.y - this.player.pos.y) < 3.8,
+        );
+        if (clickedEntrance) {
+          this.activateDungeonEntrance(clickedEntrance);
           return;
         }
         const clickedLoot = this.groundLoot.find(
@@ -1129,6 +1259,10 @@ export class GameEngine {
 
       this.updateMovement(clampedDt, intent);
       this.revealFogAround(this.player.pos, 6.5);
+      if (this.checkZoneExitTransitions()) {
+        return;
+      }
+      this.updateOverworldCampRespawns(clampedDt);
     }
 
     if (this.clickRippleAge < 1) {
@@ -2003,8 +2137,99 @@ export class GameEngine {
     }
   }
 
+  private findNearestDungeonEntrance(maxDist: number): DungeonEntrance | null {
+    const entrances = this.map.dungeonEntrances;
+    if (!entrances || entrances.length === 0) return null;
+    let best: DungeonEntrance | null = null;
+    let bestDist = maxDist;
+    for (const e of entrances) {
+      const d = Math.hypot(e.pos.x - this.player.pos.x, e.pos.y - this.player.pos.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private activateDungeonEntrance(entrance: DungeonEntrance): void {
+    this.player.path = [];
+    this.player.clickTarget = null;
+    if (this.map.mode === 'overworld' && this.map.overworldZoneId) {
+      this.saveCurrentOverworldFog();
+      this.overworldReturnPoint = {
+        zoneId: this.map.overworldZoneId,
+        pos: { x: this.player.pos.x, y: this.player.pos.y },
+      };
+    }
+    sfx.playPortal();
+    if (entrance.launch.kind === 'campaign') {
+      this.launchCampaign(entrance.launch.stage);
+    } else if (entrance.launch.kind === 'descent') {
+      this.launchDescent(entrance.launch.depth);
+    } else {
+      this.openWaygate('campaign');
+    }
+  }
+
+  private checkZoneExitTransitions(): boolean {
+    if (this.zoneTransitionCooldown > 0) return false;
+    const exits = this.map.zoneExits;
+    if (!exits || exits.length === 0) return false;
+    const { x, y } = this.player.pos;
+    for (const exit of exits) {
+      if (
+        x >= exit.triggerMin.x &&
+        x <= exit.triggerMax.x &&
+        y >= exit.triggerMin.y &&
+        y <= exit.triggerMax.y
+      ) {
+        sfx.playPortal();
+        if (exit.target.kind === 'sanctuary') {
+          this.enterSanctuary(false, exit.target.spawnPos);
+        } else {
+          this.enterOverworldZone(exit.target.zoneId, exit.target.spawnPos, false);
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private updateOverworldCampRespawns(dt: number): void {
+    if (this.map.mode !== 'overworld') return;
+    const camps = this.map.overworldCamps;
+    if (!camps || camps.length === 0) return;
+
+    for (const camp of camps) {
+      const aliveInCamp = this.enemies.some((e) => e.campId === camp.id && e.hp > 0);
+      if (aliveInCamp) {
+        this.campRespawnTimers.delete(camp.id);
+        continue;
+      }
+      const remaining = this.campRespawnTimers.get(camp.id);
+      if (remaining === undefined) {
+        this.campRespawnTimers.set(camp.id, camp.respawnSeconds);
+      } else if (remaining > 0) {
+        this.campRespawnTimers.set(camp.id, remaining - dt);
+      } else {
+        // Only respawn when the player isn't standing right on top of the camp
+        const dist = Math.hypot(
+          this.player.pos.x - camp.pos.x,
+          this.player.pos.y - camp.pos.y,
+        );
+        if (dist >= 7.0) {
+          const fresh = spawnOverworldCamp(this.map, camp, this.enemies);
+          this.enemies.push(...fresh);
+          this.enemiesTotal = this.enemies.length;
+          this.campRespawnTimers.delete(camp.id);
+        }
+      }
+    }
+  }
+
   private isNearPortal(): boolean {
-    if (this.map.mode === 'sanctuary') return false;
+    if (this.map.mode === 'sanctuary' || this.map.mode === 'overworld') return false;
     const portalDist = Math.hypot(
       this.player.pos.x - (this.map.exitTile.x + 0.5),
       this.player.pos.y - (this.map.exitTile.y + 0.5),
@@ -2123,6 +2348,7 @@ export class GameEngine {
       showWaygate: this.showWaygate,
       waygateInitialTab: this.waygateInitialTab,
       nearStation,
+      nearDungeonEntrance: this.findNearestDungeonEntrance(2.6),
       nearPortal: this.isNearPortal(),
       portalLabel: portalInfo.label,
       portalAllowsSanctuaryReturn: portalInfo.allowsSanctuaryReturn,

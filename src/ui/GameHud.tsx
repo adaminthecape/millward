@@ -106,6 +106,11 @@ export function GameHud({
                   {snapshot.bossFragments.voidKey}
                 </strong>
               </>
+            ) : snapshot.mapMode === 'overworld' ? (
+              <>
+                {' '}
+                · Overworld · Nearby Foes: <strong>{snapshot.enemiesRemaining}</strong>
+              </>
             ) : (
               <>
                 {' '}
@@ -247,12 +252,13 @@ export function GameHud({
         </div>
       </div>
 
-      {/* Interact Prompt (Sanctuary Station -> Loot -> Chest -> NW Portal) */}
+      {/* Interact Prompt (Sanctuary Station -> Overworld Dungeon Entrance -> Loot -> Chest -> NW Portal) */}
       {!snapshot.playerDead &&
         !snapshot.runVictory &&
         !snapshot.dockControllerFocused &&
         !snapshot.showWaygate &&
         (snapshot.nearStation ||
+          snapshot.nearDungeonEntrance ||
           snapshot.nearLootLabel ||
           snapshot.nearChest ||
           snapshot.nearPortal) && (
@@ -261,15 +267,18 @@ export function GameHud({
             <span>
               {snapshot.nearStation
                 ? `Use ${snapshot.nearStation.name} (${snapshot.nearStation.subtitle})`
-                : snapshot.nearLootLabel
-                  ? `Pick up ${snapshot.nearLootLabel}`
-                  : snapshot.nearChest
-                    ? 'Open Treasure Cache (or click)'
-                    : snapshot.bossAlive
-                      ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
-                      : snapshot.portalLabel}
+                : snapshot.nearDungeonEntrance
+                  ? `Enter ${snapshot.nearDungeonEntrance.name} (${snapshot.nearDungeonEntrance.subtitle})`
+                  : snapshot.nearLootLabel
+                    ? `Pick up ${snapshot.nearLootLabel}`
+                    : snapshot.nearChest
+                      ? 'Open Treasure Cache (or click)'
+                      : snapshot.bossAlive
+                        ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
+                        : snapshot.portalLabel}
             </span>
             {!snapshot.nearStation &&
+              !snapshot.nearDungeonEntrance &&
               !snapshot.nearLootLabel &&
               !snapshot.nearChest &&
               snapshot.nearPortal &&

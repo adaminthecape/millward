@@ -88,6 +88,7 @@ export class IsoRenderer {
 
   private braziers: Array<{ x: number; y: number; phase: number; lightSprite: Sprite }> = [];
   private stationVisuals: Array<{ station: SanctuaryStation; iso: Vec2 }> = [];
+  private overworldBeacons: Array<{ iso: Vec2; color: number; radius: number }> = [];
   private stationLabels: Container[] = [];
 
   private playerContainer: Container;
@@ -209,6 +210,7 @@ export class IsoRenderer {
     this.ambientLightLayer.removeChildren();
     this.braziers = [];
     this.stationVisuals = [];
+    this.overworldBeacons = [];
     for (const lbl of this.stationLabels) {
       this.textLayer.removeChild(lbl);
       lbl.destroy({ children: true });
@@ -413,6 +415,82 @@ export class IsoRenderer {
       container.addChild(bg);
       container.addChild(title);
       container.position.set(iso.x, iso.y - (station.id === 'forge' ? 42 : 68));
+      this.textLayer.addChild(container);
+      this.stationLabels.push(container);
+    }
+
+    // Pass 5: Overworld Zone Exits (roadside border signposts & pulsing threshold beacons)
+    for (const exit of map.zoneExits ?? []) {
+      const iso = tileToIso(exit.markerPos.x, exit.markerPos.y);
+      this.overworldBeacons.push({ iso, color: 0x34d399, radius: 26 });
+
+      const post = new Graphics();
+      post.ellipse(0, 2, 14, 7).fill({ color: 0x000000, alpha: 0.4 });
+      post.roundRect(-3, -28, 6, 30, 2).fill(0x5c432c).stroke({ color: 0x261a10, width: 1.2 });
+      post.roundRect(-16, -32, 32, 10, 2).fill(0x785636).stroke({ color: 0x34d399, width: 1.3 });
+      post.position.set(iso.x, iso.y);
+      post.zIndex = isoDepth(exit.markerPos.x, exit.markerPos.y, 7);
+      this.entityLayer.addChild(post);
+
+      const container = new Container();
+      const bg = new Graphics();
+      const title = new Text({
+        text: exit.label.toUpperCase(),
+        style: {
+          fontFamily: 'Cinzel, Georgia, serif',
+          fontSize: 10,
+          fontWeight: '700',
+          fill: '#a7f3d0',
+        },
+      });
+      title.anchor.set(0.5);
+      const bw = title.width + 16;
+      const bh = title.height + 6;
+      bg.roundRect(-bw / 2, -bh / 2, bw, bh, 4)
+        .fill({ color: 0x0b0f12, alpha: 0.9 })
+        .stroke({ color: 0x34d399, width: 1.2, alpha: 0.85 });
+      container.addChild(bg);
+      container.addChild(title);
+      container.position.set(iso.x, iso.y - 44);
+      this.textLayer.addChild(container);
+      this.stationLabels.push(container);
+    }
+
+    // Pass 6: Overworld World-Space Dungeon Entrances (launching procedural dungeons)
+    for (const entrance of map.dungeonEntrances ?? []) {
+      const iso = tileToIso(entrance.pos.x, entrance.pos.y);
+      this.overworldBeacons.push({ iso, color: entrance.color, radius: 32 });
+
+      const g = new Graphics();
+      g.ellipse(0, 4, 28, 14).fill({ color: 0x000000, alpha: 0.48 });
+      g.poly([-20, 0, -20, -42, -8, -54, 8, -54, 20, -42, 20, 0, 12, 0, 12, -36, 5, -44, -5, -44, -12, -36, -12, 0])
+        .fill(0x313644)
+        .stroke({ color: entrance.color, width: 2 });
+      g.ellipse(0, -22, 11, 19).fill({ color: entrance.color, alpha: 0.42 });
+      g.position.set(iso.x, iso.y);
+      g.zIndex = isoDepth(entrance.pos.x, entrance.pos.y, 8);
+      this.entityLayer.addChild(g);
+
+      const container = new Container();
+      const bg = new Graphics();
+      const title = new Text({
+        text: entrance.name.toUpperCase(),
+        style: {
+          fontFamily: 'Cinzel, Georgia, serif',
+          fontSize: 11,
+          fontWeight: '700',
+          fill: '#f5e6c8',
+        },
+      });
+      title.anchor.set(0.5);
+      const bw = title.width + 20;
+      const bh = title.height + 8;
+      bg.roundRect(-bw / 2, -bh / 2, bw, bh, 4)
+        .fill({ color: 0x0b0a0d, alpha: 0.92 })
+        .stroke({ color: entrance.color, width: 1.5, alpha: 0.92 });
+      container.addChild(bg);
+      container.addChild(title);
+      container.position.set(iso.x, iso.y - 66);
       this.textLayer.addChild(container);
       this.stationLabels.push(container);
     }
@@ -706,15 +784,21 @@ export class IsoRenderer {
         .stroke({ color: 0xa7f3d0, width: 2, alpha });
     }
 
-    // Animated NW Exit Portal beacon OR Sanctuary station pulsing rings
+    // Animated NW Exit Portal beacon OR Sanctuary/Overworld pulsing rings
     this.portalGlow.clear();
-    if (engine.map.mode === 'sanctuary') {
+    if (engine.map.mode === 'sanctuary' || engine.map.mode === 'overworld') {
       const pulse = 0.85 + Math.sin(this.elapsed * 3.2) * 0.15;
       for (const sv of this.stationVisuals) {
         this.portalGlow
           .ellipse(sv.iso.x, sv.iso.y + 2, 34 * pulse, 17 * pulse)
           .fill({ color: sv.station.color, alpha: 0.14 })
           .stroke({ color: sv.station.color, width: 1.8, alpha: 0.72 });
+      }
+      for (const b of this.overworldBeacons) {
+        this.portalGlow
+          .ellipse(b.iso.x, b.iso.y + 2, b.radius * pulse, (b.radius * 0.5) * pulse)
+          .fill({ color: b.color, alpha: 0.15 })
+          .stroke({ color: b.color, width: 1.8, alpha: 0.78 });
       }
     } else {
       const portalIso = tileToIso(engine.map.exitTile.x + 0.5, engine.map.exitTile.y + 0.5);

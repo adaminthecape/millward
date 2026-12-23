@@ -137,16 +137,42 @@ function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): voi
     ctx.fill();
   }
 
-  // Always show NW Exit Portal directional pip if discovered
-  const ex = map.exitTile.x;
-  const ey = map.exitTile.y;
-  if (explored[ey]?.[ex]) {
-    const p = toMini(ex + 0.5, ey + 0.5);
-    ctx.strokeStyle = '#c4b5fd';
-    ctx.lineWidth = 1.6;
+  // Draw Zone Exits (emerald chevrons) & Overworld Dungeon Entrances (violet rings)
+  for (const exit of map.zoneExits ?? []) {
+    const p = toMini(exit.markerPos.x, exit.markerPos.y);
+    ctx.fillStyle = '#34d399';
+    ctx.strokeStyle = '#064e3b';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, 3.8, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
+  }
+
+  for (const entrance of map.dungeonEntrances ?? []) {
+    const tx = Math.floor(entrance.pos.x);
+    const ty = Math.floor(entrance.pos.y);
+    if (!explored[ty]?.[tx]) continue;
+    const p = toMini(entrance.pos.x, entrance.pos.y);
+    ctx.strokeStyle = '#c4b5fd';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 4.6, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Always show NW Exit Portal directional pip in procedural dungeons if discovered
+  if (map.mode !== 'sanctuary' && map.mode !== 'overworld') {
+    const ex = map.exitTile.x;
+    const ey = map.exitTile.y;
+    if (explored[ey]?.[ex]) {
+      const p = toMini(ex + 0.5, ey + 0.5);
+      ctx.strokeStyle = '#c4b5fd';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   // Player center marker

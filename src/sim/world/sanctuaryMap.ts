@@ -1,5 +1,5 @@
 import { EMPTY_MAP_MOD_SUMMARY } from '../data/mapMods';
-import type { MapProp, SanctuaryStation, TileKind, WorldMap } from '../types';
+import type { MapProp, SanctuaryStation, TileKind, WorldMap, ZoneExit } from '../types';
 
 const SIZE = 26;
 
@@ -67,6 +67,18 @@ export function createSanctuaryMap(): WorldMap {
   paintPathCircle(8.5, 14.5, 1.8);
   paintPathCircle(15.5, 10.5, 1.8);
 
+  // Carve the East Gate Road leading out into the Overworld (Ashwood Road)
+  for (let y = 12; y <= 14; y++) {
+    for (let x = 15; x <= 23; x++) {
+      tiles[y][x] = 'path';
+    }
+  }
+  // Frame the East Gate with flanking stone walls
+  for (let x = 19; x <= 23; x++) {
+    if (tiles[11][x] !== 'floor' && tiles[11][x] !== 'path') tiles[11][x] = 'wall';
+    if (tiles[15][x] !== 'floor' && tiles[15][x] !== 'path') tiles[15][x] = 'wall';
+  }
+
   // Architectural framing columns (well clear of walkways)
   const pillars: Array<[number, number]> = [
     [6, 10],
@@ -119,6 +131,24 @@ export function createSanctuaryMap(): WorldMap {
     { x: 7.5, y: 11.5, kind: 'rubble', variant: 0 },
     { x: 16.5, y: 12.5, kind: 'rubble', variant: 2 },
     { x: 11.5, y: 11.5, kind: 'cracks', variant: 1 },
+    { x: 20.5, y: 11.5, kind: 'brazier', variant: 0 },
+    { x: 20.5, y: 15.5, kind: 'brazier', variant: 1 },
+  ];
+
+  const zoneExits: ZoneExit[] = [
+    {
+      id: 'sanctuary-east-gate',
+      direction: 'east',
+      label: 'Ashwood Road →',
+      triggerMin: { x: 21.5, y: 11.5 },
+      triggerMax: { x: 24.5, y: 15.5 },
+      markerPos: { x: 22.5, y: 13.5 },
+      target: {
+        kind: 'overworld',
+        zoneId: 'ashwood_road',
+        spawnPos: { x: 4.5, y: 14.5 },
+      },
+    },
   ];
 
   return {
@@ -137,6 +167,7 @@ export function createSanctuaryMap(): WorldMap {
     noise,
     props,
     stations,
+    zoneExits,
     mapMods: [],
     modSummary: { ...EMPTY_MAP_MOD_SUMMARY },
     startTile,

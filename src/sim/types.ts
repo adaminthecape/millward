@@ -205,7 +205,44 @@ export type BossFragmentId = 'emberCrown' | 'abyssalCore' | 'voidKey';
 
 export type BossFragmentPouch = Record<BossFragmentId, number>;
 
-export type MapMode = 'sanctuary' | 'campaign' | 'descent' | 'waystone' | 'pinnacle';
+export type MapMode = 'sanctuary' | 'overworld' | 'campaign' | 'descent' | 'waystone' | 'pinnacle';
+
+export type OverworldDirection = 'north' | 'south' | 'east' | 'west';
+
+export type OverworldZoneId = 'ashwood_road' | 'ruined_watchpost';
+
+export interface ZoneExit {
+  id: string;
+  direction: OverworldDirection;
+  label: string;
+  triggerMin: Vec2;
+  triggerMax: Vec2;
+  markerPos: Vec2;
+  target:
+    | { kind: 'sanctuary'; spawnPos?: Vec2 }
+    | { kind: 'overworld'; zoneId: OverworldZoneId; spawnPos: Vec2 };
+}
+
+export interface DungeonEntrance {
+  id: string;
+  name: string;
+  subtitle: string;
+  pos: Vec2;
+  color: number;
+  launch:
+    | { kind: 'campaign'; stage: number }
+    | { kind: 'descent'; depth: number }
+    | { kind: 'waygate' };
+}
+
+export interface OverworldCampDef {
+  id: string;
+  pos: Vec2;
+  radius: number;
+  count: number;
+  difficultyTier: number;
+  respawnSeconds: number;
+}
 
 export type SanctuaryStationId = 'waygate' | 'forge' | 'altar';
 
@@ -344,6 +381,14 @@ export interface WorldMap {
   props: MapProp[];
   /** Interactive hub stations (present only in 'sanctuary' mode) */
   stations: SanctuaryStation[];
+  /** Overworld zone ID when mode === 'overworld' */
+  overworldZoneId?: OverworldZoneId;
+  /** Walkable zone border exits connecting Sanctuary & Overworld zones */
+  zoneExits?: ZoneExit[];
+  /** World-space dungeon entrances launching procedural runs */
+  dungeonEntrances?: DungeonEntrance[];
+  /** Respawning enemy camps in Overworld zones */
+  overworldCamps?: OverworldCampDef[];
   /** PoE-style randomized map-level modifiers active on this floor */
   mapMods: MapModifier[];
   /** Aggregated numerical effects & reward bonuses from mapMods */
@@ -417,6 +462,8 @@ export interface EnemyState {
   burnTimer: number;
   burnDps: number;
   alerted: boolean;
+  /** Optional Overworld camp ID for respawning packs */
+  campId?: string;
   /** Spawn anchor for organic idle roaming */
   homePos: Vec2;
   /** Current idle stroll target (null while pausing) */
@@ -582,6 +629,7 @@ export interface UiSnapshot {
   showWaygate: boolean;
   waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle';
   nearStation: SanctuaryStation | null;
+  nearDungeonEntrance: DungeonEntrance | null;
   nearPortal: boolean;
   portalLabel: string;
   portalAllowsSanctuaryReturn: boolean;

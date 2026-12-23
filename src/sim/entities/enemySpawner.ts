@@ -5,6 +5,7 @@ import type {
   EnemyModifier,
   EnemyState,
   EnemyTier,
+  OverworldCampDef,
   Vec2,
   WorldMap,
 } from '../types';
@@ -467,4 +468,47 @@ function findSpawnSpotNear(
   }
 
   return null;
+}
+
+/**
+ * Spawn a respawning Overworld enemy camp tagged with `camp.id`.
+ * Keeps camp enemies safely separated on walkable tiles around `camp.pos`.
+ */
+export function spawnOverworldCamp(
+  map: WorldMap,
+  camp: OverworldCampDef,
+  existingEnemies: EnemyState[],
+): EnemyState[] {
+  const spawned: EnemyState[] = [];
+  const all = [...existingEnemies];
+  const tierScale = 1 + (camp.difficultyTier - 1) * 0.25;
+
+  for (let i = 0; i < camp.count; i++) {
+    const isLeader = i === 0 && camp.count >= 4;
+    const archetype: EnemyArchetype =
+      isLeader && camp.difficultyTier >= 2
+        ? 'brute'
+        : i % 3 === 1
+          ? 'archer'
+          : 'shambler';
+    const tier: EnemyTier = isLeader ? 'magic' : 'normal';
+    const pos = findSpawnSpotNear(
+      map,
+      camp.pos,
+      Math.max(1.2, camp.radius),
+      all,
+      0.34,
+    );
+    if (!pos) continue;
+
+    const enemy = createEnemy(archetype, tier, pos, []);
+    enemy.maxHp = Math.round(enemy.maxHp * tierScale);
+    enemy.hp = enemy.maxHp;
+    enemy.damage = Math.round(enemy.damage * (1 + (camp.difficultyTier - 1) * 0.16));
+    enemy.campId = camp.id;
+    spawned.push(enemy);
+    all.push(enemy);
+  }
+
+  return spawned;
 }

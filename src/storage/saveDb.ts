@@ -5,6 +5,7 @@ import type {
   EquipmentItem,
   EquipSlot,
   MapRunRecord,
+  OverworldZoneId,
   WaystoneItem,
 } from '../sim/types';
 
@@ -28,10 +29,13 @@ export interface RunSaveData {
   pinnacleClears?: number;
   waystones?: WaystoneItem[];
   bossFragments?: BossFragmentPouch;
+  /** Stage 3 open-world persistence fields */
+  currentOverworldZoneId?: OverworldZoneId | null;
+  overworldExplored?: Record<string, string>;
 }
 
 const DB_NAME = 'ashen-path-db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const SAVES_STORE = 'saves';
 const MAP_RUNS_STORE = 'map_runs';
 const ACTIVE_KEY = 'active-run';
