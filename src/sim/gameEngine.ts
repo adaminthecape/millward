@@ -554,8 +554,20 @@ export class GameEngine {
         }
       }
 
-      for (const loot of this.groundLoot) {
+      for (let i = this.groundLoot.length - 1; i >= 0; i--) {
+        const loot = this.groundLoot[i];
         loot.age += clampedDt;
+
+        // Auto-pickup nearby currency drops once they've been on the ground for >= 0.5s
+        if (loot.kind === 'currency' && loot.currencyId && loot.age >= 0.5) {
+          const dist = Math.hypot(
+            loot.pos.x - this.player.pos.x,
+            loot.pos.y - this.player.pos.y,
+          );
+          if (dist <= 3.2 && (this.currencies[loot.currencyId] ?? 0) < CURRENCY_MAX_STACK) {
+            this.pickupLootById(loot.id);
+          }
+        }
       }
 
       this.updateMovement(clampedDt, intent);
