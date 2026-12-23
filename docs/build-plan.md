@@ -1,7 +1,7 @@
 # Isometric Browser ARPG — Design & Build Plan
 
 ## 1. Core Vision
-A browser-based 2D isometric Action RPG inspired by *Path of Exile* and *Gunfire Reborn*, trimmed down for clarity and maximum-fun moment-to-moment gameplay:
+A browser-based 2D isometric Action RPG, trimmed down for clarity and maximum-fun moment-to-moment gameplay:
 - **View:** 2D isometric (2:1 dimetric projection), visually clean and asset-swappable.
 - **Controls:** First-class support for both **Mouse & Keyboard** (click-to-move, `Shift + Click` to attack in place, `Q / W / E / Space` hotkeys) and **Xbox / Handheld Controllers** (direct Left Stick movement, soft auto-aim + Right Stick override, clean face-button/bumper skill layout, full menu navigation).
 - **Progression Loops:**
