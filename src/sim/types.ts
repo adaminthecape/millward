@@ -186,6 +186,9 @@ export interface WorldMap {
 
 export interface PlayerState {
   classId: ClassId;
+  level: number;
+  xp: number;
+  xpToNextLevel: number;
   pos: Vec2;
   vel: Vec2;
   facingAngle: number; // radians in tile-space
@@ -364,6 +367,9 @@ export interface UiSnapshot {
   gamepadName: string | null;
   selectedClassId: ClassId;
   playerName: string;
+  playerLevel: number;
+  playerXp: number;
+  playerXpToNext: number;
   playerHp: number;
   playerMaxHp: number;
   playerArmor: number;
@@ -396,4 +402,33 @@ export interface UiSnapshot {
   currencies: CurrencyPouch;
   activeModifiers: CombatModifiers;
   craftFeedback: { text: string; success: boolean; seq: number } | null;
+}
+
+export type MapRunOutcome = 'in_progress' | 'completed' | 'died' | 'abandoned';
+
+export interface MapRunRecord {
+  id: string;
+  classId: ClassId;
+  regionId: string;
+  regionName: string;
+  mapName: string;
+  mapIndex: number;
+  isBossMap: boolean;
+  startedAt: number;
+  endedAt: number | null;
+  unpausedSeconds: number;
+  outcome: MapRunOutcome;
+  xpGained: number;
+  currencyGained: CurrencyPouch;
+  killsByTier: {
+    normal: number;
+    magic: number;
+    rare: number;
+    boss: number;
+  };
+  chestsOpened: number;
+  chestsTotal: number;
+  damageDealt: number;
+  damageTaken: number;
+  bossDefeated: boolean;
 }

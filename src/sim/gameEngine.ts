@@ -1,5 +1,9 @@
 import { sfx } from '../audio/sfx';
-import { saveRunToDb, type RunSaveData } from '../storage/saveDb';
+import {
+  saveMapRunToDb,
+  saveRunToDb,
+  type RunSaveData,
+} from '../storage/saveDb';
 import {
   createBurstParticles,
   DEFAULT_MODIFIERS,
@@ -31,6 +35,8 @@ import type {
   GroundLoot,
   InputIntent,
   InputMode,
+  MapRunOutcome,
+  MapRunRecord,
   ParticleState,
   PlayerState,
   ProjectileState,
@@ -109,8 +115,11 @@ export class GameEngine {
   private pathRepathTimer = 0;
   private uiEmitTimer = 0;
   private outOfCombatTimer = 0;
+  private mapRunFlushTimer = 0;
   private saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private onSaveUpdated: ((save: RunSaveData) => void) | null = null;
+  private onMapRunUpdated: ((run: MapRunRecord) => void) | null = null;
+  private currentMapRun: MapRunRecord | null = null;
   private listeners = new Set<SnapshotListener>();
 
   /** Visual pulse timer when a click-to-move target is set (consumed by renderer) */
@@ -149,10 +158,13 @@ export class GameEngine {
 
   private allocateId = (): number => this.nextEntityId++;
 
-  private createPlayer(classId: ClassId): PlayerState {
+  private createPlayer(classId: ClassId, level = 1, xp = 0): PlayerState {
     const cls = CLASS_BY_ID[classId];
     return {
       classId,
+      level,
+      xp,
+      xpToNextLevel: xpRequiredForLevel(level),
       pos: {
         x: this.map.startTile.x + 0.5,
         y: this.map.startTile.y + 0.5,
@@ -195,11 +207,31 @@ export class GameEngine {
     this.onSaveUpdated = cb;
   }
 
+  setOnMapRunUpdated(cb: (run: MapRunRecord) => void): void {
+    this.onMapRunUpdated = cb;
+  }
+
+  private persistCurrentMapRun(): void {
+    if (!this.currentMapRun) return;
+    const copy = structuredClone(this.currentMapRun);
+    this.onMapRunUpdated?.(copy);
+    void saveMapRunToDb(copy);
+  }
+
+  private finalizeCurrentMapRun(outcome: MapRunOutcome): void {
+    if (!this.currentMapRun || this.currentMapRun.outcome !== 'in_progress') return;
+    this.currentMapRun.outcome = outcome;
+    this.currentMapRun.endedAt = Date.now();
+    this.persistCurrentMapRun();
+  }
+
   exportSaveData(): RunSaveData {
     return {
       version: 1,
       savedAt: Date.now(),
       classId: this.player.classId,
+      level: this.player.level,
+      xp: this.player.xp,
       mapIndex: this.map.mapIndex,
       regionName: this.map.regionName,
       mapName: this.map.name,
@@ -237,12 +269,19 @@ export class GameEngine {
     sfx.muted = Boolean(save.sfxMuted);
     this.showInventory = false;
     this.craftFeedback = null;
+    this.player.level = Math.max(1, save.level ?? 1);
+    this.player.xp = Math.max(0, save.xp ?? 0);
     this.startGame(save.classId, Math.max(1, save.mapIndex), true);
   }
 
   startGame(classId?: ClassId, mapIndex = 1, keepGear = false): void {
+    this.finalizeCurrentMapRun('abandoned');
+
     if (classId) this.selectedClassId = classId;
     this.map = generateNorthwestMap(mapIndex);
+
+    const nextLevel = keepGear ? this.player.level : 1;
+    const nextXp = keepGear ? this.player.xp : 0;
 
     if (!keepGear) {
       this.equipped = createEmptyEquipment();
@@ -254,7 +293,7 @@ export class GameEngine {
     }
 
     this.runVictory = false;
-    this.player = this.createPlayer(this.selectedClassId);
+    this.player = this.createPlayer(this.selectedClassId, nextLevel, nextXp);
     this.recomputePlayerStats(true);
 
     const encounters = spawnMapEncounters(this.map);
@@ -273,6 +312,36 @@ export class GameEngine {
     this.clickRipplePos = null;
     this.clickRippleAge = 1;
     this.screenShake = 0;
+    this.mapRunFlushTimer = 0;
+
+    this.currentMapRun = {
+      id: `run-${Date.now()}-${Math.floor(Math.random() * 1e5)}`,
+      classId: this.player.classId,
+      regionId: this.map.regionId,
+      regionName: this.map.regionName,
+      mapName: this.map.name,
+      mapIndex: this.map.mapIndex,
+      isBossMap: this.map.isBossMap,
+      startedAt: Date.now(),
+      endedAt: null,
+      unpausedSeconds: 0,
+      outcome: 'in_progress',
+      xpGained: 0,
+      currencyGained: {
+        spiritStone: 0,
+        rejuvenationStone: 0,
+        transmutationStone: 0,
+        prayerStone: 0,
+      },
+      killsByTier: { normal: 0, magic: 0, rare: 0, boss: 0 },
+      chestsOpened: 0,
+      chestsTotal: this.chests.length,
+      damageDealt: 0,
+      damageTaken: 0,
+      bossDefeated: false,
+    };
+    this.persistCurrentMapRun();
+
     this.emitSnapshot();
     this.schedulePersist();
   }
@@ -280,6 +349,7 @@ export class GameEngine {
   advanceToNextMap(): void {
     if (this.isBossAlive()) return;
     sfx.playPortal();
+    this.finalizeCurrentMapRun('completed');
     // Completing Region III Boss (Map 6) triggers the Run Victory celebration!
     if (this.map.mapIndex === 6 && !this.runVictory) {
       this.runVictory = true;
@@ -332,7 +402,14 @@ export class GameEngine {
   private recomputePlayerStats(refillHp = false): void {
     const cls = CLASS_BY_ID[this.player.classId];
     const prevMaxHp = this.player.maxHp;
-    const build = computePlayerBuild(cls.baseStats, this.equipped);
+    const levelBonusHp = (this.player.level - 1) * 8;
+    const levelBonusPower = (this.player.level - 1) * 2;
+    const scaledClassBase = {
+      ...cls.baseStats,
+      maxHp: cls.baseStats.maxHp + levelBonusHp,
+      power: cls.baseStats.power + levelBonusPower,
+    };
+    const build = computePlayerBuild(scaledClassBase, this.equipped);
     this.modifiers = build.modifiers;
     this.player.maxHp = build.stats.maxHp;
     this.player.armor = build.stats.armor;
@@ -430,7 +507,12 @@ export class GameEngine {
       const cur = this.currencies[loot.currencyId] ?? 0;
       const add = loot.amount ?? 1;
       const next = Math.min(CURRENCY_MAX_STACK, cur + add);
+      const actualAdded = next - cur;
       this.currencies[loot.currencyId] = next;
+      if (this.currentMapRun && actualAdded > 0) {
+        this.currentMapRun.currencyGained[loot.currencyId] += actualAdded;
+        this.persistCurrentMapRun();
+      }
       const def = CURRENCY_BY_ID[loot.currencyId];
       this.floatingTexts.push({
         id: this.allocateId(),
@@ -487,6 +569,7 @@ export class GameEngine {
   }
 
   returnToClassSelect(): void {
+    this.finalizeCurrentMapRun('abandoned');
     this.screen = 'class-select';
     this.player.path = [];
     this.player.vel = { x: 0, y: 0 };
@@ -541,6 +624,16 @@ export class GameEngine {
     }
 
     if (!this.player.isDead && !this.runVictory) {
+      // Track active unpaused map time
+      if (this.currentMapRun && this.currentMapRun.outcome === 'in_progress') {
+        this.currentMapRun.unpausedSeconds += clampedDt;
+        this.mapRunFlushTimer += clampedDt;
+        if (this.mapRunFlushTimer >= 5.0) {
+          this.mapRunFlushTimer = 0;
+          this.persistCurrentMapRun();
+        }
+      }
+
       // Gentle out-of-combat health regeneration after 3s without taking damage
       this.outOfCombatTimer += clampedDt;
       if (this.outOfCombatTimer >= 3.0 && this.player.hp < this.player.maxHp) {
@@ -852,6 +945,9 @@ export class GameEngine {
     enemy.hp -= amount;
     enemy.alerted = true;
     this.lastDamagedEnemyId = enemy.id;
+    if (this.currentMapRun) {
+      this.currentMapRun.damageDealt += Math.round(amount);
+    }
 
     if (!isBurn) {
       enemy.hitFlashTimer = 0.1;
@@ -910,6 +1006,23 @@ export class GameEngine {
         });
       }
 
+      // Track kill stats & grant XP
+      const baseXp =
+        enemy.tier === 'boss'
+          ? 250
+          : enemy.tier === 'rare'
+            ? 75
+            : enemy.tier === 'magic'
+              ? 28
+              : 12;
+      const gainedXp = Math.round(baseXp * (1 + (this.map.mapIndex - 1) * 0.15));
+      if (this.currentMapRun) {
+        this.currentMapRun.killsByTier[enemy.tier] += 1;
+        this.currentMapRun.xpGained += gainedXp;
+        if (isBoss) this.currentMapRun.bossDefeated = true;
+      }
+      this.grantPlayerXp(gainedXp);
+
       // Drop loot & currencies
       this.rollEnemyDrops(enemy);
 
@@ -930,6 +1043,9 @@ export class GameEngine {
     const finalDmg = Math.max(1, Math.round(rawAmount * (1 - reduction)));
 
     this.player.hp = Math.max(0, this.player.hp - finalDmg);
+    if (this.currentMapRun) {
+      this.currentMapRun.damageTaken += finalDmg;
+    }
     this.player.invulnTimer = 0.45;
     this.player.hitFlashTimer = 0.14;
     this.outOfCombatTimer = 0;
@@ -958,6 +1074,7 @@ export class GameEngine {
       this.player.path = [];
       this.player.vel = { x: 0, y: 0 };
       this.particles.push(...createBurstParticles(this.player.pos, 0xef4444, 24, 4.5));
+      this.finalizeCurrentMapRun('died');
     } else if (this.modifiers.triggerNovaOnHit) {
       // Fun Modifier: Counter-Nova When Hit
       this.aoeZones.push({
@@ -1271,9 +1388,39 @@ export class GameEngine {
     return best;
   }
 
+  private grantPlayerXp(amount: number): void {
+    this.player.xp += amount;
+    let leveledUp = false;
+    while (this.player.xp >= this.player.xpToNextLevel) {
+      this.player.xp -= this.player.xpToNextLevel;
+      this.player.level += 1;
+      this.player.xpToNextLevel = xpRequiredForLevel(this.player.level);
+      leveledUp = true;
+    }
+    if (leveledUp) {
+      this.recomputePlayerStats(true);
+      sfx.playCraft(true);
+      this.particles.push(...createBurstParticles(this.player.pos, 0xfacc15, 22, 4.2));
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: this.player.pos.x, y: this.player.pos.y },
+        text: `LEVEL ${this.player.level}!`,
+        color: '#fde047',
+        age: 0,
+        maxAge: 1.3,
+        scale: 1.35,
+      });
+      this.schedulePersist();
+    }
+  }
+
   private openChest(chest: ChestState): void {
     chest.opened = true;
     sfx.playChestOpen();
+    if (this.currentMapRun) {
+      this.currentMapRun.chestsOpened += 1;
+      this.persistCurrentMapRun();
+    }
     const heal = chest.tier === 'ornate' ? 45 : 25;
     this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
     this.particles.push(
@@ -1350,6 +1497,9 @@ export class GameEngine {
       gamepadName: this.gamepadName,
       selectedClassId: this.selectedClassId,
       playerName: cls.name,
+      playerLevel: this.player.level,
+      playerXp: this.player.xp,
+      playerXpToNext: this.player.xpToNextLevel,
       playerHp: this.player.hp,
       playerMaxHp: this.player.maxHp,
       playerArmor: this.player.armor,
@@ -1384,6 +1534,10 @@ export class GameEngine {
       craftFeedback: this.craftFeedback ? { ...this.craftFeedback } : null,
     };
   }
+}
+
+function xpRequiredForLevel(level: number): number {
+  return Math.round(100 * Math.pow(1.28, level - 1));
 }
 
 function createEmptyEquipment(): Record<EquipSlot, EquipmentItem | null> {

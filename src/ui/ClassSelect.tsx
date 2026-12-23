@@ -7,10 +7,12 @@ interface ClassSelectProps {
   inputMode: InputMode;
   gamepadConnected: boolean;
   savedRun: RunSaveData | null;
+  mapRunsCount: number;
   onSelect: (id: ClassId) => void;
   onConfirm: (id: ClassId) => void;
   onContinueSave: () => void;
   onDeleteSave: () => void;
+  onOpenMapStats: () => void;
 }
 
 export function ClassSelect({
@@ -18,10 +20,12 @@ export function ClassSelect({
   inputMode,
   gamepadConnected,
   savedRun,
+  mapRunsCount,
   onSelect,
   onConfirm,
   onContinueSave,
   onDeleteSave,
+  onOpenMapStats,
 }: ClassSelectProps) {
   const isGamepad = inputMode === 'gamepad';
   const savedClass = savedRun ? CLASS_BY_ID[savedRun.classId] : null;
@@ -135,6 +139,11 @@ export function ClassSelect({
               </span>
             )}
             {gamepadConnected && <span className="pad-pill">Controller Connected</span>}
+            {mapRunsCount > 0 && (
+              <button type="button" className="hud-small-btn" onClick={onOpenMapStats}>
+                Map Log ({mapRunsCount})
+              </button>
+            )}
           </div>
 
           <button

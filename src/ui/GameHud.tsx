@@ -4,9 +4,11 @@ import { Minimap } from './Minimap';
 
 interface GameHudProps {
   snapshot: UiSnapshot;
+  mapRunsCount: number;
   onRespawn: () => void;
   onContinueEndless: () => void;
   onToggleMute: () => void;
+  onOpenMapStats: () => void;
   onChangeClass: () => void;
   onToggleInventory: () => void;
   onEquip: (itemId: string) => void;
@@ -17,9 +19,11 @@ interface GameHudProps {
 
 export function GameHud({
   snapshot,
+  mapRunsCount,
   onRespawn,
   onContinueEndless,
   onToggleMute,
+  onOpenMapStats,
   onChangeClass,
   onToggleInventory,
   onEquip,
@@ -39,7 +43,8 @@ export function GameHud({
           <div className="hud-region">{snapshot.regionName}</div>
           <div className="hud-map-name">{snapshot.mapName}</div>
           <div className="hud-coords">
-            {snapshot.playerName} · Foes:{' '}
+            Lv.{snapshot.playerLevel} {snapshot.playerName} ({snapshot.playerXp}/
+            {snapshot.playerXpToNext} XP) · Foes:{' '}
             <strong>
               {snapshot.enemiesRemaining}/{snapshot.enemiesTotal}
             </strong>{' '}
@@ -53,6 +58,9 @@ export function GameHud({
         <div className="hud-top-buttons">
           <button type="button" className="hud-small-btn" onClick={onToggleInventory}>
             Inventory ({isGamepad ? 'Menu' : 'I'})
+          </button>
+          <button type="button" className="hud-small-btn" onClick={onOpenMapStats}>
+            Map Log ({mapRunsCount})
           </button>
           <button type="button" className="hud-small-btn" onClick={onToggleMute}>
             {snapshot.sfxMuted ? 'SFX: Off' : 'SFX: On'}

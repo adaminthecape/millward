@@ -4,12 +4,17 @@ import { CLASS_LIST } from './sim/data/classes';
 import { InputManager } from './sim/input/inputManager';
 import { ClassSelect } from './ui/ClassSelect';
 import { GameHud } from './ui/GameHud';
+import { MapStatsModal } from './ui/MapStatsModal';
 import { dispatchInventoryNav, gameEngine, useGameStore } from './ui/store';
 
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const snapshot = useGameStore((s) => s.snapshot);
   const savedRun = useGameStore((s) => s.savedRun);
+  const mapRuns = useGameStore((s) => s.mapRuns);
+  const showMapStats = useGameStore((s) => s.showMapStats);
+  const setShowMapStats = useGameStore((s) => s.setShowMapStats);
+  const clearMapRuns = useGameStore((s) => s.clearMapRuns);
   const selectClass = useGameStore((s) => s.selectClass);
   const startGame = useGameStore((s) => s.startGame);
   const continueSavedRun = useGameStore((s) => s.continueSavedRun);
@@ -47,7 +52,12 @@ export function App() {
         const dt = Math.min((now - lastTime) / 1000, 0.1);
         lastTime = now;
 
-        if (gameEngine.screen === 'class-select') {
+        if (useGameStore.getState().showMapStats) {
+          const nav = input.pollMenuNav(dt);
+          if (nav.cancel) {
+            useGameStore.getState().setShowMapStats(false);
+          }
+        } else if (gameEngine.screen === 'class-select') {
           const nav = input.pollMenuNav(dt);
           if (nav.left || nav.right) {
             const idx = CLASS_LIST.findIndex((c) => c.id === gameEngine.selectedClassId);
@@ -137,23 +147,36 @@ export function App() {
           inputMode={snapshot.inputMode}
           gamepadConnected={snapshot.gamepadConnected}
           savedRun={savedRun}
+          mapRunsCount={mapRuns.length}
           onSelect={selectClass}
           onConfirm={startGame}
           onContinueSave={continueSavedRun}
           onDeleteSave={deleteSavedRun}
+          onOpenMapStats={() => setShowMapStats(true)}
         />
       ) : (
         <GameHud
           snapshot={snapshot}
+          mapRunsCount={mapRuns.length}
           onRespawn={respawn}
           onContinueEndless={continueEndless}
           onToggleMute={toggleMute}
+          onOpenMapStats={() => setShowMapStats(true)}
           onChangeClass={returnToClassSelect}
           onToggleInventory={toggleInventory}
           onEquip={equipItem}
           onUnequip={unequipSlot}
           onDrop={dropItem}
           onCraft={craftItem}
+        />
+      )}
+
+      {showMapStats && (
+        <MapStatsModal
+          runs={mapRuns}
+          isGamepad={snapshot.inputMode === 'gamepad'}
+          onClose={() => setShowMapStats(false)}
+          onClear={clearMapRuns}
         />
       )}
     </div>

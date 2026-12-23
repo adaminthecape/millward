@@ -1,9 +1,17 @@
 import { create } from 'zustand';
 import { GameEngine } from '../sim/gameEngine';
 import type { MenuNavEvents } from '../sim/input/inputManager';
-import type { ClassId, CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
+import type {
+  ClassId,
+  CurrencyId,
+  EquipSlot,
+  MapRunRecord,
+  UiSnapshot,
+} from '../sim/types';
 import {
+  clearMapRunsFromDb,
   clearRunFromDb,
+  loadMapRunsFromDb,
   loadRunFromDb,
   type RunSaveData,
 } from '../storage/saveDb';
@@ -24,8 +32,14 @@ export function dispatchInventoryNav(events: MenuNavEvents): void {
 interface GameStore {
   snapshot: UiSnapshot;
   savedRun: RunSaveData | null;
+  mapRuns: MapRunRecord[];
+  showMapStats: boolean;
   setSnapshot: (snapshot: UiSnapshot) => void;
   setSavedRun: (save: RunSaveData | null) => void;
+  setMapRuns: (runs: MapRunRecord[]) => void;
+  upsertMapRun: (run: MapRunRecord) => void;
+  setShowMapStats: (show: boolean) => void;
+  clearMapRuns: () => void;
   selectClass: (classId: ClassId) => void;
   startGame: (classId?: ClassId) => void;
   continueSavedRun: () => void;
@@ -44,8 +58,26 @@ interface GameStore {
 export const useGameStore = create<GameStore>((set, get) => ({
   snapshot: gameEngine.getSnapshot(),
   savedRun: null,
+  mapRuns: [],
+  showMapStats: false,
   setSnapshot: (snapshot) => set({ snapshot }),
   setSavedRun: (savedRun) => set({ savedRun }),
+  setMapRuns: (mapRuns) => set({ mapRuns }),
+  upsertMapRun: (run) =>
+    set((state) => {
+      const idx = state.mapRuns.findIndex((r) => r.id === run.id);
+      if (idx === -1) {
+        return { mapRuns: [run, ...state.mapRuns].slice(0, 50) };
+      }
+      const next = [...state.mapRuns];
+      next[idx] = run;
+      return { mapRuns: next };
+    }),
+  setShowMapStats: (showMapStats) => set({ showMapStats }),
+  clearMapRuns: () => {
+    void clearMapRunsFromDb();
+    set({ mapRuns: [] });
+  },
   selectClass: (classId) => gameEngine.selectClass(classId),
   startGame: (classId) => gameEngine.startGame(classId),
   continueSavedRun: () => {
@@ -75,10 +107,18 @@ gameEngine.setOnSaveUpdated((save) => {
   useGameStore.getState().setSavedRun(save);
 });
 
-// Hydrate saved run from IndexedDB on startup
+gameEngine.setOnMapRunUpdated((run) => {
+  useGameStore.getState().upsertMapRun(run);
+});
+
+// Hydrate saved run & map run history from IndexedDB on startup
 void loadRunFromDb().then((save) => {
   if (save) {
     useGameStore.getState().setSavedRun(save);
     gameEngine.selectClass(save.classId);
   }
+});
+
+void loadMapRunsFromDb(50).then((runs) => {
+  useGameStore.getState().setMapRuns(runs);
 });

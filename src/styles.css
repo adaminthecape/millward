@@ -1291,3 +1291,196 @@ kbd {
   align-items: center;
   gap: 10px;
 }
+
+/* ---------- Map Statistics Log Modal ---------- */
+.stats-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 7, 11, 0.84);
+  backdrop-filter: blur(5px);
+}
+
+.stats-modal {
+  width: min(1060px, 96vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 22px;
+}
+
+.stats-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(197, 159, 99, 0.35);
+}
+
+.stats-header h2 {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  letter-spacing: 0.06em;
+  color: #f3e5c8;
+}
+
+.stats-header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.stats-summary-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 820px) {
+  .stats-summary-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.stats-kpi {
+  padding: 10px 12px;
+  background: rgba(9, 9, 12, 0.85);
+  border: 1px solid rgba(124, 96, 60, 0.35);
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stats-kpi span {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #9ca3af;
+}
+
+.stats-kpi strong {
+  font-size: 15px;
+  color: #f3e5c8;
+}
+
+.stats-cur-row {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  flex-wrap: wrap;
+}
+
+.stats-table-wrap {
+  overflow: auto;
+  border: 1px solid rgba(124, 96, 60, 0.3);
+  border-radius: 5px;
+  background: rgba(8, 8, 10, 0.82);
+}
+
+.stats-empty {
+  padding: 36px;
+  text-align: center;
+  color: #9ca3af;
+  font-size: 14px;
+}
+
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.stats-table th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  padding: 9px 10px;
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bronze-bright);
+  background: #141214;
+  border-bottom: 1px solid rgba(197, 159, 99, 0.35);
+  white-space: nowrap;
+}
+
+.stats-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(124, 96, 60, 0.16);
+  vertical-align: middle;
+  color: #e2d9c8;
+}
+
+.st-map-title {
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.st-map-sub {
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.st-mono {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.st-xp {
+  font-weight: 700;
+  color: #fde047;
+  white-space: nowrap;
+}
+
+.st-elites {
+  color: #fbbf24;
+  font-size: 11px;
+}
+
+.st-taken {
+  color: #f87171;
+}
+
+.outcome-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.outcome-completed {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.outcome-died {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+
+.outcome-abandoned {
+  background: rgba(100, 116, 139, 0.2);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.outcome-in_progress {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}

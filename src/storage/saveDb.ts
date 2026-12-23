@@ -3,12 +3,15 @@ import type {
   CurrencyPouch,
   EquipmentItem,
   EquipSlot,
+  MapRunRecord,
 } from '../sim/types';
 
 export interface RunSaveData {
   version: 1;
   savedAt: number;
   classId: ClassId;
+  level: number;
+  xp: number;
   mapIndex: number;
   regionName: string;
   mapName: string;
@@ -19,8 +22,9 @@ export interface RunSaveData {
 }
 
 const DB_NAME = 'ashen-path-db';
-const DB_VERSION = 1;
-const STORE_NAME = 'saves';
+const DB_VERSION = 2;
+const SAVES_STORE = 'saves';
+const MAP_RUNS_STORE = 'map_runs';
 const ACTIVE_KEY = 'active-run';
 
 function openDb(): Promise<IDBDatabase> {
@@ -34,8 +38,12 @@ function openDb(): Promise<IDBDatabase> {
 
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
+      if (!db.objectStoreNames.contains(SAVES_STORE)) {
+        db.createObjectStore(SAVES_STORE);
+      }
+      if (!db.objectStoreNames.contains(MAP_RUNS_STORE)) {
+        const runs = db.createObjectStore(MAP_RUNS_STORE, { keyPath: 'id' });
+        runs.createIndex('startedAt', 'startedAt', { unique: false });
       }
     };
 
@@ -48,15 +56,14 @@ export async function saveRunToDb(data: RunSaveData): Promise<void> {
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.put(data, ACTIVE_KEY);
+      const tx = db.transaction(SAVES_STORE, 'readwrite');
+      tx.objectStore(SAVES_STORE).put(data, ACTIVE_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to write save.'));
     });
     db.close();
   } catch {
-    // Gracefully ignore storage errors (e.g. private browsing restrictions)
+    // Gracefully ignore storage errors
   }
 }
 
@@ -64,9 +71,8 @@ export async function loadRunFromDb(): Promise<RunSaveData | null> {
   try {
     const db = await openDb();
     const data = await new Promise<RunSaveData | null>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.get(ACTIVE_KEY);
+      const tx = db.transaction(SAVES_STORE, 'readonly');
+      const req = tx.objectStore(SAVES_STORE).get(ACTIVE_KEY);
       req.onsuccess = () => {
         const val = req.result as RunSaveData | undefined;
         resolve(val && val.version === 1 ? val : null);
@@ -84,11 +90,60 @@ export async function clearRunFromDb(): Promise<void> {
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.delete(ACTIVE_KEY);
+      const tx = db.transaction(SAVES_STORE, 'readwrite');
+      tx.objectStore(SAVES_STORE).delete(ACTIVE_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to clear save.'));
+    });
+    db.close();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function saveMapRunToDb(record: MapRunRecord): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(MAP_RUNS_STORE, 'readwrite');
+      tx.objectStore(MAP_RUNS_STORE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to save map run.'));
+    });
+    db.close();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function loadMapRunsFromDb(limit = 50): Promise<MapRunRecord[]> {
+  try {
+    const db = await openDb();
+    const rows = await new Promise<MapRunRecord[]>((resolve, reject) => {
+      const tx = db.transaction(MAP_RUNS_STORE, 'readonly');
+      const req = tx.objectStore(MAP_RUNS_STORE).getAll();
+      req.onsuccess = () => {
+        const all = (req.result as MapRunRecord[]) ?? [];
+        all.sort((a, b) => b.startedAt - a.startedAt);
+        resolve(all.slice(0, limit));
+      };
+      req.onerror = () => reject(req.error ?? new Error('Failed to load map runs.'));
+    });
+    db.close();
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+export async function clearMapRunsFromDb(): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(MAP_RUNS_STORE, 'readwrite');
+      tx.objectStore(MAP_RUNS_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to clear map runs.'));
     });
     db.close();
   } catch {
