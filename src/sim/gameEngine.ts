@@ -10,6 +10,7 @@ import {
   executeSkill,
 } from './combat/skillRunner';
 import { CLASS_BY_ID } from './data/classes';
+import { getRegionForMapIndex } from './data/regions';
 import { updateEnemies } from './entities/enemyAi';
 import { spawnMapEncounters } from './entities/enemySpawner';
 import { applyCurrencyToItem } from './items/crafting';
@@ -450,6 +451,28 @@ export class GameEngine {
       bossDefeated: false,
     };
     this.persistCurrentMapRun();
+    if (this.map.mode === 'descent') {
+      const depth = this.map.descentDepth ?? this.map.mapIndex;
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: this.player.pos.x, y: this.player.pos.y },
+        text: depth % 5 === 0 ? `Depth ${depth} · Vault Boss` : `Depth ${depth}`,
+        color: '#2dd4bf',
+        age: 0,
+        maxAge: 1.5,
+        scale: 1.3,
+      });
+    } else if (this.map.mode === 'campaign') {
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: this.player.pos.x, y: this.player.pos.y },
+        text: `Stage ${this.map.mapIndex} · ${this.map.name}`,
+        color: '#fde68a',
+        age: 0,
+        maxAge: 1.5,
+        scale: 1.25,
+      });
+    }
     sfx.playPortal();
     this.emitSnapshot();
     this.schedulePersist();
@@ -534,20 +557,18 @@ export class GameEngine {
     return this.showWaygate;
   }
 
-  advanceToNextMap(): void {
-    if (this.isBossAlive()) return;
-    sfx.playPortal();
+  private isContinuousProgressionMap(): boolean {
+    if (this.map.mode === 'descent') return true;
+    if (this.map.mode === 'campaign' && this.map.mapIndex < 6) return true;
+    return false;
+  }
+
+  private recordMapCompletion(): void {
     this.finalizeCurrentMapRun('completed');
 
     if (this.map.mode === 'campaign') {
       if (this.map.mapIndex > this.campaignCleared) {
         this.campaignCleared = Math.min(6, this.map.mapIndex);
-      }
-      if (this.map.mapIndex === 6) {
-        this.runVictory = true;
-        this.schedulePersist();
-        this.emitSnapshot();
-        return;
       }
     } else if (this.map.mode === 'descent') {
       const d = this.map.descentDepth ?? this.map.mapIndex;
@@ -561,13 +582,50 @@ export class GameEngine {
       }
     } else if (this.map.mode === 'pinnacle') {
       this.pinnacleClears += 1;
+    }
+  }
+
+  advanceToNextMap(): void {
+    if (this.isBossAlive()) return;
+    this.recordMapCompletion();
+
+    if (this.map.mode === 'campaign') {
+      if (this.map.mapIndex >= 6) {
+        sfx.playPortal();
+        this.runVictory = true;
+        this.schedulePersist();
+        this.emitSnapshot();
+        return;
+      }
+      // Advance directly to the next stage along the Campaign Trail
+      this.launchCampaign(this.map.mapIndex + 1);
+      return;
+    }
+
+    if (this.map.mode === 'descent') {
+      const d = this.map.descentDepth ?? this.map.mapIndex;
+      // Descend directly into the next depth instead of returning to Sanctuary
+      this.launchDescent(d + 1);
+      return;
+    }
+
+    if (this.map.mode === 'pinnacle') {
+      sfx.playPortal();
       this.runVictory = true;
       this.schedulePersist();
       this.emitSnapshot();
       return;
     }
 
-    // Return to The Ashen Sanctuary with all loot & unlocked progression!
+    // Waystone expeditions return to The Ashen Sanctuary with all loot & unlocked tiers
+    sfx.playPortal();
+    this.enterSanctuary(false);
+  }
+
+  completeAndReturnToSanctuary(): void {
+    if (this.isBossAlive() || !this.isNearPortal()) return;
+    this.recordMapCompletion();
+    sfx.playPortal();
     this.enterSanctuary(false);
   }
 
@@ -948,6 +1006,17 @@ export class GameEngine {
           sfx.playSkill(slot);
           this.emitSnapshot();
         }
+      }
+
+      // Optional secondary action at unlocked portal in continuous tracks: complete & return to Sanctuary
+      if (
+        intent.returnToSanctuaryPressed &&
+        this.isNearPortal() &&
+        !this.isBossAlive() &&
+        this.isContinuousProgressionMap()
+      ) {
+        this.completeAndReturnToSanctuary();
+        return;
       }
 
       // Interact: Sanctuary stations OR ground loot -> chest -> NW portal
@@ -1915,6 +1984,47 @@ export class GameEngine {
     return portalDist < 1.8;
   }
 
+  private getPortalActionInfo(): { label: string; allowsSanctuaryReturn: boolean } {
+    if (this.map.mode === 'descent') {
+      const nextDepth = (this.map.descentDepth ?? this.map.mapIndex) + 1;
+      return {
+        label:
+          nextDepth % 5 === 0
+            ? `Descend to Depth ${nextDepth} (Vault Boss)`
+            : `Descend to Depth ${nextDepth}`,
+        allowsSanctuaryReturn: true,
+      };
+    }
+
+    if (this.map.mode === 'campaign') {
+      if (this.map.mapIndex < 6) {
+        const nextInfo = getRegionForMapIndex(this.map.mapIndex + 1);
+        const nextMapName = nextInfo.region.mapNames[nextInfo.mapInRegion - 1];
+        const label =
+          nextInfo.regionIndex !== this.map.regionIndex
+            ? `Advance to ${nextInfo.region.name}: ${nextMapName}`
+            : nextInfo.isBossMap
+              ? `Advance to ${nextMapName} (Region Boss)`
+              : `Advance to ${nextMapName}`;
+        return {
+          label,
+          allowsSanctuaryReturn: true,
+        };
+      }
+      return { label: 'Claim Campaign Victory', allowsSanctuaryReturn: false };
+    }
+
+    if (this.map.mode === 'pinnacle') {
+      return { label: 'Claim Pinnacle Victory', allowsSanctuaryReturn: false };
+    }
+
+    if (this.map.mode === 'waystone') {
+      return { label: 'Complete Waystone & Return to Sanctuary', allowsSanctuaryReturn: false };
+    }
+
+    return { label: '', allowsSanctuaryReturn: false };
+  }
+
   getSnapshot(): UiSnapshot {
     const cls = CLASS_BY_ID[this.player.classId];
     const skills: UiSkillState[] = SLOT_ORDER.map((slot) => {
@@ -1946,6 +2056,7 @@ export class GameEngine {
 
     const activeBoss = this.getActiveBoss();
     const nearStation = this.findNearestStation(2.6);
+    const portalInfo = this.getPortalActionInfo();
 
     return {
       screen: this.screen,
@@ -1984,6 +2095,8 @@ export class GameEngine {
       waygateInitialTab: this.waygateInitialTab,
       nearStation,
       nearPortal: this.isNearPortal(),
+      portalLabel: portalInfo.label,
+      portalAllowsSanctuaryReturn: portalInfo.allowsSanctuaryReturn,
       nearChest: Boolean(this.findNearestUnopenedChest(2.0)),
       nearLootLabel,
       mapIndex: this.map.mapIndex,

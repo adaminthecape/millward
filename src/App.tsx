@@ -38,6 +38,7 @@ export function App() {
   const salvageItem = useGameStore((s) => s.salvageItem);
   const craftItem = useGameStore((s) => s.craftItem);
   const enterSanctuary = useGameStore((s) => s.enterSanctuary);
+  const completeAndReturnToSanctuary = useGameStore((s) => s.completeAndReturnToSanctuary);
   const openWaygate = useGameStore((s) => s.openWaygate);
   const closeWaygate = useGameStore((s) => s.closeWaygate);
   const launchCampaign = useGameStore((s) => s.launchCampaign);
@@ -212,6 +213,7 @@ export function App() {
           onSalvage={salvageItem}
           onCraft={craftItem}
           onEnterSanctuary={enterSanctuary}
+          onCompleteAndReturnToSanctuary={completeAndReturnToSanctuary}
           onOpenWaygate={openWaygate}
           onCloseWaygate={closeWaygate}
           onLaunchCampaign={launchCampaign}

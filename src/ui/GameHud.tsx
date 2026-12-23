@@ -24,6 +24,7 @@ interface GameHudProps {
   onSalvage: (itemId: string) => void;
   onCraft: (currencyId: CurrencyId, itemId: string) => void;
   onEnterSanctuary: () => void;
+  onCompleteAndReturnToSanctuary: () => void;
   onOpenWaygate: (tab?: 'campaign' | 'descent' | 'waystone' | 'pinnacle') => void;
   onCloseWaygate: () => void;
   onLaunchCampaign: (stage: number) => void;
@@ -52,6 +53,7 @@ export function GameHud({
   onSalvage,
   onCraft,
   onEnterSanctuary,
+  onCompleteAndReturnToSanctuary,
   onOpenWaygate,
   onCloseWaygate,
   onLaunchCampaign,
@@ -124,7 +126,15 @@ export function GameHud({
               Waygate
             </button>
           ) : (
-            <button type="button" className="hud-small-btn" onClick={onEnterSanctuary}>
+            <button
+              type="button"
+              className="hud-small-btn"
+              onClick={
+                snapshot.nearPortal && !snapshot.bossAlive
+                  ? onCompleteAndReturnToSanctuary
+                  : onEnterSanctuary
+              }
+            >
               Return to Sanctuary
             </button>
           )}
@@ -254,8 +264,23 @@ export function GameHud({
                     ? 'Open Treasure Cache (or click)'
                     : snapshot.bossAlive
                       ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
-                      : 'Complete & Return to Sanctuary'}
+                      : snapshot.portalLabel}
             </span>
+            {!snapshot.nearStation &&
+              !snapshot.nearLootLabel &&
+              !snapshot.nearChest &&
+              snapshot.nearPortal &&
+              !snapshot.bossAlive &&
+              snapshot.portalAllowsSanctuaryReturn && (
+                <button
+                  type="button"
+                  className="portal-secondary-btn"
+                  onClick={onCompleteAndReturnToSanctuary}
+                >
+                  <span className="prompt-key secondary">{isGamepad ? 'LB' : 'T'}</span>
+                  <span>Return to Sanctuary</span>
+                </button>
+              )}
           </div>
         )}
 

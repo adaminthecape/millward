@@ -72,6 +72,7 @@ interface GameStore {
   salvageItem: (itemId: string) => void;
   craftItem: (currencyId: CurrencyId, itemId: string) => void;
   enterSanctuary: () => void;
+  completeAndReturnToSanctuary: () => void;
   openWaygate: (tab?: 'campaign' | 'descent' | 'waystone' | 'pinnacle') => void;
   closeWaygate: () => void;
   launchCampaign: (stage: number) => void;
@@ -133,6 +134,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   salvageItem: (itemId) => gameEngine.salvageItem(itemId),
   craftItem: (currencyId, itemId) => gameEngine.craftItem(currencyId, itemId),
   enterSanctuary: () => gameEngine.enterSanctuary(true),
+  completeAndReturnToSanctuary: () => gameEngine.completeAndReturnToSanctuary(),
   openWaygate: (tab) => gameEngine.openWaygate(tab),
   closeWaygate: () => gameEngine.closeWaygate(),
   launchCampaign: (stage) => gameEngine.launchCampaign(stage),

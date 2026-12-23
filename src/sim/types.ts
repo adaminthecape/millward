@@ -431,6 +431,7 @@ export interface InputIntent {
   standStill: boolean;
   skillsPressed: Record<SkillSlotKey, boolean>;
   interactPressed: boolean;
+  returnToSanctuaryPressed: boolean;
   toggleInventoryPressed: boolean;
   toggleMinimapPressed: boolean;
   /** Positive = zoom in, negative = zoom out, 0 = unchanged */
@@ -506,6 +507,8 @@ export interface UiSnapshot {
   waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle';
   nearStation: SanctuaryStation | null;
   nearPortal: boolean;
+  portalLabel: string;
+  portalAllowsSanctuaryReturn: boolean;
   nearChest: boolean;
   nearLootLabel: string | null;
   mapIndex: number;
