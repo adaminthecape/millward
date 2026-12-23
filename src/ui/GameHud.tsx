@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
 import { InventoryPanel } from './InventoryPanel';
 import { Minimap } from './Minimap';
@@ -53,6 +54,21 @@ export function GameHud({
   const isGamepad = snapshot.inputMode === 'gamepad';
   const hpPct = Math.max(0, Math.min(100, (snapshot.playerHp / snapshot.playerMaxHp) * 100));
   const target = snapshot.focusedEnemy;
+
+  const [dismissedToastSeq, setDismissedToastSeq] = useState<number | null>(null);
+  const activeToast =
+    snapshot.craftFeedback && snapshot.craftFeedback.seq !== dismissedToastSeq
+      ? snapshot.craftFeedback
+      : null;
+
+  useEffect(() => {
+    if (!activeToast) return;
+    const seq = activeToast.seq;
+    const timer = window.setTimeout(() => {
+      setDismissedToastSeq((cur) => (cur === seq ? cur : seq));
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [activeToast]);
 
   return (
     <div className="hud-layer">
@@ -315,6 +331,26 @@ export function GameHud({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Dismissable Bottom-Right Craft / Salvage Notification Popup */}
+      {activeToast && (
+        <div
+          key={activeToast.seq}
+          className={`hud-toast-popup ornate-panel ${activeToast.success ? 'ok' : 'fail'}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="hud-toast-text">{activeToast.text}</span>
+          <button
+            type="button"
+            className="hud-toast-close"
+            onClick={() => setDismissedToastSeq(activeToast.seq)}
+            aria-label="Dismiss notification"
+          >
+            ✕
+          </button>
         </div>
       )}
 

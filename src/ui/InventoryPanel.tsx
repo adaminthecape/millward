@@ -399,7 +399,7 @@ export function InventoryPanel({
           {renderPaperDollSlot('boots', 'slot-boots')}
         </div>
 
-        {/* Active Currency Banner / Crafting Feedback */}
+        {/* Active Currency Banner */}
         {armedCurrency && (
           <div className="craft-armed-banner">
             <span>
@@ -412,15 +412,6 @@ export function InventoryPanel({
             <button type="button" onClick={() => setArmedCurrency(null)}>
               {isGamepad ? 'B · Cancel' : 'Cancel'}
             </button>
-          </div>
-        )}
-
-        {snapshot.craftFeedback && (
-          <div
-            key={snapshot.craftFeedback.seq}
-            className={`craft-toast ${snapshot.craftFeedback.success ? 'ok' : 'fail'}`}
-          >
-            {snapshot.craftFeedback.text}
           </div>
         )}
 

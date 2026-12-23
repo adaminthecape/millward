@@ -351,15 +351,6 @@ export function WaygateModal({
                 <span style={{ color: '#c084fc' }}>⚷ Void Key Fragment</span>.
               </p>
 
-              {snapshot.craftFeedback && (
-                <div
-                  key={snapshot.craftFeedback.seq}
-                  className={`craft-toast ${snapshot.craftFeedback.success ? 'ok' : 'fail'}`}
-                >
-                  {snapshot.craftFeedback.text}
-                </div>
-              )}
-
               {snapshot.waystones.length === 0 ? (
                 <div className="waystone-empty">
                   No Waystones in pouch. Defeat Rare Elites, Bosses, or open Ornate Caches in

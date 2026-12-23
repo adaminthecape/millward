@@ -13,6 +13,8 @@ import { BOSS_FRAGMENTS } from '../sim/items/waystones';
 import type {
   ChestState,
   EnemyState,
+  EquipmentItem,
+  EquipSlot,
   GroundLoot,
   SanctuaryStation,
   TileKind,
@@ -82,7 +84,8 @@ export class IsoRenderer {
   private stationLabels: Container[] = [];
 
   private playerContainer: Container;
-  private playerVisualClassId: string | null = null;
+  private playerRig: Container;
+  private playerGearSignature: string | null = null;
   private enemyNodes = new Map<number, EnemyVisualNode>();
   private chestNodes = new Map<number, Graphics>();
   private lootNodes = new Map<number, { container: Container; bg: Graphics; label: Text }>();
@@ -111,6 +114,7 @@ export class IsoRenderer {
     this.telegraphGraphics = new Graphics();
     this.vfxGraphics = new Graphics();
     this.playerContainer = new Container();
+    this.playerRig = new Container();
   }
 
   async init(host: HTMLElement): Promise<HTMLCanvasElement | null> {
@@ -390,64 +394,217 @@ export class IsoRenderer {
     this.builtMapId = map.id;
   }
 
-  private rebuildPlayerVisual(classId: string): void {
+  private rarityColorHex(rarity?: string): number {
+    switch (rarity) {
+      case 'unique':
+        return 0xfb923c;
+      case 'rare':
+        return 0xfacc15;
+      case 'magic':
+        return 0x60a5fa;
+      default:
+        return 0x94a3b8;
+    }
+  }
+
+  private computeGearSignature(
+    classId: string,
+    equipped: Record<EquipSlot, EquipmentItem | null>,
+  ): string {
+    const parts = [classId];
+    for (const slot of Object.keys(equipped) as EquipSlot[]) {
+      const it = equipped[slot];
+      parts.push(it ? `${slot}:${it.id}:${it.enhancementLevel}` : `${slot}:none`);
+    }
+    return parts.join('|');
+  }
+
+  private rebuildPlayerVisual(
+    classId: string,
+    equipped: Record<EquipSlot, EquipmentItem | null>,
+  ): void {
     this.playerContainer.removeChildren();
+    this.playerRig.removeChildren();
+
     const cls = CLASS_BY_ID[classId as keyof typeof CLASS_BY_ID];
     const assetId = cls.spriteId;
     const entry = ASSET_MANIFEST[assetId];
     const texture = getLoadedTexture(assetId);
 
+    // Grounded contact shadow (does not flip)
     const shadow = new Graphics();
-    shadow.ellipse(0, 2, 16, 8).fill({ color: 0x000000, alpha: 0.45 });
+    shadow.ellipse(0, 3, 17, 8.5).fill({ color: 0x000000, alpha: 0.48 });
     this.playerContainer.addChild(shadow);
 
     if (texture) {
       const sprite = new Sprite(texture);
       sprite.anchor.set(entry.anchor.x, entry.anchor.y);
       if (entry.scale) sprite.scale.set(entry.scale);
-      this.playerContainer.addChild(sprite);
-    } else {
-      const style = entry.fallback as EntityFallbackStyle;
-      const body = new Graphics();
-
-      body
-        .ellipse(0, 0, 18, 9)
-        .stroke({ color: style.cloakColor, width: 1.5, alpha: 0.55 });
-
-      body
-        .poly([
-          -11, -6,
-          -9, -style.height + 10,
-          0, -style.height + 6,
-          9, -style.height + 10,
-          11, -6,
-          0, -1,
-        ])
-        .fill(style.bodyColor)
-        .stroke({ color: style.cloakColor, width: 2 });
-
-      body
-        .poly([
-          -10, -style.height + 13,
-          0, -style.height + 18,
-          10, -style.height + 13,
-          0, -style.height + 8,
-        ])
-        .fill(style.cloakColor);
-
-      body
-        .circle(0, -style.height + 2, 7.5)
-        .fill(style.headColor)
-        .stroke({ color: 0x111827, width: 1.5 });
-
-      body
-        .poly([-6, -style.height - 2, 0, -style.height - 9, 6, -style.height - 2])
-        .fill(style.accentColor);
-
-      this.playerContainer.addChild(body);
+      this.playerRig.addChild(sprite);
+      this.playerContainer.addChild(this.playerRig);
+      return;
     }
 
-    this.playerVisualClassId = classId;
+    const style = entry.fallback as EntityFallbackStyle;
+    const g = new Graphics();
+    const h = style.height + 3;
+
+    const helm = equipped.helmet;
+    const body = equipped.body;
+    const pants = equipped.pants;
+    const gloves = equipped.gloves;
+    const boots = equipped.boots;
+    const leftHand = equipped.leftHand;
+    const rightHand = equipped.rightHand;
+
+    const bodyTrim = body ? this.rarityColorHex(body.rarity) : style.cloakColor;
+    const bodyFill =
+      body?.rarity === 'unique'
+        ? 0x3b1f14
+        : body?.rarity === 'rare'
+          ? 0x2f2a22
+          : style.bodyColor;
+
+    // Subtle feet selection ring
+    g.ellipse(0, 1, 18, 9).stroke({ color: style.cloakColor, width: 1.5, alpha: 0.5 });
+
+    // Flowing Cape behind character
+    g.poly([-8, -h + 13, -15, -3, -4, -1, 6, -4, 9, -h + 13])
+      .fill(style.cloakColor)
+      .stroke({ color: 0x0f172a, width: 1.2 });
+
+    // Legs / Greaves
+    const legCol = pants ? (pants.rarity === 'unique' ? 0x57331e : 0x3f4654) : 0x252834;
+    const legTrim = pants ? this.rarityColorHex(pants.rarity) : 0x475569;
+    g.roundRect(-7, -14, 5.5, 11, 2).fill(legCol).stroke({ color: legTrim, width: 1 });
+    g.roundRect(1.5, -14, 5.5, 11, 2).fill(legCol).stroke({ color: legTrim, width: 1 });
+
+    // Boots (with fiery ember accent if Cinderstep Treads!)
+    const bootCol = boots ? (boots.rarity === 'unique' ? 0x7c2d12 : 0x44392f) : 0x1f1d24;
+    const bootTrim = boots ? this.rarityColorHex(boots.rarity) : 0x52525b;
+    g.roundRect(-8, -5, 6.5, 5, 2).fill(bootCol).stroke({ color: bootTrim, width: 1.2 });
+    g.roundRect(1.5, -5, 6.5, 5, 2).fill(bootCol).stroke({ color: bootTrim, width: 1.2 });
+    if (boots?.name === 'Cinderstep Treads') {
+      g.ellipse(0, 1, 14, 6).stroke({ color: 0xf97316, width: 1.8, alpha: 0.85 });
+    }
+
+    // Armored Torso / Breastplate
+    g.poly([-10, -13, -11, -h + 13, 0, -h + 10, 11, -h + 13, 10, -13, 0, -10])
+      .fill(bodyFill)
+      .stroke({ color: bodyTrim, width: body ? 2.2 : 1.6 });
+
+    // Belt & metallic buckle
+    g.rect(-9.5, -16, 19, 3.2).fill(0x1c1917);
+    g.rect(-2.5, -16.5, 5, 4.2).fill(0xd97706);
+
+    // Shoulder Pauldrons (more pronounced when body armor is equipped)
+    const pauldronR = body ? 6.2 : 4.5;
+    g.circle(-11, -h + 14, pauldronR).fill(bodyFill).stroke({ color: bodyTrim, width: 1.6 });
+    g.circle(11, -h + 14, pauldronR).fill(bodyFill).stroke({ color: bodyTrim, width: 1.6 });
+
+    // Unique chestplate glowing core sigil
+    if (body?.rarity === 'unique') {
+      g.poly([0, -h + 16, 4, -h + 21, 0, -h + 26, -4, -h + 21]).fill(0xfacc15);
+    }
+
+    // Arms & Gauntlets (Gloves)
+    const gloveCol = gloves ? this.rarityColorHex(gloves.rarity) : 0x78716c;
+    g.circle(-12, -h + 23, 3.5).fill(gloveCol).stroke({ color: 0x0f172a, width: 1 });
+    g.circle(12, -h + 23, 3.5).fill(gloveCol).stroke({ color: 0x0f172a, width: 1 });
+
+    // Head & Helmet / Crown
+    g.circle(0, -h + 4, 7.5)
+      .fill(style.headColor)
+      .stroke({ color: 0x0f172a, width: 1.5 });
+
+    // Glowing determined eyes (facing right by default; rig flips horizontally)
+    g.rect(1, -h + 2.5, 2.2, 1.8).fill(0x0f172a);
+    g.rect(4.2, -h + 2.5, 2.2, 1.8).fill(0x0f172a);
+
+    if (helm) {
+      const hTrim = this.rarityColorHex(helm.rarity);
+      const isCrown = helm.name.includes('Crown') || helm.iconGlyph === '👑';
+      if (isCrown) {
+        g.poly([-7.5, -h + 1, -6, -h - 8, -2, -h - 3, 0, -h - 10, 2, -h - 3, 6, -h - 8, 7.5, -h + 1])
+          .fill(helm.name.includes('Frost') ? 0x38bdf8 : 0xfacc15)
+          .stroke({ color: 0x0f172a, width: 1.2 });
+      } else {
+        // Armored visor helm + plume
+        g.arc(0, -h + 3, 8.2, Math.PI, 0)
+          .lineTo(8.2, -h + 5)
+          .lineTo(-8.2, -h + 5)
+          .closePath()
+          .fill(0x3f4554)
+          .stroke({ color: hTrim, width: 1.8 });
+        g.poly([-2, -h - 4, 0, -h - 11, 3, -h - 4]).fill(hTrim);
+      }
+    } else {
+      // Class hood / crest
+      g.poly([-7, -h + 1, 0, -h - 7, 7, -h + 1]).fill(style.cloakColor);
+    }
+
+    // === LEFT-HAND WEAPON (Rendered in front/right hand visually) ===
+    if (leftHand) {
+      const wTrim = this.rarityColorHex(leftHand.rarity);
+      const enhGlow = leftHand.enhancementLevel >= 3;
+      const bt = leftHand.baseType.toLowerCase();
+      const isBow = bt.includes('bow') || leftHand.iconGlyph === '🏹';
+      const isStaff = bt.includes('staff') || bt.includes('wand') || leftHand.iconGlyph === '🪄';
+
+      if (isBow) {
+        // Curved recurve bow + taut string + glowing arrow
+        if (enhGlow) {
+          g.moveTo(14, -h + 6).quadraticCurveTo(25, -h + 22, 14, -h + 38)
+            .stroke({ color: 0xfacc15, width: 6, alpha: 0.35 });
+        }
+        g.moveTo(13, -h + 7)
+          .quadraticCurveTo(23, -h + 22, 13, -h + 37)
+          .stroke({ color: leftHand.rarity === 'unique' ? 0xf97316 : 0xb45309, width: 3 });
+        g.moveTo(13, -h + 7).lineTo(13, -h + 37).stroke({ color: 0xe2e8f0, width: 1, alpha: 0.7 });
+        g.moveTo(10, -h + 22).lineTo(24, -h + 22).stroke({ color: wTrim, width: 1.8 });
+      } else if (isStaff) {
+        // Arcane staff with glowing crystal orb
+        g.moveTo(13, -2).lineTo(17, -h - 4).stroke({ color: 0x78350f, width: 3 });
+        if (enhGlow) {
+          g.circle(17, -h - 6, 7.5).fill({ color: 0xfacc15, alpha: 0.3 });
+        }
+        g.circle(17, -h - 6, 4.5).fill(wTrim).stroke({ color: 0xffffff, width: 1.2 });
+      } else {
+        // Gleaming sword / blade held angled upward
+        if (enhGlow) {
+          g.moveTo(13, -h + 22).lineTo(24, -h - 2).stroke({ color: 0xfacc15, width: 7, alpha: 0.32 });
+        }
+        g.moveTo(12, -h + 23).lineTo(23, -h - 2).stroke({ color: 0xe2e8f0, width: 3.5 });
+        g.moveTo(12, -h + 23).lineTo(23, -h - 2).stroke({ color: wTrim, width: 1.4 });
+        g.moveTo(9, -h + 19).lineTo(17, -h + 23).stroke({ color: 0xd97706, width: 2.8 });
+      }
+    }
+
+    // === RIGHT-HAND OFFHAND (Shield, Arcane Focus, or Offhand Blade) ===
+    if (rightHand) {
+      const oTrim = this.rarityColorHex(rightHand.rarity);
+      const bt = rightHand.baseType.toLowerCase();
+      const isFocus = bt.includes('focus') || rightHand.iconGlyph === '🔮';
+      const isOffWeapon = rightHand.isWeapon && !isFocus;
+
+      if (isFocus) {
+        // Floating glowing arcane focus orb
+        g.circle(-16, -h + 19, 6.5).fill({ color: oTrim, alpha: 0.28 });
+        g.circle(-16, -h + 19, 4).fill(0x38bdf8).stroke({ color: oTrim, width: 1.6 });
+      } else if (isOffWeapon) {
+        g.moveTo(-13, -h + 23).lineTo(-22, -h + 4).stroke({ color: 0xe2e8f0, width: 2.8 });
+        g.moveTo(-10, -h + 20).lineTo(-16, -h + 23).stroke({ color: oTrim, width: 2.2 });
+      } else {
+        // Kite Shield on off-hand arm
+        g.poly([-19, -h + 14, -9, -h + 14, -10, -h + 27, -14, -h + 33, -18, -h + 27])
+          .fill(0x2d323e)
+          .stroke({ color: oTrim, width: 2.2 });
+        g.circle(-14, -h + 22, 2.5).fill(oTrim);
+      }
+    }
+
+    this.playerRig.addChild(g);
+    this.playerContainer.addChild(this.playerRig);
   }
 
   private getOrCreateEnemyNode(enemy: EnemyState): EnemyVisualNode {
@@ -512,21 +669,104 @@ export class IsoRenderer {
     const fillCol = isFlash ? 0xffffff : isChilled ? 0x38bdf8 : style.bodyColor;
     const trimCol = isFlash ? 0xffffff : enemy.tier === 'normal' ? style.cloakColor : tierColor;
 
-    // Torso
-    g.poly([-w, -5, -w * 0.85, -h + 10, 0, -h + 5, w * 0.85, -h + 10, w, -5, 0, 0])
-      .fill(fillCol)
-      .stroke({ color: trimCol, width: isBoss ? 3 : enemy.tier === 'rare' ? 2.5 : 1.8 });
+    // Isometric screen-X facing direction (+1 right, -1 left)
+    const faceDir = Math.cos(enemy.facingAngle) - Math.sin(enemy.facingAngle) >= 0 ? 1 : -1;
 
-    // Head
-    g.circle(0, -h + 2, (isBoss ? 10 : enemy.archetype === 'brute' ? 8.5 : 6.5) * (isBoss ? 1.1 : scale))
-      .fill(isFlash ? 0xffffff : style.headColor)
-      .stroke({ color: 0x0f172a, width: 1.5 });
-
-    // Boss crown horns
     if (isBoss) {
-      g.poly([-10, -h - 4, -5, -h - 15, 0, -h - 7, 5, -h - 15, 10, -h - 4])
+      // === TOWERING BOSS / ASHEN SOVEREIGN ===
+      // Sweeping dark royal cloak
+      g.poly([-w * 1.15 * faceDir, -3, -w * 0.7 * faceDir, -h + 12, w * 0.65 * faceDir, -h + 12, w * 0.9 * faceDir, -4])
+        .fill(isFlash ? 0xffffff : 0x3b0d14);
+
+      // Armored legs & greaves
+      g.roundRect(-w * 0.45, -14, w * 0.36, 13, 2).fill(0x1f1418).stroke({ color: trimCol, width: 1.4 });
+      g.roundRect(w * 0.1, -14, w * 0.36, 13, 2).fill(0x1f1418).stroke({ color: trimCol, width: 1.4 });
+
+      // Heavy spiked torso & glowing chest core
+      g.poly([-w * 0.9, -12, -w, -h + 14, 0, -h + 9, w, -h + 14, w * 0.9, -12, 0, -9])
+        .fill(fillCol)
+        .stroke({ color: trimCol, width: 2.8 });
+      g.poly([0, -h + 18, 6, -h + 25, 0, -h + 32, -6, -h + 25]).fill(0xf97316);
+
+      // Spiked obsidian pauldrons
+      g.poly([-w * 1.25, -h + 12, -w * 0.75, -h + 5, -w * 0.45, -h + 18]).fill(fillCol).stroke({ color: 0xfacc15, width: 1.8 });
+      g.poly([w * 1.25, -h + 12, w * 0.75, -h + 5, w * 0.45, -h + 18]).fill(fillCol).stroke({ color: 0xfacc15, width: 1.8 });
+
+      // Massive flaming greatsword
+      g.moveTo(w * 0.85 * faceDir, -h + 24)
+        .lineTo(w * 1.65 * faceDir, -h - 14)
+        .stroke({ color: 0xf97316, width: 6, alpha: 0.4 });
+      g.moveTo(w * 0.85 * faceDir, -h + 24)
+        .lineTo(w * 1.65 * faceDir, -h - 14)
+        .stroke({ color: 0xfef08a, width: 3 });
+
+      // Crowned dark helm + glowing eyes
+      g.circle(0, -h + 3, 10.5).fill(isFlash ? 0xffffff : 0x1e1b22).stroke({ color: 0xfacc15, width: 2 });
+      g.rect(2 * faceDir - 1, -h + 1, 3, 2.2).fill(0xf97316);
+      g.rect(6 * faceDir - 1, -h + 1, 3, 2.2).fill(0xf97316);
+      g.poly([-11, -h - 4, -6, -h - 17, 0, -h - 8, 6, -h - 17, 11, -h - 4])
         .fill(0xfacc15)
-        .stroke({ color: 0x7f1d1d, width: 1.2 });
+        .stroke({ color: 0x7f1d1d, width: 1.4 });
+    } else if (enemy.archetype === 'brute') {
+      // === STONEBOUND BRUTE (Hulking Juggernaut + Two-Handed Maul) ===
+      g.roundRect(-w * 0.5, -12, w * 0.4, 11, 2).fill(0x261f1b).stroke({ color: trimCol, width: 1.2 });
+      g.roundRect(w * 0.1, -12, w * 0.4, 11, 2).fill(0x261f1b).stroke({ color: trimCol, width: 1.2 });
+      g.poly([-w, -10, -w * 1.05, -h + 12, 0, -h + 7, w * 1.05, -h + 12, w, -10])
+        .fill(fillCol)
+        .stroke({ color: trimCol, width: 2.2 });
+      // Broad armored pauldrons
+      g.circle(-w * 0.95, -h + 13, 6.5 * scale).fill(fillCol).stroke({ color: trimCol, width: 1.6 });
+      g.circle(w * 0.95, -h + 13, 6.5 * scale).fill(fillCol).stroke({ color: trimCol, width: 1.6 });
+      // Heavy iron warhammer
+      g.moveTo(w * 0.8 * faceDir, -h + 22).lineTo(w * 1.35 * faceDir, -h - 2).stroke({ color: 0x78350f, width: 3.2 });
+      g.roundRect(w * 1.15 * faceDir - 6, -h - 8, 12, 8, 2).fill(0x52525b).stroke({ color: trimCol, width: 1.4 });
+      // Horned helm
+      g.circle(0, -h + 3, 8 * scale).fill(isFlash ? 0xffffff : style.headColor).stroke({ color: 0x0f172a, width: 1.5 });
+      g.poly([-8, -h + 1, -13, -h - 8, -5, -h - 2]).fill(0xd6d3d1);
+      g.poly([8, -h + 1, 13, -h - 8, 5, -h - 2]).fill(0xd6d3d1);
+      g.rect(2 * faceDir - 1, -h + 1.5, 2.5, 2).fill(0xf59e0b);
+    } else if (enemy.archetype === 'archer') {
+      // === CINDER ARCHER (Hooded Cultist + Drawn Curved Bow) ===
+      // Tattered crimson cloak
+      g.poly([-w * 0.9, -2, -w * 0.75, -h + 11, 0, -h + 7, w * 0.75, -h + 11, w * 0.9, -2])
+        .fill(fillCol)
+        .stroke({ color: trimCol, width: 1.8 });
+      // Hooded head with shadowed face & glowing eyes
+      g.poly([-7.5 * scale, -h + 8, 0, -h - 7 * scale, 7.5 * scale, -h + 8])
+        .fill(isFlash ? 0xffffff : style.cloakColor)
+        .stroke({ color: 0x0f172a, width: 1.4 });
+      g.circle(0, -h + 3, 5.2 * scale).fill(0x111827);
+      g.rect(1.5 * faceDir - 1, -h + 2, 2.2, 1.8).fill(0xfca5a5);
+      // Drawn recurve bow & glowing arrow
+      g.moveTo(w * 0.9 * faceDir, -h + 7)
+        .quadraticCurveTo(w * 1.65 * faceDir, -h + 17, w * 0.9 * faceDir, -h + 27)
+        .stroke({ color: 0xb45309, width: 2.5 });
+      g.moveTo(w * 0.6 * faceDir, -h + 17)
+        .lineTo(w * 1.7 * faceDir, -h + 17)
+        .stroke({ color: 0xf87171, width: 1.6 });
+    } else {
+      // === ASHEN SHAMBLER (Hunched Undead Warrior + Rusty Cleaver) ===
+      g.roundRect(-5, -10, 4, 9, 1.5).fill(0x1f2430);
+      g.roundRect(1, -10, 4, 9, 1.5).fill(0x1f2430);
+      // Hunched ragged shroud & rib plates
+      g.poly([-w * 0.9, -8, -w * 0.8, -h + 11, 0, -h + 7, w * 0.85, -h + 12, w * 0.8, -8])
+        .fill(fillCol)
+        .stroke({ color: trimCol, width: 1.8 });
+      g.moveTo(-4, -h + 15).lineTo(4, -h + 15).stroke({ color: 0x9ca3af, width: 1.2, alpha: 0.6 });
+      g.moveTo(-4, -h + 19).lineTo(4, -h + 19).stroke({ color: 0x9ca3af, width: 1.2, alpha: 0.6 });
+      // Rusty jagged cleaver
+      g.poly([
+        w * 0.8 * faceDir, -h + 20,
+        w * 1.55 * faceDir, -h + 11,
+        w * 1.35 * faceDir, -h + 21,
+      ])
+        .fill(0x9ca3af)
+        .stroke({ color: 0x374151, width: 1.2 });
+      // Skull-like head & red eyes
+      g.circle(1.5 * faceDir, -h + 3, 6.2 * scale)
+        .fill(isFlash ? 0xffffff : style.headColor)
+        .stroke({ color: 0x0f172a, width: 1.4 });
+      g.rect(3 * faceDir - 1, -h + 1.8, 2.2, 1.8).fill(0xef4444);
     }
 
     // Burning ember indicator
@@ -558,9 +798,16 @@ export class IsoRenderer {
       this.cameraIso = { ...startIso };
     }
 
-    if (this.playerVisualClassId !== engine.player.classId) {
-      this.rebuildPlayerVisual(engine.player.classId);
+    const gearSig = this.computeGearSignature(engine.player.classId, engine.equipped);
+    if (this.playerGearSignature !== gearSig) {
+      this.rebuildPlayerVisual(engine.player.classId, engine.equipped);
+      this.playerGearSignature = gearSig;
     }
+
+    // Flip player rig horizontally based on isometric screen-space facing
+    const playerScreenDir =
+      Math.cos(engine.player.facingAngle) - Math.sin(engine.player.facingAngle);
+    this.playerRig.scale.x = playerScreenDir >= 0 ? 1 : -1;
 
     // Update player position, hit flash, & depth sorting
     const playerIso = tileToIso(engine.player.pos.x, engine.player.pos.y);

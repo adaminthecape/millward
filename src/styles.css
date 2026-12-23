@@ -941,18 +941,34 @@ kbd {
 }
 
 .slot-glyph {
-  font-size: 21px;
+  font-size: 30px;
   line-height: 1;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75));
+}
+
+.equip-slot .slot-glyph {
+  font-size: 34px;
+}
+
+.equip-slot.slot-left-hand .slot-glyph,
+.equip-slot.slot-right-hand .slot-glyph {
+  font-size: 46px;
 }
 
 .enhance-badge {
   position: absolute;
   top: 2px;
-  right: 3px;
-  font-size: 10px;
+  right: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(9, 10, 14, 0.92);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  font-size: 12px;
   font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
   color: #fef08a;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
 }
 
 .has-item.rarity-common { background: rgba(34, 36, 42, 0.9); border-color: #6b7280; }
@@ -2076,4 +2092,68 @@ kbd {
   text-align: center;
   font-size: 11px;
   color: #94a3b8;
+}
+
+/* === Dismissable Bottom-Right Notification Popup === */
+.hud-toast-popup {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 55;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 380px;
+  padding: 11px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
+  animation: toast-slide-in 0.18s ease-out;
+}
+
+.hud-toast-popup.ok {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: linear-gradient(180deg, rgba(16, 40, 28, 0.96), rgba(10, 24, 18, 0.96));
+  color: #a7f3d0;
+}
+
+.hud-toast-popup.fail {
+  border-color: rgba(248, 113, 113, 0.65);
+  background: linear-gradient(180deg, rgba(52, 18, 22, 0.96), rgba(32, 10, 14, 0.96));
+  color: #fecaca;
+}
+
+.hud-toast-text {
+  line-height: 1.35;
+}
+
+.hud-toast-close {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  color: inherit;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.hud-toast-close:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+@keyframes toast-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
