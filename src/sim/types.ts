@@ -507,7 +507,8 @@ export interface UiSnapshot {
   sfxMuted: boolean;
   skills: UiSkillState[];
   showMinimap: boolean;
-  showInventory: boolean;
+  dockCollapsed: boolean;
+  dockControllerFocused: boolean;
   showWaygate: boolean;
   waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle';
   nearStation: SanctuaryStation | null;

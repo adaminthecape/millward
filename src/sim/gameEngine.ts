@@ -112,7 +112,8 @@ export class GameEngine {
   highestWaystoneTier = 1;
   pinnacleClears = 0;
 
-  private showInventory = false;
+  private dockCollapsed = false;
+  private dockControllerFocused = false;
   private showWaygate = false;
   private waygateInitialTab: 'campaign' | 'descent' | 'waystone' | 'pinnacle' = 'campaign';
   private runVictory = false;
@@ -314,7 +315,8 @@ export class GameEngine {
       ...(save.bossFragments ?? {}),
     };
     sfx.muted = Boolean(save.sfxMuted);
-    this.showInventory = false;
+    this.dockCollapsed = false;
+    this.dockControllerFocused = false;
     this.showWaygate = false;
     this.craftFeedback = null;
     this.player.level = Math.max(1, save.level ?? 1);
@@ -365,7 +367,8 @@ export class GameEngine {
       this.pinnacleClears = 0;
       this.player.level = 1;
       this.player.xp = 0;
-      this.showInventory = false;
+      this.dockCollapsed = false;
+      this.dockControllerFocused = false;
       this.showWaygate = false;
       this.craftFeedback = null;
     }
@@ -404,7 +407,7 @@ export class GameEngine {
   private launchExpedition(mapIndex: number, options: MapGenOptions): void {
     this.finalizeCurrentMapRun('abandoned');
     this.showWaygate = false;
-    this.showInventory = false;
+    this.dockControllerFocused = false;
     this.map = generateNorthwestMap(mapIndex, options);
     this.runVictory = false;
     this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
@@ -547,7 +550,7 @@ export class GameEngine {
   openWaygate(tab: 'campaign' | 'descent' | 'waystone' | 'pinnacle' = 'campaign'): void {
     this.waygateInitialTab = tab;
     this.showWaygate = true;
-    this.showInventory = false;
+    this.dockControllerFocused = false;
     this.emitSnapshot();
   }
 
@@ -657,18 +660,31 @@ export class GameEngine {
     this.enterSanctuary(true);
   }
 
-  toggleInventory(): void {
-    this.showInventory = !this.showInventory;
+  toggleDockCollapsed(): void {
+    this.dockCollapsed = !this.dockCollapsed;
+    this.dockControllerFocused = false;
     this.emitSnapshot();
   }
 
-  isInventoryOpen(): boolean {
-    return this.showInventory;
+  setDockCollapsed(collapsed: boolean): void {
+    if (this.dockCollapsed === collapsed && !this.dockControllerFocused) return;
+    this.dockCollapsed = collapsed;
+    if (collapsed) {
+      this.dockControllerFocused = false;
+    }
+    this.emitSnapshot();
   }
 
-  setInventoryOpen(open: boolean): void {
-    if (this.showInventory === open) return;
-    this.showInventory = open;
+  isDockControllerFocused(): boolean {
+    return this.dockControllerFocused;
+  }
+
+  setDockControllerFocused(focused: boolean): void {
+    if (focused) {
+      this.dockCollapsed = false;
+    }
+    if (this.dockControllerFocused === focused) return;
+    this.dockControllerFocused = focused;
     this.emitSnapshot();
   }
 
@@ -939,12 +955,14 @@ export class GameEngine {
 
     const clampedDt = Math.min(dt, 0.05);
 
-    if (intent.toggleMinimapPressed) {
-      this.showMinimap = !this.showMinimap;
-      this.emitSnapshot();
-    }
     if (intent.toggleInventoryPressed) {
-      this.showInventory = !this.showInventory;
+      if (intent.mode === 'gamepad') {
+        this.dockCollapsed = false;
+        this.dockControllerFocused = true;
+      } else {
+        this.dockCollapsed = !this.dockCollapsed;
+        this.dockControllerFocused = false;
+      }
       this.emitSnapshot();
     }
 
@@ -1975,7 +1993,10 @@ export class GameEngine {
       this.openWaygate('campaign');
     } else if (station.id === 'forge') {
       this.showWaygate = false;
-      this.showInventory = true;
+      this.dockCollapsed = false;
+      if (this.inputMode === 'gamepad') {
+        this.dockControllerFocused = true;
+      }
       this.emitSnapshot();
     } else if (station.id === 'altar') {
       this.openWaygate('pinnacle');
@@ -2097,7 +2118,8 @@ export class GameEngine {
       sfxMuted: sfx.muted,
       skills,
       showMinimap: this.showMinimap,
-      showInventory: this.showInventory,
+      dockCollapsed: this.dockCollapsed,
+      dockControllerFocused: this.dockControllerFocused,
       showWaygate: this.showWaygate,
       waygateInitialTab: this.waygateInitialTab,
       nearStation,

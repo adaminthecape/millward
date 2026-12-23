@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CurrencyId, EquipSlot, UiSnapshot } from '../sim/types';
-import { InventoryPanel } from './InventoryPanel';
 import { Minimap } from './Minimap';
+import { RightDock } from './RightDock';
 import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from './store';
 import { WaygateModal } from './WaygateModal';
 
@@ -17,7 +17,10 @@ interface GameHudProps {
   onToggleMute: () => void;
   onOpenMapStats: () => void;
   onChangeClass: () => void;
-  onToggleInventory: () => void;
+  onToggleDockCollapsed: () => void;
+  onSetDockCollapsed: (collapsed: boolean) => void;
+  onSetDockControllerFocused: (focused: boolean) => void;
+  onSetConfirmDialogOpen: (open: boolean) => void;
   onEquip: (itemId: string) => void;
   onUnequip: (slot: EquipSlot) => void;
   onDrop: (itemId: string) => void;
@@ -46,10 +49,13 @@ export function GameHud({
   onToggleMute,
   onOpenMapStats,
   onChangeClass,
-  onToggleInventory,
+  onToggleDockCollapsed,
+  onSetDockCollapsed,
+  onSetDockControllerFocused,
+  onSetConfirmDialogOpen,
   onEquip,
   onUnequip,
-  onDrop,
+  onDrop: _onDrop,
   onSalvage,
   onCraft,
   onEnterSanctuary,
@@ -138,8 +144,8 @@ export function GameHud({
               Return to Sanctuary
             </button>
           )}
-          <button type="button" className="hud-small-btn" onClick={onToggleInventory}>
-            Inventory ({isGamepad ? 'Menu' : 'I'})
+          <button type="button" className="hud-small-btn" onClick={onToggleDockCollapsed}>
+            {snapshot.dockCollapsed ? 'Show Dock' : 'Hide Dock'} ({isGamepad ? 'Menu' : 'I'})
           </button>
           <button type="button" className="hud-small-btn" onClick={onOpenMapStats}>
             Map Log ({mapRunsCount})
@@ -203,51 +209,48 @@ export function GameHud({
         </div>
       )}
 
-      {/* Top-Right Minimap, Camera Zoom & Input Mode (hidden while right-docked Inventory is open) */}
-      {!snapshot.showInventory && (
-        <div className="hud-top-right">
-          <Minimap visible={snapshot.showMinimap} />
-          <div className="hud-zoom-bar" aria-label="Camera Zoom">
-            <button
-              type="button"
-              className="hud-zoom-btn"
-              onClick={onZoomOut}
-              disabled={cameraZoom <= MIN_CAMERA_ZOOM}
-              title={isGamepad ? 'Zoom Out (D-Pad Down)' : 'Zoom Out (Scroll Down / -)'}
-            >
-              −
-            </button>
-            <button
-              type="button"
-              className="hud-zoom-pct"
-              onClick={onResetZoom}
-              title="Reset Zoom to 100% (0)"
-            >
-              {Math.round(cameraZoom * 100)}%
-            </button>
-            <button
-              type="button"
-              className="hud-zoom-btn"
-              onClick={onZoomIn}
-              disabled={cameraZoom >= MAX_CAMERA_ZOOM}
-              title={isGamepad ? 'Zoom In (D-Pad Up)' : 'Zoom In (Scroll Up / +)'}
-            >
-              +
-            </button>
-          </div>
-          <div className="hud-mode-badge">
-            <span className={`mode-dot ${isGamepad ? 'pad' : 'kb'}`} />
-            {isGamepad ? 'Xbox / Controller' : 'Mouse & Keyboard'} ·{' '}
-            <kbd>{isGamepad ? 'View' : 'M'}</kbd> Map ·{' '}
-            <kbd>{isGamepad ? 'D-Pad ↕' : 'Scroll'}</kbd> Zoom
-          </div>
+      {/* Top-Right Always-Visible Minimap, Camera Zoom & Input Mode */}
+      <div className="hud-top-right">
+        <Minimap visible />
+        <div className="hud-zoom-bar" aria-label="Camera Zoom">
+          <button
+            type="button"
+            className="hud-zoom-btn"
+            onClick={onZoomOut}
+            disabled={cameraZoom <= MIN_CAMERA_ZOOM}
+            title={isGamepad ? 'Zoom Out (D-Pad Down)' : 'Zoom Out (Scroll Down / -)'}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="hud-zoom-pct"
+            onClick={onResetZoom}
+            title="Reset Zoom to 100% (0)"
+          >
+            {Math.round(cameraZoom * 100)}%
+          </button>
+          <button
+            type="button"
+            className="hud-zoom-btn"
+            onClick={onZoomIn}
+            disabled={cameraZoom >= MAX_CAMERA_ZOOM}
+            title={isGamepad ? 'Zoom In (D-Pad Up)' : 'Zoom In (Scroll Up / +)'}
+          >
+            +
+          </button>
         </div>
-      )}
+        <div className="hud-mode-badge">
+          <span className={`mode-dot ${isGamepad ? 'pad' : 'kb'}`} />
+          {isGamepad ? 'Xbox / Controller' : 'Mouse & Keyboard'} ·{' '}
+          <kbd>{isGamepad ? 'D-Pad ↕' : 'Scroll'}</kbd> Zoom
+        </div>
+      </div>
 
       {/* Interact Prompt (Sanctuary Station -> Loot -> Chest -> NW Portal) */}
       {!snapshot.playerDead &&
         !snapshot.runVictory &&
-        !snapshot.showInventory &&
+        !snapshot.dockControllerFocused &&
         !snapshot.showWaygate &&
         (snapshot.nearStation ||
           snapshot.nearLootLabel ||
@@ -342,14 +345,16 @@ export function GameHud({
         </div>
       </div>
 
-      {/* Right-Docked PoE-Style Inventory, Equipment & Currency Pouch */}
-      {snapshot.showInventory && !snapshot.playerDead && (
-        <InventoryPanel
+      {/* Bottom-Right OSRS-Style Tabbed Backpack, Worn Gear & Currency Dock */}
+      {!snapshot.playerDead && !snapshot.runVictory && !snapshot.showWaygate && (
+        <RightDock
           snapshot={snapshot}
-          onClose={onToggleInventory}
+          onToggleCollapse={onToggleDockCollapsed}
+          onSetCollapsed={onSetDockCollapsed}
+          onSetControllerFocused={onSetDockControllerFocused}
+          onSetConfirmDialogOpen={onSetConfirmDialogOpen}
           onEquip={onEquip}
           onUnequip={onUnequip}
-          onDrop={onDrop}
           onSalvage={onSalvage}
           onCraft={onCraft}
         />

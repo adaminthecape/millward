@@ -48,12 +48,14 @@ interface GameStore {
   savedRun: RunSaveData | null;
   mapRuns: MapRunRecord[];
   showMapStats: boolean;
+  confirmDialogOpen: boolean;
   cameraZoom: number;
   setSnapshot: (snapshot: UiSnapshot) => void;
   setSavedRun: (save: RunSaveData | null) => void;
   setMapRuns: (runs: MapRunRecord[]) => void;
   upsertMapRun: (run: MapRunRecord) => void;
   setShowMapStats: (show: boolean) => void;
+  setConfirmDialogOpen: (open: boolean) => void;
   adjustCameraZoom: (steps: number) => void;
   resetCameraZoom: () => void;
   clearMapRuns: () => void;
@@ -65,7 +67,9 @@ interface GameStore {
   continueEndless: () => void;
   toggleMute: () => void;
   returnToClassSelect: () => void;
-  toggleInventory: () => void;
+  toggleDockCollapsed: () => void;
+  setDockCollapsed: (collapsed: boolean) => void;
+  setDockControllerFocused: (focused: boolean) => void;
   equipItem: (itemId: string) => void;
   unequipSlot: (slot: EquipSlot) => void;
   dropItem: (itemId: string) => void;
@@ -87,6 +91,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   savedRun: null,
   mapRuns: [],
   showMapStats: false,
+  confirmDialogOpen: false,
   cameraZoom: DEFAULT_CAMERA_ZOOM,
   setSnapshot: (snapshot) => set({ snapshot }),
   setSavedRun: (savedRun) => set({ savedRun }),
@@ -102,6 +107,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return { mapRuns: next };
     }),
   setShowMapStats: (showMapStats) => set({ showMapStats }),
+  setConfirmDialogOpen: (confirmDialogOpen) => set({ confirmDialogOpen }),
   adjustCameraZoom: (steps) =>
     set((state) => {
       const next = Math.round((state.cameraZoom + steps * CAMERA_ZOOM_STEP) * 100) / 100;
@@ -127,7 +133,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   continueEndless: () => gameEngine.continueEndless(),
   toggleMute: () => gameEngine.toggleMute(),
   returnToClassSelect: () => gameEngine.returnToClassSelect(),
-  toggleInventory: () => gameEngine.toggleInventory(),
+  toggleDockCollapsed: () => gameEngine.toggleDockCollapsed(),
+  setDockCollapsed: (collapsed) => gameEngine.setDockCollapsed(collapsed),
+  setDockControllerFocused: (focused) => gameEngine.setDockControllerFocused(focused),
   equipItem: (itemId) => gameEngine.equipItem(itemId),
   unequipSlot: (slot) => gameEngine.unequipSlot(slot),
   dropItem: (itemId) => gameEngine.dropItem(itemId),

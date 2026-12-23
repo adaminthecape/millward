@@ -31,7 +31,10 @@ export function App() {
   const continueEndless = useGameStore((s) => s.continueEndless);
   const toggleMute = useGameStore((s) => s.toggleMute);
   const returnToClassSelect = useGameStore((s) => s.returnToClassSelect);
-  const toggleInventory = useGameStore((s) => s.toggleInventory);
+  const toggleDockCollapsed = useGameStore((s) => s.toggleDockCollapsed);
+  const setDockCollapsed = useGameStore((s) => s.setDockCollapsed);
+  const setDockControllerFocused = useGameStore((s) => s.setDockControllerFocused);
+  const setConfirmDialogOpen = useGameStore((s) => s.setConfirmDialogOpen);
   const equipItem = useGameStore((s) => s.equipItem);
   const unequipSlot = useGameStore((s) => s.unequipSlot);
   const dropItem = useGameStore((s) => s.dropItem);
@@ -125,8 +128,8 @@ export function App() {
           ) {
             dispatchWaygateNav(nav);
           }
-        } else if (gameEngine.isInventoryOpen()) {
-          // Pause gameplay movement/combat and route D-Pad/Stick/Buttons to InventoryPanel
+        } else if (gameEngine.isDockControllerFocused() || useGameStore.getState().confirmDialogOpen) {
+          // Pause gameplay movement/combat while controller focuses the dock or a ConfirmDialog is open
           const nav = input.pollMenuNav(dt);
           const pads = navigator.getGamepads ? navigator.getGamepads() : [];
           const activePad = Array.from(pads).find((p) => p && p.connected) ?? null;
@@ -206,7 +209,10 @@ export function App() {
           onToggleMute={toggleMute}
           onOpenMapStats={() => setShowMapStats(true)}
           onChangeClass={returnToClassSelect}
-          onToggleInventory={toggleInventory}
+          onToggleDockCollapsed={toggleDockCollapsed}
+          onSetDockCollapsed={setDockCollapsed}
+          onSetDockControllerFocused={setDockControllerFocused}
+          onSetConfirmDialogOpen={setConfirmDialogOpen}
           onEquip={equipItem}
           onUnequip={unequipSlot}
           onDrop={dropItem}
