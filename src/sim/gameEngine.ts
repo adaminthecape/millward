@@ -14,6 +14,7 @@ import {
 import { CLASS_BY_ID } from './data/classes';
 import { MASTERY_BY_ID } from './data/masteries';
 import { getRegionForMapIndex } from './data/regions';
+import { QUEST_BY_ID } from './quests/quests';
 import { updateEnemies } from './entities/enemyAi';
 import { createEnemy, spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
 import { spawnOverworldWildlife, updateWildlife } from './entities/wildlife';
@@ -63,6 +64,8 @@ import type {
   ParticleState,
   PlayerState,
   ProjectileState,
+  QuestId,
+  QuestProgressMap,
   SanctuaryStation,
   ShrineKind,
   ShrineState,
@@ -188,6 +191,8 @@ export class GameEngine {
   private showStash = false;
   private showWorldMap = false;
   private showMastery = false;
+  private showQuestJournal = false;
+  private questProgress: QuestProgressMap = {};
   private masteryRanks: MasteryRanks = {};
   private critChance = 0.1;
   private critMultiplier = 1.75;
@@ -412,6 +417,7 @@ export class GameEngine {
       discoveredOverworldZones: Array.from(this.discoveredOverworldZones),
       discoveredWaypoints: Array.from(this.discoveredWaypoints),
       masteryRanks: { ...this.masteryRanks },
+      questProgress: structuredClone(this.questProgress),
       onboarding: cloneOnboarding(this.onboarding),
     };
   }
@@ -488,6 +494,8 @@ export class GameEngine {
     );
     this.masteryRanks = save.masteryRanks ? { ...save.masteryRanks } : {};
     this.showMastery = false;
+    this.questProgress = save.questProgress ? structuredClone(save.questProgress) : {};
+    this.showQuestJournal = false;
     this.overworldReturnPoint = null;
     this.dockCollapsed = false;
     this.dockControllerFocused = false;
@@ -558,6 +566,8 @@ export class GameEngine {
       this.discoveredWaypoints = new Set<OverworldZoneId>(['havenbrook']);
       this.masteryRanks = {};
       this.showMastery = false;
+      this.questProgress = {};
+      this.showQuestJournal = false;
       this.activeBuffs = [];
       this.overworldReturnPoint = null;
       this.dockCollapsed = false;
@@ -1574,7 +1584,8 @@ export class GameEngine {
       // Gentle out-of-combat health regeneration after 3s without taking damage
       this.outOfCombatTimer += clampedDt;
       if (this.outOfCombatTimer >= 3.0 && this.player.hp < this.player.maxHp) {
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 7 * clampedDt);
+        const regenRate = this.questProgress.mistfen_remedies?.status === 'completed' ? 9.5 : 7.0;
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + regenRate * clampedDt);
       }
 
       // Execute skills
@@ -2106,6 +2117,7 @@ export class GameEngine {
         if (isBoss) this.currentMapRun.bossDefeated = true;
       }
       this.recordOnboardingKill();
+      this.recordQuestKill(enemy);
       this.grantPlayerXp(gainedXp);
 
       // Drop loot & currencies
@@ -2606,6 +2618,26 @@ export class GameEngine {
   private openChest(chest: ChestState): void {
     chest.opened = true;
     sfx.playChestOpen();
+    // Track Watchman's Ledger quest if opening the cache inside Millwatch Watchtower
+    if (
+      this.questProgress.watchmans_ledger?.status === 'active' &&
+      chest.pos.x >= 218 &&
+      chest.pos.x <= 226 &&
+      chest.pos.y >= 89 &&
+      chest.pos.y <= 96
+    ) {
+      this.questProgress.watchmans_ledger = { status: 'ready', count: 1 };
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: chest.pos.x, y: chest.pos.y },
+        text: "Found Alden's Ledger! Return to Alden",
+        color: '#fde047',
+        age: 0,
+        maxAge: 2.2,
+        scale: 1.25,
+      });
+      this.schedulePersist();
+    }
     if (this.currentMapRun) {
       this.currentMapRun.chestsOpened += 1;
       this.persistCurrentMapRun();
@@ -3336,6 +3368,167 @@ export class GameEngine {
     this.schedulePersist();
   }
 
+  isQuestJournalOpen(): boolean {
+    return this.showQuestJournal;
+  }
+
+  toggleQuestJournal(): void {
+    this.showQuestJournal = !this.showQuestJournal;
+    if (this.showQuestJournal) {
+      this.showWorldMap = false;
+      this.showWaygate = false;
+      this.showStash = false;
+      this.showMastery = false;
+      this.dockControllerFocused = false;
+    }
+    this.emitSnapshot();
+  }
+
+  closeQuestJournal(): void {
+    if (!this.showQuestJournal) return;
+    this.showQuestJournal = false;
+    this.emitSnapshot();
+  }
+
+  acceptQuest(id: QuestId): void {
+    const def = QUEST_BY_ID[id];
+    if (!def) return;
+    const cur = this.questProgress[id]?.status ?? 'available';
+    if (cur !== 'available') return;
+    this.questProgress[id] = { status: 'active', count: 0 };
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: this.player.pos.x, y: this.player.pos.y },
+      text: `Quest Accepted: ${def.title}`,
+      color: '#fde047',
+      age: 0,
+      maxAge: 2.0,
+      scale: 1.25,
+    });
+    sfx.playCraft(true);
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
+  completeQuest(id: QuestId): void {
+    const def = QUEST_BY_ID[id];
+    if (!def) return;
+    if (this.questProgress[id]?.status !== 'ready') return;
+    this.questProgress[id] = { status: 'completed', count: def.targetCount };
+
+    if (id === 'stolen_millstone') {
+      this.currencies.spiritStone = Math.min(CURRENCY_MAX_STACK, this.currencies.spiritStone + 3);
+      const signet = generateEquipmentItem(Math.max(4, this.player.level + 1), 'unique', 60);
+      signet.name = 'Millward Signet';
+      signet.slot = 'ring';
+      signet.baseType = 'Gold Signet';
+      signet.gearClass = 'signet';
+      signet.isWeapon = false;
+      if (this.backpack.length < 24) {
+        this.backpack.push(signet);
+      } else {
+        this.groundLoot.push({
+          id: this.allocateId(),
+          pos: { x: this.player.pos.x + 0.6, y: this.player.pos.y + 0.6 },
+          kind: 'equipment',
+          item: signet,
+          age: 0,
+        });
+      }
+      this.grantPlayerXp(220);
+    } else if (id === 'mistfen_remedies') {
+      this.currencies.prayerStone = Math.min(CURRENCY_MAX_STACK, this.currencies.prayerStone + 2);
+      this.grantPlayerXp(180);
+    } else if (id === 'watchmans_ledger') {
+      this.currencies.transmutationStone = Math.min(
+        CURRENCY_MAX_STACK,
+        this.currencies.transmutationStone + 2,
+      );
+      this.currencies.rejuvenationStone = Math.min(
+        CURRENCY_MAX_STACK,
+        this.currencies.rejuvenationStone + 2,
+      );
+      this.grantPlayerXp(200);
+    } else if (id === 'echoes_of_cragspire') {
+      this.currencies.spiritStone = Math.min(CURRENCY_MAX_STACK, this.currencies.spiritStone + 3);
+      this.waystones.push(generateWaystone(3, 'rare'));
+      this.grantPlayerXp(320);
+    }
+
+    this.particles.push(...createBurstParticles(this.player.pos, 0xfacc15, 34, 5.2));
+    this.floatingTexts.push({
+      id: this.allocateId(),
+      pos: { x: this.player.pos.x, y: this.player.pos.y },
+      text: `Quest Complete: ${def.title}!`,
+      color: '#fde047',
+      age: 0,
+      maxAge: 2.2,
+      scale: 1.35,
+    });
+    sfx.playLootDrop(true);
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
+  private recordQuestKill(enemy: EnemyState): void {
+    if (
+      this.questProgress.stolen_millstone?.status === 'active' &&
+      enemy.name.includes('Captain Morrik')
+    ) {
+      this.questProgress.stolen_millstone = { status: 'ready', count: 1 };
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: enemy.pos.x, y: enemy.pos.y },
+        text: 'Recovered Runed Millstone! Return to Mara',
+        color: '#fde047',
+        age: 0,
+        maxAge: 2.2,
+        scale: 1.25,
+      });
+      this.schedulePersist();
+    }
+    if (
+      this.questProgress.echoes_of_cragspire?.status === 'active' &&
+      enemy.name.includes('Varkor')
+    ) {
+      this.questProgress.echoes_of_cragspire = { status: 'ready', count: 1 };
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: enemy.pos.x, y: enemy.pos.y },
+        text: 'Varkor Slain! Return to Rowan',
+        color: '#fde047',
+        age: 0,
+        maxAge: 2.2,
+        scale: 1.25,
+      });
+      this.schedulePersist();
+    }
+    if (
+      this.questProgress.mistfen_remedies?.status === 'active' &&
+      this.map.mode === 'overworld' &&
+      this.map.overworldZoneId === 'mistfen_bog'
+    ) {
+      const next = Math.min(6, (this.questProgress.mistfen_remedies.count ?? 0) + 1);
+      const ready = next >= 6;
+      this.questProgress.mistfen_remedies = {
+        status: ready ? 'ready' : 'active',
+        count: next,
+      };
+      if (ready) {
+        this.floatingTexts.push({
+          id: this.allocateId(),
+          pos: { x: enemy.pos.x, y: enemy.pos.y },
+          text: 'Glow-Moss Gathered (6/6)! Return to Maren',
+          color: '#34d399',
+          age: 0,
+          maxAge: 2.2,
+          scale: 1.25,
+        });
+      }
+      this.schedulePersist();
+    }
+  }
+
   getSnapshot(): UiSnapshot {
     const cls = CLASS_BY_ID[this.player.classId];
     const skills: UiSkillState[] = SLOT_ORDER.map((slot) => {
@@ -3407,6 +3600,8 @@ export class GameEngine {
       showStash: this.showStash,
       showWorldMap: this.showWorldMap,
       showMastery: this.showMastery,
+      showQuestJournal: this.showQuestJournal,
+      questProgress: structuredClone(this.questProgress),
       masteryRanks: { ...this.masteryRanks },
       unspentMasteryPoints: this.getUnspentMasteryPoints(),
       critChance: this.critChance,

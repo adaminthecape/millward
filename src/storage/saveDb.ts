@@ -8,6 +8,7 @@ import type {
   MasteryRanks,
   OnboardingProgress,
   OverworldZoneId,
+  QuestProgressMap,
   WaystoneItem,
 } from '../sim/types';
 
@@ -41,6 +42,8 @@ export interface RunSaveData {
   discoveredWaypoints?: OverworldZoneId[];
   /** Phase 4 Mastery perk ranks (optional for backward compatibility) */
   masteryRanks?: MasteryRanks;
+  /** Phase D Handcrafted mini-quest progress */
+  questProgress?: QuestProgressMap;
   /** New-player onboarding progress (optional for backward compatibility) */
   onboarding?: OnboardingProgress;
 }

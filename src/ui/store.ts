@@ -8,6 +8,7 @@ import type {
   MapRunRecord,
   MasteryId,
   OverworldZoneId,
+  QuestId,
   UiSnapshot,
 } from '../sim/types';
 import {
@@ -136,6 +137,10 @@ interface GameStore {
   toggleMastery: () => void;
   closeMastery: () => void;
   allocateMastery: (id: MasteryId) => void;
+  toggleQuestJournal: () => void;
+  closeQuestJournal: () => void;
+  acceptQuest: (id: QuestId) => void;
+  completeQuest: (id: QuestId) => void;
   depositToStash: (itemId: string, tabIndex: number) => void;
   withdrawFromStash: (tabIndex: number, itemId: string) => void;
   closeNpcDialog: () => void;
@@ -254,6 +259,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   toggleMastery: () => gameEngine.toggleMastery(),
   closeMastery: () => gameEngine.closeMastery(),
   allocateMastery: (id) => gameEngine.allocateMastery(id),
+  toggleQuestJournal: () => gameEngine.toggleQuestJournal(),
+  closeQuestJournal: () => gameEngine.closeQuestJournal(),
+  acceptQuest: (id) => gameEngine.acceptQuest(id),
+  completeQuest: (id) => gameEngine.completeQuest(id),
   depositToStash: (itemId, tabIndex) => gameEngine.depositToStash(itemId, tabIndex),
   withdrawFromStash: (tabIndex, itemId) => gameEngine.withdrawFromStash(tabIndex, itemId),
   closeNpcDialog: () => gameEngine.closeNpcDialog(),

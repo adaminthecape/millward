@@ -81,6 +81,21 @@ export type MasteryId =
 
 export type MasteryRanks = Partial<Record<MasteryId, number>>;
 
+export type QuestId =
+  | 'stolen_millstone'
+  | 'mistfen_remedies'
+  | 'watchmans_ledger'
+  | 'echoes_of_cragspire';
+
+export type QuestStatus = 'available' | 'active' | 'ready' | 'completed';
+
+export interface QuestProgress {
+  status: QuestStatus;
+  count: number;
+}
+
+export type QuestProgressMap = Partial<Record<QuestId, QuestProgress>>;
+
 export type ModifierKind =
   | 'extraProjectile'
   | 'pierce'
@@ -821,6 +836,8 @@ export interface UiSnapshot {
   showStash: boolean;
   showWorldMap: boolean;
   showMastery: boolean;
+  showQuestJournal: boolean;
+  questProgress: QuestProgressMap;
   masteryRanks: MasteryRanks;
   unspentMasteryPoints: number;
   critChance: number;

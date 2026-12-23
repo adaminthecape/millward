@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { CurrencyId, EquipSlot, MasteryId, OverworldZoneId, UiSnapshot } from '../sim/types';
+import type { CurrencyId, EquipSlot, MasteryId, OverworldZoneId, QuestId, UiSnapshot } from '../sim/types';
 import { MasteryModal } from './MasteryModal';
+import { QuestJournalModal } from './QuestJournalModal';
 import { Minimap } from './Minimap';
 import { NpcDialogModal } from './NpcDialogModal';
 import { OnboardingTracker } from './OnboardingTracker';
@@ -45,6 +46,10 @@ interface GameHudProps {
   onToggleMastery: () => void;
   onCloseMastery: () => void;
   onAllocateMastery: (id: MasteryId) => void;
+  onToggleQuestJournal: () => void;
+  onCloseQuestJournal: () => void;
+  onAcceptQuest: (id: QuestId) => void;
+  onCompleteQuest: (id: QuestId) => void;
   onDepositToStash: (itemId: string, tabIndex: number) => void;
   onWithdrawFromStash: (tabIndex: number, itemId: string) => void;
   onCloseNpcDialog: () => void;
@@ -92,6 +97,10 @@ export function GameHud({
   onToggleMastery,
   onCloseMastery,
   onAllocateMastery,
+  onToggleQuestJournal,
+  onCloseQuestJournal,
+  onAcceptQuest,
+  onCompleteQuest,
   onDepositToStash,
   onWithdrawFromStash,
   onCloseNpcDialog,
@@ -213,6 +222,17 @@ export function GameHud({
             {snapshot.unspentMasteryPoints > 0
               ? `Mastery (+${snapshot.unspentMasteryPoints})`
               : 'Mastery (K)'}
+          </button>
+          <button
+            type="button"
+            className={`hud-small-btn ${
+              Object.values(snapshot.questProgress).some((q) => q?.status === 'ready')
+                ? 'accent-btn mastery-glow-btn'
+                : ''
+            }`}
+            onClick={onToggleQuestJournal}
+          >
+            Quests (J)
           </button>
           <button type="button" className="hud-small-btn" onClick={onToggleDockCollapsed}>
             {snapshot.dockCollapsed ? 'Show Dock' : 'Hide Dock'} ({isGamepad ? 'Menu' : 'I'})
@@ -506,6 +526,11 @@ export function GameHud({
         />
       )}
 
+      {/* Quest Journal Modal */}
+      {snapshot.showQuestJournal && !snapshot.playerDead && (
+        <QuestJournalModal snapshot={snapshot} onClose={onCloseQuestJournal} />
+      )}
+
       {/* Character Mastery Modal */}
       {snapshot.showMastery && !snapshot.playerDead && (
         <MasteryModal
@@ -548,8 +573,11 @@ export function GameHud({
       {snapshot.activeNpc && !snapshot.playerDead && (
         <NpcDialogModal
           npc={snapshot.activeNpc}
+          questProgress={snapshot.questProgress}
           isGamepad={isGamepad}
           onService={onTriggerNpcService}
+          onAcceptQuest={onAcceptQuest}
+          onCompleteQuest={onCompleteQuest}
           onClose={onCloseNpcDialog}
         />
       )}
