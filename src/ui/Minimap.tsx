@@ -189,13 +189,14 @@ function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): voi
     ctx.stroke();
   }
 
-  // Draw Overworld Waypoint Pedestal (sky-blue ring)
-  if (map.waypoint) {
-    const wp = map.waypoint;
+  // Draw Overworld Waypoint Pedestals (sky-blue rings)
+  const mapWaypoints = map.waypoints ?? (map.waypoint ? [map.waypoint] : []);
+  for (const wp of mapWaypoints) {
     const tx = Math.floor(wp.pos.x);
     const ty = Math.floor(wp.pos.y);
     if (explored[ty]?.[tx] || gameEngine.discoveredWaypoints.has(wp.zoneId)) {
       const p = toMini(wp.pos.x, wp.pos.y);
+      if (p.x < -8 || p.x > w + 8 || p.y < -8 || p.y > h + 8) continue;
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 1.8;
       ctx.beginPath();

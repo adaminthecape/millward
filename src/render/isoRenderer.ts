@@ -18,6 +18,8 @@ import type {
   EquipSlot,
   GroundLoot,
   ObeliskState,
+  OverworldBiomeId,
+  OverworldZoneId,
   SanctuaryStation,
   ShrineState,
   TileKind,
@@ -130,7 +132,7 @@ export class IsoRenderer {
   private chestNodes = new Map<number, Graphics>();
   private shrineNodes = new Map<number, Graphics>();
   private obeliskNodes = new Map<number, Graphics>();
-  private waypointNode: Graphics | null = null;
+  private waypointNodes: Array<{ zoneId: OverworldZoneId; g: Graphics }> = [];
   private lootNodes = new Map<number, { container: Container; bg: Graphics; label: Text }>();
   private textNodes = new Map<number, Text>();
 
@@ -260,6 +262,17 @@ export class IsoRenderer {
       this.activeAtmosphere = 'ashen';
     }
     const atlas = getRegionTextureAtlas(region);
+    const biomeAtlases: Record<OverworldBiomeId, ReturnType<typeof getRegionTextureAtlas>> | null =
+      map.tileBiomes
+        ? {
+            meadow: getRegionTextureAtlas(OVERWORLD_BIOMES.meadow),
+            marsh: getRegionTextureAtlas(OVERWORLD_BIOMES.marsh),
+            ruins: getRegionTextureAtlas(OVERWORLD_BIOMES.ruins),
+            highlands: getRegionTextureAtlas(OVERWORLD_BIOMES.highlands),
+          }
+        : null;
+    const atlasFor = (x: number, y: number) =>
+      biomeAtlases && map.tileBiomes?.[y]?.[x] ? biomeAtlases[map.tileBiomes[y][x]] : atlas;
 
     // Clean up previous map chunks (including detached static entities)
     for (const chunk of this.mapChunks) {
@@ -281,7 +294,7 @@ export class IsoRenderer {
     this.chestNodes.clear();
     this.shrineNodes.clear();
     this.obeliskNodes.clear();
-    this.waypointNode = null;
+    this.waypointNodes = [];
     this.ambientLightLayer.removeChildren();
     this.braziers = [];
     this.stationVisuals = [];
@@ -338,8 +351,9 @@ export class IsoRenderer {
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
         if (map.tiles[y][x] !== 'hazard') continue;
+        const tileAtlas = atlasFor(x, y);
         const iso = tileToIso(x + 0.5, y + 0.5);
-        const hTex = atlas.hazardVariants[tileHash(x, y) % atlas.hazardVariants.length];
+        const hTex = tileAtlas.hazardVariants[tileHash(x, y) % tileAtlas.hazardVariants.length];
         const sprite = new Sprite(hTex);
         sprite.anchor.set(0.5, 18 / 48);
         sprite.position.set(iso.x, iso.y);
@@ -353,6 +367,7 @@ export class IsoRenderer {
         const kind = map.tiles[y][x];
         if (kind === 'void' || kind === 'hazard') continue;
 
+        const tileAtlas = atlasFor(x, y);
         const chunk = getChunk(x, y);
         const iso = tileToIso(x + 0.5, y + 0.5);
         const h = tileHash(x, y);
@@ -371,12 +386,12 @@ export class IsoRenderer {
         } else {
           const tex =
             kind === 'start'
-              ? atlas.startTile
+              ? tileAtlas.startTile
               : kind === 'portal'
-                ? atlas.portalTile
+                ? tileAtlas.portalTile
                 : kind === 'path'
-                  ? atlas.pathVariants[h % atlas.pathVariants.length]
-                  : atlas.floorVariants[h % atlas.floorVariants.length];
+                  ? tileAtlas.pathVariants[h % tileAtlas.pathVariants.length]
+                  : tileAtlas.floorVariants[h % tileAtlas.floorVariants.length];
           floorSprite = new Sprite(tex);
           floorSprite.anchor.set(0.5, 18 / 48);
           // Subtle organic tonal shading from map noise to break up repetition
@@ -395,7 +410,7 @@ export class IsoRenderer {
             (y < map.height - 1 && map.tiles[y + 1][x] === 'wall') ||
             (x < map.width - 1 && map.tiles[y][x + 1] === 'wall');
           if (wallNW || wallSE) {
-            const ao = new Sprite(atlas.aoShadow);
+            const ao = new Sprite(tileAtlas.aoShadow);
             ao.anchor.set(0.5, 0.5);
             ao.position.set(iso.x, iso.y + (wallNW ? -2 : 2));
             ao.alpha = wallNW ? 0.58 : 0.32;
@@ -414,13 +429,13 @@ export class IsoRenderer {
             wallSprite.anchor.set(entry.anchor.x, entry.anchor.y);
             if (entry.scale) wallSprite.scale.set(entry.scale);
           } else if (kind === 'pillar') {
-            const pTex = atlas.pillarVariants[h % atlas.pillarVariants.length];
+            const pTex = tileAtlas.pillarVariants[h % tileAtlas.pillarVariants.length];
             wallSprite = new Sprite(pTex);
             wallSprite.anchor.set(0.5, 68 / 90);
           } else {
             // Vary wall height organically via noise (outer cliff mass rises taller)
             const tierIdx = n < 0.42 ? 0 : n < 0.64 ? 1 : 2;
-            const variants = atlas.wallTiers[tierIdx];
+            const variants = tileAtlas.wallTiers[tierIdx];
             wallSprite = new Sprite(variants[h % variants.length]);
             wallSprite.anchor.set(0.5, 68 / 90);
             const wTone = Math.round(234 + n * 21);
@@ -600,7 +615,8 @@ export class IsoRenderer {
         g.zIndex = isoDepth(prop.x, prop.y, 7);
         propChunk.staticEntities.push(g);
       } else {
-        const list = atlas.decals[prop.kind as keyof typeof atlas.decals];
+        const decalAtlas = atlasFor(Math.floor(prop.x), Math.floor(prop.y));
+        const list = decalAtlas.decals[prop.kind as keyof typeof decalAtlas.decals];
         if (!list || list.length === 0) continue;
         const dSprite = new Sprite(list[prop.variant % list.length]);
         dSprite.anchor.set(0.5, 0.5);
@@ -844,9 +860,9 @@ export class IsoRenderer {
       this.stationLabels.push(container);
     }
 
-    // Pass 7: Overworld Waypoint Pedestal (discoverable fast-travel landmark)
-    if (map.waypoint) {
-      const wp = map.waypoint;
+    // Pass 7: Overworld Waypoint Pedestals (supports single or multi-region continuous frontier)
+    const mapWaypoints = map.waypoints ?? (map.waypoint ? [map.waypoint] : []);
+    for (const wp of mapWaypoints) {
       const iso = tileToIso(wp.pos.x, wp.pos.y);
       this.overworldBeacons.push({ iso, color: 0x38bdf8, radius: 28 });
 
@@ -854,7 +870,7 @@ export class IsoRenderer {
       g.position.set(iso.x, iso.y);
       g.zIndex = isoDepth(wp.pos.x, wp.pos.y, 7);
       this.entityLayer.addChild(g);
-      this.waypointNode = g;
+      this.waypointNodes.push({ zoneId: wp.zoneId, g });
 
       const container = new Container();
       const bg = new Graphics();
@@ -1042,6 +1058,26 @@ export class IsoRenderer {
       this.cameraIso = { ...startIso };
     }
 
+    // Dynamically shift ambient atmosphere when crossing biomes in the continuous overworld
+    if (engine.map.mode === 'overworld' && engine.map.biomeId) {
+      const nextAtm =
+        engine.map.biomeId === 'meadow'
+          ? 'meadow'
+          : engine.map.biomeId === 'marsh'
+            ? 'marsh'
+            : engine.map.biomeId === 'highlands'
+              ? 'volcanic'
+              : 'ruins';
+      if (this.activeAtmosphere !== nextAtm) {
+        this.activeAtmosphere = nextAtm;
+        if (this.playerLightSprite) {
+          this.playerLightSprite.tint =
+            nextAtm === 'marsh' ? 0x5eead4 : nextAtm === 'meadow' ? 0xfef08a : 0xf59e0b;
+          this.playerLightSprite.alpha = nextAtm === 'meadow' ? 0.12 : 0.24;
+        }
+      }
+    }
+
     const gearSig = this.computeGearSignature(engine.player.classId, engine.equipped);
     if (this.playerGearSignature !== gearSig) {
       this.rebuildPlayerVisual(engine.player.classId, engine.equipped, gearSig);
@@ -1213,10 +1249,17 @@ export class IsoRenderer {
       }
     }
 
-    // Sync Overworld Waypoint Pedestal state (lit once discovered)
-    if (this.waypointNode && engine.map.waypoint) {
-      const discovered = engine.discoveredWaypoints.has(engine.map.waypoint.zoneId);
-      this.drawWaypoint(this.waypointNode, discovered);
+    // Sync Overworld Waypoint Pedestals (lit once discovered)
+    for (const wpNode of this.waypointNodes) {
+      const inView =
+        wpNode.g.x >= viewMinX &&
+        wpNode.g.x <= viewMaxX &&
+        wpNode.g.y >= viewMinY &&
+        wpNode.g.y <= viewMaxY;
+      wpNode.g.visible = inView;
+      if (inView) {
+        this.drawWaypoint(wpNode.g, engine.discoveredWaypoints.has(wpNode.zoneId));
+      }
     }
 
     // Sync enemy visuals (viewport-culled so offscreen monsters on 4x maps cost zero render work)

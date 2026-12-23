@@ -316,6 +316,17 @@ export interface WaypointDef {
   pos: Vec2;
 }
 
+export interface WorldRegionDef {
+  id: OverworldZoneId;
+  name: string;
+  regionName: string;
+  biomeId: OverworldBiomeId;
+  regionIndex: number;
+  tierLabel: string;
+  isSettlement?: boolean;
+  bounds: { minX: number; minY: number; maxX: number; maxY: number };
+}
+
 export type SanctuaryStationId =
   | 'waygate'
   | 'forge'
@@ -486,6 +497,10 @@ export interface WorldMap {
   overworldZoneId?: OverworldZoneId;
   /** Optional outdoor biome palette override for Overworld zones */
   biomeId?: OverworldBiomeId;
+  /** Per-tile biome IDs for seamless multi-biome continuous overworld */
+  tileBiomes?: OverworldBiomeId[][];
+  /** Named sub-regions inside the continuous overworld */
+  worldRegions?: WorldRegionDef[];
   /** Walkable zone border exits connecting Sanctuary & Overworld zones */
   zoneExits?: ZoneExit[];
   /** World-space dungeon entrances launching procedural runs */
@@ -498,8 +513,10 @@ export interface WorldMap {
   shrines?: Array<{ kind: ShrineKind; pos: Vec2 }>;
   /** Interactive Cursed Obelisks (ambush event POIs) */
   obelisks?: Array<{ pos: Vec2 }>;
-  /** Discoverable fast-travel Waypoint in Overworld zones */
+  /** Discoverable fast-travel Waypoint (single zone) */
   waypoint?: WaypointDef;
+  /** Discoverable fast-travel Waypoints across the continuous overworld */
+  waypoints?: WaypointDef[];
   /** PoE-style randomized map-level modifiers active on this floor */
   mapMods: MapModifier[];
   /** Aggregated numerical effects & reward bonuses from mapMods */
@@ -776,6 +793,7 @@ export interface UiSnapshot {
   nearShrine: { id: number; kind: ShrineKind; name: string } | null;
   nearObelisk: { id: number } | null;
   nearWaypoint: { zoneId: OverworldZoneId; name: string; discovered: boolean } | null;
+  regionBanner: { name: string; subtitle: string; tierLabel: string; seq: number } | null;
   activeObeliskEvent: { remainingEnemies: number; wave: number } | null;
   nearStation: SanctuaryStation | null;
   nearNpc: WorldNpc | null;

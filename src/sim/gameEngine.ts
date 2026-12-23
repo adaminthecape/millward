@@ -69,10 +69,17 @@ import type {
   UiSkillState,
   UiSnapshot,
   Vec2,
+  WaypointDef,
   WaystoneItem,
   WorldMap,
   WorldNpc,
 } from './types';
+import {
+  buildContinuousOverworld,
+  CONTINUOUS_SPAWN_BY_ZONE,
+  CONTINUOUS_WAYPOINTS,
+  findRegionAtPos,
+} from './world/continuousOverworld';
 import { generateNorthwestMap, type MapGenOptions } from './world/mapGenerator';
 import {
   decodeExploredGrid,
@@ -184,6 +191,9 @@ export class GameEngine {
   private runVictory = false;
   private craftFeedback: { text: string; success: boolean; seq: number } | null = null;
   private craftSeq = 1;
+  private regionBanner: { name: string; subtitle: string; tierLabel: string; seq: number } | null =
+    null;
+  private regionBannerSeq = 1;
   private onboarding: OnboardingProgress = createFreshOnboarding();
 
   private nextEntityId = 1;
@@ -232,18 +242,23 @@ export class GameEngine {
     this.initFogOfWar();
   }
 
+  private getOverworldFogKey(): string | null {
+    if (this.map.mode !== 'overworld') return null;
+    if (this.map.id === 'overworld-continuous-frontier') return 'continuous_frontier';
+    return this.map.overworldZoneId ?? null;
+  }
+
   private saveCurrentOverworldFog(): void {
-    if (this.map.mode === 'overworld' && this.map.overworldZoneId && this.explored.length > 0) {
-      this.overworldExplored.set(
-        this.map.overworldZoneId,
-        encodeExploredGrid(this.explored),
-      );
+    const key = this.getOverworldFogKey();
+    if (key && this.explored.length > 0) {
+      this.overworldExplored.set(key, encodeExploredGrid(this.explored));
     }
   }
 
   private initFogOfWar(): void {
-    if (this.map.mode === 'overworld' && this.map.overworldZoneId) {
-      const saved = this.overworldExplored.get(this.map.overworldZoneId);
+    const key = this.getOverworldFogKey();
+    if (key) {
+      const saved = this.overworldExplored.get(key);
       if (saved) {
         this.explored = decodeExploredGrid(saved, this.map.width, this.map.height);
         this.revealFogAround(this.player.pos, 8.0);
@@ -608,7 +623,7 @@ export class GameEngine {
     }
     this.currentMapRun = null;
     this.campRespawnTimers.clear();
-    this.map = def.buildMap();
+    this.map = buildContinuousOverworld(zoneId);
     this.discoveredOverworldZones.add(zoneId);
     if (!this.onboarding.steps.enterFrontier) {
       this.onboarding.steps.enterFrontier = true;
@@ -620,8 +635,9 @@ export class GameEngine {
     this.activeNpc = null;
     this.dockControllerFocused = false;
     this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
-    const targetSpawn = spawnPos ?? def.defaultSpawn;
+    const targetSpawn = spawnPos ?? CONTINUOUS_SPAWN_BY_ZONE[zoneId] ?? def.defaultSpawn;
     this.player.pos = { x: targetSpawn.x, y: targetSpawn.y };
+    this.syncContinuousRegion(false);
     this.recomputePlayerStats(true);
 
     this.enemies = [];
@@ -1691,14 +1707,15 @@ export class GameEngine {
           this.activateObelisk(clickedObelisk);
           return;
         }
-        if (
-          this.map.waypoint &&
-          Math.hypot(
-            this.map.waypoint.pos.x - intent.clickMoveWorldPos.x,
-            this.map.waypoint.pos.y - intent.clickMoveWorldPos.y,
-          ) < 1.8 &&
-          this.isNearWaypoint(3.8)
-        ) {
+        const clickedWaypoint = this.getMapWaypoints().find(
+          (wp) =>
+            Math.hypot(
+              wp.pos.x - intent.clickMoveWorldPos!.x,
+              wp.pos.y - intent.clickMoveWorldPos!.y,
+            ) < 1.8 &&
+            Math.hypot(wp.pos.x - this.player.pos.x, wp.pos.y - this.player.pos.y) < 3.8,
+        );
+        if (clickedWaypoint) {
           this.discoverCurrentWaypoint(true);
           this.showWorldMap = true;
           this.emitSnapshot();
@@ -1762,6 +1779,7 @@ export class GameEngine {
       this.updateActiveBuffs(clampedDt);
       this.updateObeliskEvents(clampedDt);
       this.discoverCurrentWaypoint(false);
+      this.syncContinuousRegion(true);
       if (this.checkZoneExitTransitions()) {
         return;
       }
@@ -2880,10 +2898,51 @@ export class GameEngine {
     return best;
   }
 
+  private getMapWaypoints(): WaypointDef[] {
+    if (this.map.waypoints && this.map.waypoints.length > 0) return this.map.waypoints;
+    return this.map.waypoint ? [this.map.waypoint] : [];
+  }
+
+  private findNearestWaypoint(maxDist: number): WaypointDef | null {
+    let best: WaypointDef | null = null;
+    let bestDist = maxDist;
+    for (const wp of this.getMapWaypoints()) {
+      const d = Math.hypot(wp.pos.x - this.player.pos.x, wp.pos.y - this.player.pos.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = wp;
+      }
+    }
+    return best;
+  }
+
   private isNearWaypoint(maxDist: number): boolean {
-    const wp = this.map.waypoint;
-    if (!wp) return false;
-    return Math.hypot(wp.pos.x - this.player.pos.x, wp.pos.y - this.player.pos.y) <= maxDist;
+    return this.findNearestWaypoint(maxDist) !== null;
+  }
+
+  private syncContinuousRegion(showBannerOnChange: boolean): void {
+    if (this.map.mode !== 'overworld' || !this.map.worldRegions) return;
+    const region = findRegionAtPos(this.player.pos);
+    if (region.id === this.map.overworldZoneId && showBannerOnChange) return;
+
+    const changed = region.id !== this.map.overworldZoneId;
+    this.map.overworldZoneId = region.id;
+    this.map.name = region.name;
+    this.map.regionName = region.regionName;
+    this.map.biomeId = region.biomeId;
+    this.map.regionIndex = region.regionIndex;
+    this.discoveredOverworldZones.add(region.id);
+
+    if (changed && showBannerOnChange) {
+      this.regionBanner = {
+        name: region.name,
+        subtitle: region.regionName,
+        tierLabel: region.tierLabel,
+        seq: this.regionBannerSeq++,
+      };
+      this.emitSnapshot();
+      this.schedulePersist();
+    }
   }
 
   private activateShrine(shrine: ShrineState): void {
@@ -3071,35 +3130,64 @@ export class GameEngine {
   }
 
   private discoverCurrentWaypoint(forceNotify: boolean): void {
-    const wp = this.map.waypoint;
-    if (!wp) return;
-    if (this.discoveredWaypoints.has(wp.zoneId)) return;
-    const dist = Math.hypot(wp.pos.x - this.player.pos.x, wp.pos.y - this.player.pos.y);
-    if (!forceNotify && dist > 6.0) return;
-    this.discoveredWaypoints.add(wp.zoneId);
-    this.particles.push(...createBurstParticles(wp.pos, 0x38bdf8, 28, 4.8));
-    this.floatingTexts.push({
-      id: this.allocateId(),
-      pos: { x: wp.pos.x, y: wp.pos.y },
-      text: `Waypoint Discovered: ${wp.name}`,
-      color: '#38bdf8',
-      age: 0,
-      maxAge: 2.0,
-      scale: 1.25,
-    });
-    sfx.playPortal();
-    this.emitSnapshot();
-    this.schedulePersist();
+    for (const wp of this.getMapWaypoints()) {
+      if (this.discoveredWaypoints.has(wp.zoneId)) continue;
+      const dist = Math.hypot(wp.pos.x - this.player.pos.x, wp.pos.y - this.player.pos.y);
+      if (!forceNotify && dist > 6.5) continue;
+      if (forceNotify && dist > 4.0) continue;
+      this.discoveredWaypoints.add(wp.zoneId);
+      this.particles.push(...createBurstParticles(wp.pos, 0x38bdf8, 28, 4.8));
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: wp.pos.x, y: wp.pos.y },
+        text: `Waypoint Discovered: ${wp.name}`,
+        color: '#38bdf8',
+        age: 0,
+        maxAge: 2.0,
+        scale: 1.25,
+      });
+      sfx.playPortal();
+      this.emitSnapshot();
+      this.schedulePersist();
+    }
   }
 
   fastTravelToWaypoint(zoneId: OverworldZoneId): void {
     if (!this.discoveredWaypoints.has(zoneId)) return;
     const def = OVERWORLD_ZONES[zoneId];
     if (!def) return;
-    const built = def.buildMap();
-    const wpPos = built.waypoint
-      ? { x: built.waypoint.pos.x, y: built.waypoint.pos.y + 1.8 }
-      : def.defaultSpawn;
+    const wp = CONTINUOUS_WAYPOINTS.find((w) => w.zoneId === zoneId);
+    const wpPos = wp
+      ? { x: wp.pos.x, y: wp.pos.y + 2.0 }
+      : CONTINUOUS_SPAWN_BY_ZONE[zoneId];
+
+    // Instant zero-rebuild teleport if already inside the continuous open world!
+    if (this.map.mode === 'overworld' && this.map.id === 'overworld-continuous-frontier') {
+      this.showWorldMap = false;
+      this.player.pos = { x: wpPos.x, y: wpPos.y };
+      this.player.path = [];
+      this.player.clickTarget = null;
+      this.player.vel = { x: 0, y: 0 };
+      this.projectiles = [];
+      this.aoeZones = [];
+      this.revealFogAround(this.player.pos, 8.0);
+      this.syncContinuousRegion(true);
+      this.particles.push(...createBurstParticles(this.player.pos, 0x38bdf8, 28, 4.8));
+      sfx.playPortal();
+      this.floatingTexts.push({
+        id: this.allocateId(),
+        pos: { x: this.player.pos.x, y: this.player.pos.y },
+        text: `Arrived at ${def.name}`,
+        color: '#7dd3fc',
+        age: 0,
+        maxAge: 1.5,
+        scale: 1.2,
+      });
+      this.emitSnapshot();
+      this.schedulePersist();
+      return;
+    }
+
     this.enterOverworldZone(zoneId, wpPos, true);
     sfx.playPortal();
     this.floatingTexts.push({
@@ -3244,14 +3332,15 @@ export class GameEngine {
         return o ? { id: o.id } : null;
       })(),
       nearWaypoint: (() => {
-        const wp = this.map.waypoint;
-        if (!wp || !this.isNearWaypoint(2.8)) return null;
+        const wp = this.findNearestWaypoint(2.8);
+        if (!wp) return null;
         return {
           zoneId: wp.zoneId,
           name: wp.name,
           discovered: this.discoveredWaypoints.has(wp.zoneId),
         };
       })(),
+      regionBanner: this.regionBanner ? { ...this.regionBanner } : null,
       activeObeliskEvent: (() => {
         const active = this.obelisks.find((o) => o.status === 'active');
         if (!active) return null;

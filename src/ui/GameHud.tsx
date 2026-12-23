@@ -109,9 +109,14 @@ export function GameHud({
   const target = snapshot.focusedEnemy;
 
   const [dismissedToastSeq, setDismissedToastSeq] = useState<number | null>(null);
+  const [dismissedRegionSeq, setDismissedRegionSeq] = useState<number | null>(null);
   const activeToast =
     snapshot.craftFeedback && snapshot.craftFeedback.seq !== dismissedToastSeq
       ? snapshot.craftFeedback
+      : null;
+  const activeRegionBanner =
+    snapshot.regionBanner && snapshot.regionBanner.seq !== dismissedRegionSeq
+      ? snapshot.regionBanner
       : null;
 
   useEffect(() => {
@@ -122,6 +127,15 @@ export function GameHud({
     }, 4500);
     return () => window.clearTimeout(timer);
   }, [activeToast]);
+
+  useEffect(() => {
+    if (!activeRegionBanner) return;
+    const seq = activeRegionBanner.seq;
+    const timer = window.setTimeout(() => {
+      setDismissedRegionSeq((cur) => (cur === seq ? cur : seq));
+    }, 3400);
+    return () => window.clearTimeout(timer);
+  }, [activeRegionBanner]);
 
   return (
     <div className={`hud-layer atmosphere-region-${snapshot.regionIndex}`}>
@@ -275,6 +289,15 @@ export function GameHud({
           />
         )}
       </div>
+
+      {/* Seamless Overworld Region Entry Banner */}
+      {activeRegionBanner && !snapshot.playerDead && !target && (
+        <div key={activeRegionBanner.seq} className="region-entry-banner ornate-panel">
+          <div className="region-entry-eyebrow">{activeRegionBanner.tierLabel}</div>
+          <div className="region-entry-name">{activeRegionBanner.name}</div>
+          <div className="region-entry-sub">{activeRegionBanner.subtitle}</div>
+        </div>
+      )}
 
       {/* Top-Center PoE-style Enemy Target Frame */}
       {target && !snapshot.playerDead && (
