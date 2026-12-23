@@ -68,6 +68,16 @@ interface EnemyVisualNode {
   hpBar: Graphics;
 }
 
+interface AmbientMote {
+  x: number; // normalized 0..1 screen coords
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  phase: number;
+  speed: number;
+}
+
 const CHUNK_SIZE = 16;
 
 interface MapChunk {
@@ -102,6 +112,10 @@ export class IsoRenderer {
   private ambientLightLayer: Container;
   private telegraphGraphics: Graphics;
   private vfxGraphics: Graphics;
+  private ambientMotesGraphics: Graphics;
+  private ambientMotes: AmbientMote[] = [];
+  private playerLightSprite: Sprite | null = null;
+  private activeAtmosphere: 'meadow' | 'marsh' | 'ruins' | 'volcanic' | 'ashen' = 'ashen';
 
   private braziers: Array<{ x: number; y: number; phase: number; lightSprite: Sprite }> = [];
   private mapChunks: MapChunk[] = [];
@@ -144,8 +158,21 @@ export class IsoRenderer {
     this.ambientLightLayer = new Container();
     this.telegraphGraphics = new Graphics();
     this.vfxGraphics = new Graphics();
+    this.ambientMotesGraphics = new Graphics();
     this.playerContainer = new Container();
     this.playerRig = new Container();
+
+    for (let i = 0; i < 52; i++) {
+      this.ambientMotes.push({
+        x: Math.random(),
+        y: Math.random(),
+        vx: (Math.random() - 0.5) * 0.018,
+        vy: -(0.008 + Math.random() * 0.022),
+        size: 1.2 + Math.random() * 2.2,
+        phase: Math.random() * Math.PI * 2,
+        speed: 1.2 + Math.random() * 2.2,
+      });
+    }
   }
 
   async init(host: HTMLElement): Promise<HTMLCanvasElement | null> {
@@ -187,6 +214,7 @@ export class IsoRenderer {
     this.vfxLayer.addChild(this.vfxGraphics);
 
     this.app.stage.addChild(this.worldContainer);
+    this.app.stage.addChild(this.ambientMotesGraphics);
 
     return this.app.canvas;
   }
@@ -220,6 +248,17 @@ export class IsoRenderer {
       : getRegionForMapIndex(map.mapIndex).region;
     this.activePalette = region.palette;
     this.app.renderer.background.color = this.activePalette.background;
+    if (map.biomeId === 'meadow') {
+      this.activeAtmosphere = 'meadow';
+    } else if (map.biomeId === 'marsh') {
+      this.activeAtmosphere = 'marsh';
+    } else if (map.biomeId === 'highlands' || map.regionIndex === 2) {
+      this.activeAtmosphere = 'volcanic';
+    } else if (map.biomeId === 'ruins' || map.regionIndex === 1) {
+      this.activeAtmosphere = 'ruins';
+    } else {
+      this.activeAtmosphere = 'ashen';
+    }
     const atlas = getRegionTextureAtlas(region);
 
     // Clean up previous map chunks (including detached static entities)
@@ -396,6 +435,21 @@ export class IsoRenderer {
 
     // Pass 3: Atmospheric environmental props (ground decals + depth-sorted braziers + soft additive light pools)
     const glowTex = getSoftGlowTexture();
+
+    // Soft dynamic lantern/torch light pool following the player (stronger in dark dungeons)
+    const pLight = new Sprite(glowTex);
+    pLight.anchor.set(0.5, 0.5);
+    pLight.blendMode = 'add';
+    pLight.tint =
+      this.activeAtmosphere === 'marsh'
+        ? 0x5eead4
+        : this.activeAtmosphere === 'meadow'
+          ? 0xfef08a
+          : this.activePalette.brazierGlow;
+    pLight.alpha = this.activeAtmosphere === 'meadow' ? 0.12 : 0.24;
+    pLight.scale.set(3.4, 1.7);
+    this.ambientLightLayer.addChild(pLight);
+    this.playerLightSprite = pLight;
     for (const prop of map.props ?? []) {
       const propChunk = getChunk(Math.floor(prop.x), Math.floor(prop.y));
       const iso = tileToIso(prop.x, prop.y);
@@ -1010,6 +1064,13 @@ export class IsoRenderer {
     this.playerContainer.position.set(playerIso.x, playerIso.y - 6 - bob);
     this.playerContainer.zIndex = isoDepth(engine.player.pos.x, engine.player.pos.y, 10);
 
+    if (this.playerLightSprite) {
+      const pFlicker = 0.95 + Math.sin(this.elapsed * 6.4) * 0.05;
+      this.playerLightSprite.visible = !engine.player.isDead;
+      this.playerLightSprite.position.set(playerIso.x, playerIso.y - 4);
+      this.playerLightSprite.scale.set(3.4 * pFlicker, 1.7 * pFlicker);
+    }
+
     // Smooth camera follow + screen shake
     const lerp = 1 - Math.exp(-8.5 * Math.min(dt, 0.05));
     this.cameraIso.x += (playerIso.x - this.cameraIso.x) * lerp;
@@ -1510,6 +1571,58 @@ export class IsoRenderer {
         txt.destroy();
         this.textNodes.delete(id);
       }
+    }
+
+    // Screen-space biome ambient particles (embers, marsh spores, sunlit pollen, ruin dust)
+    this.renderAmbientMotes(dt, screenW, screenH);
+  }
+
+  private renderAmbientMotes(dt: number, screenW: number, screenH: number): void {
+    const g = this.ambientMotesGraphics;
+    g.clear();
+    if (screenW <= 0 || screenH <= 0) return;
+
+    const atm = this.activeAtmosphere;
+    const colorA =
+      atm === 'meadow'
+        ? 0xfef08a
+        : atm === 'marsh'
+          ? 0x2dd4bf
+          : atm === 'volcanic'
+            ? 0xf97316
+            : atm === 'ruins'
+              ? 0x94a3b8
+              : 0xfbbf24;
+    const colorB =
+      atm === 'meadow'
+        ? 0x86efac
+        : atm === 'marsh'
+          ? 0x99f6e4
+          : atm === 'volcanic'
+            ? 0xfde047
+            : atm === 'ruins'
+              ? 0x5eead4
+              : 0xfdba74;
+    const vyScale = atm === 'volcanic' ? 1.55 : atm === 'meadow' ? 0.55 : 0.85;
+
+    for (let i = 0; i < this.ambientMotes.length; i++) {
+      const m = this.ambientMotes[i];
+      m.x += (m.vx + Math.sin(this.elapsed * m.speed + m.phase) * 0.008) * dt;
+      m.y += m.vy * vyScale * dt;
+      if (m.y < -0.03) {
+        m.y = 1.03;
+        m.x = Math.random();
+      } else if (m.y > 1.05) {
+        m.y = -0.02;
+      }
+      if (m.x < -0.03) m.x = 1.03;
+      else if (m.x > 1.03) m.x = -0.03;
+
+      const twinkle = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(this.elapsed * m.speed * 1.4 + m.phase));
+      const sx = m.x * screenW;
+      const sy = m.y * screenH;
+      const col = i % 3 === 0 ? colorB : colorA;
+      g.circle(sx, sy, m.size).fill({ color: col, alpha: twinkle * 0.65 });
     }
   }
 

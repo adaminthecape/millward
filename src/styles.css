@@ -3487,3 +3487,35 @@ kbd {
 .wm-waypoint-locked {
   color: #64748b;
 }
+
+/* Phase 3: Subtle Dark-Fantasy Atmospheric Viewport Vignette */
+.viewport-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    ellipse at 50% 48%,
+    rgba(0, 0, 0, 0) 56%,
+    rgba(6, 8, 14, 0.36) 86%,
+    rgba(4, 5, 10, 0.64) 100%
+  );
+}
+
+.atmosphere-region-1 .viewport-vignette {
+  background: radial-gradient(
+    ellipse at 50% 48%,
+    rgba(0, 0, 0, 0) 54%,
+    rgba(8, 24, 24, 0.36) 86%,
+    rgba(4, 12, 16, 0.66) 100%
+  );
+}
+
+.atmosphere-region-2 .viewport-vignette {
+  background: radial-gradient(
+    ellipse at 50% 48%,
+    rgba(0, 0, 0, 0) 54%,
+    rgba(28, 10, 8, 0.36) 86%,
+    rgba(14, 5, 6, 0.68) 100%
+  );
+}

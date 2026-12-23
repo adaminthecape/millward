@@ -217,6 +217,45 @@ function scatterWoodlandTrees(
   }
 }
 
+/** Scatter biome-appropriate ground decals (moss, rubble, cracks, crystals, bones) across overworld zones */
+function scatterOverworldClutter(
+  tiles: TileKind[][],
+  props: MapProp[],
+  biomeId: OverworldBiomeId,
+): void {
+  const h = tiles.length;
+  const w = tiles[0].length;
+  for (let y = 3; y < h - 3; y += 2) {
+    for (let x = 3; x < w - 3; x += 2) {
+      const t = tiles[y][x];
+      if (t !== 'floor' && t !== 'path') continue;
+      const hash = ((x * 2654435761) ^ (y * 2246822519)) >>> 0;
+      const roll = hash % 100;
+      if (t === 'path' && roll > 5) continue;
+      if (t === 'floor' && roll > 13) continue;
+
+      let kind: MapProp['kind'];
+      if (biomeId === 'meadow') {
+        kind = roll < 9 ? 'moss' : 'rubble';
+      } else if (biomeId === 'marsh') {
+        kind = roll < 7 ? 'moss' : roll < 11 ? 'crystal' : 'bones';
+      } else if (biomeId === 'highlands') {
+        kind = roll < 7 ? 'cracks' : roll < 11 ? 'rubble' : 'bones';
+      } else {
+        kind = roll < 5 ? 'rubble' : roll < 9 ? 'cracks' : roll < 12 ? 'moss' : 'bones';
+      }
+
+      props.push({
+        x: x + 0.5,
+        y: y + 0.5,
+        kind,
+        variant: (hash >>> 8) % 3,
+        scale: 0.85 + ((hash >>> 16) % 35) / 100,
+      });
+    }
+  }
+}
+
 /* ============================================================================
  * 1. HAVENBROOK (0, 0) — Crossroads Village Settlement (112x112, Meadow)
  * ============================================================================ */
@@ -407,6 +446,7 @@ function buildHavenbrook(): WorldMap {
     ...npcs.map((n) => n.pos),
     ...zoneExits.map((z) => z.markerPos),
   ]);
+  scatterOverworldClutter(tiles, props, 'meadow');
 
   return {
     id: 'overworld-havenbrook',
@@ -577,6 +617,7 @@ function buildAshwoodRoad(): WorldMap {
     ...zoneExits.map((z) => z.markerPos),
     ...npcs.map((n) => n.pos),
   ]);
+  scatterOverworldClutter(tiles, props, 'meadow');
 
   return {
     id: 'overworld-ashwood_road',
@@ -734,6 +775,7 @@ function buildRuinedWatchpost(): WorldMap {
     ...zoneExits.map((z) => z.markerPos),
     ...npcs.map((n) => n.pos),
   ]);
+  scatterOverworldClutter(tiles, props, 'ruins');
 
   return {
     id: 'overworld-ruined_watchpost',
@@ -896,6 +938,7 @@ function buildMistfenBog(): WorldMap {
     ...zoneExits.map((z) => z.markerPos),
     ...npcs.map((n) => n.pos),
   ]);
+  scatterOverworldClutter(tiles, props, 'marsh');
 
   return {
     id: 'overworld-mistfen_bog',
@@ -1034,6 +1077,7 @@ function buildSunkenCauseway(): WorldMap {
     ...overworldCaches.map((c) => c.pos),
     ...zoneExits.map((z) => z.markerPos),
   ]);
+  scatterOverworldClutter(tiles, props, 'ruins');
 
   return {
     id: 'overworld-sunken_causeway',
@@ -1171,6 +1215,7 @@ function buildCragspirePass(): WorldMap {
     ...overworldCaches.map((c) => c.pos),
     ...zoneExits.map((z) => z.markerPos),
   ]);
+  scatterOverworldClutter(tiles, props, 'highlands');
 
   return {
     id: 'overworld-cragspire_pass',

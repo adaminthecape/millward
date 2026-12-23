@@ -117,7 +117,8 @@ export function GameHud({
   }, [activeToast]);
 
   return (
-    <div className="hud-layer">
+    <div className={`hud-layer atmosphere-region-${snapshot.regionIndex}`}>
+      <div className="viewport-vignette" aria-hidden="true" />
       {/* Top-Left Region & Floor Info */}
       <div className="hud-top-left">
         <div className="hud-zone-card ornate-panel">
