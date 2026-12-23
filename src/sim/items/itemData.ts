@@ -1,11 +1,14 @@
 import type {
   CurrencyId,
   EquipSlot,
+  GearClassId,
   ItemBaseStats,
   ItemModifier,
+  MaterialTierId,
   ModCategory,
   ModifierKind,
 } from '../types';
+import { GEAR_CLASS_LIST, TIERS_BY_ARCHETYPE } from './materialTiers';
 
 export const CURRENCY_MAX_STACK = 1000;
 
@@ -107,30 +110,37 @@ export interface BaseItemTemplate {
   baseType: string;
   slot: EquipSlot;
   isWeapon: boolean;
+  gearClass: GearClassId;
+  materialTier: MaterialTierId;
+  tierRank: 1 | 2 | 3 | 4 | 5 | 6;
+  minItemLevel: number;
   iconGlyph: string;
   baseStats: ItemBaseStats;
 }
 
-export const BASE_ITEM_TEMPLATES: BaseItemTemplate[] = [
-  { baseType: 'Iron Helm', slot: 'helmet', isWeapon: false, iconGlyph: '🪖', baseStats: { maxHp: 18, armor: 8 } },
-  { baseType: 'Ashen Hood', slot: 'helmet', isWeapon: false, iconGlyph: '🪖', baseStats: { maxHp: 14, armor: 5, power: 3 } },
-  { baseType: 'Brigandine', slot: 'body', isWeapon: false, iconGlyph: '🦺', baseStats: { maxHp: 32, armor: 14 } },
-  { baseType: 'Arcane Robe', slot: 'body', isWeapon: false, iconGlyph: '🦺', baseStats: { maxHp: 22, armor: 8, power: 5 } },
-  { baseType: 'Plated Greaves', slot: 'pants', isWeapon: false, iconGlyph: '👖', baseStats: { maxHp: 20, armor: 10 } },
-  { baseType: 'Stalker Leggings', slot: 'pants', isWeapon: false, iconGlyph: '👖', baseStats: { maxHp: 14, armor: 6, moveSpeed: 0.25 } },
-  { baseType: 'Spiked Gauntlets', slot: 'gloves', isWeapon: false, iconGlyph: '🧤', baseStats: { armor: 6, power: 4 } },
-  { baseType: 'Silk Wraps', slot: 'gloves', isWeapon: false, iconGlyph: '🧤', baseStats: { maxHp: 10, power: 5 } },
-  { baseType: 'Strider Boots', slot: 'boots', isWeapon: false, iconGlyph: '🥾', baseStats: { armor: 6, moveSpeed: 0.45 } },
-  { baseType: 'Iron Treads', slot: 'boots', isWeapon: false, iconGlyph: '🥾', baseStats: { maxHp: 14, armor: 10, moveSpeed: 0.25 } },
-  { baseType: 'Ironsworn Blade', slot: 'leftHand', isWeapon: true, iconGlyph: '⚔', baseStats: { power: 9 } },
-  { baseType: 'Recurve Bow', slot: 'leftHand', isWeapon: true, iconGlyph: '🏹', baseStats: { power: 8, attackSpeed: 0.08 } },
-  { baseType: 'Ember Staff', slot: 'leftHand', isWeapon: true, iconGlyph: '🪄', baseStats: { power: 10 } },
-  { baseType: 'Tower Buckler', slot: 'rightHand', isWeapon: false, iconGlyph: '🛡', baseStats: { maxHp: 22, armor: 12 } },
-  { baseType: 'Runed Quiver', slot: 'rightHand', isWeapon: true, iconGlyph: '🗡', baseStats: { power: 7, attackSpeed: 0.06 } },
-  { baseType: 'Grim Focus', slot: 'rightHand', isWeapon: true, iconGlyph: '🔮', baseStats: { power: 8 } },
-  { baseType: 'Signet Ring', slot: 'ring', isWeapon: false, iconGlyph: '💍', baseStats: { maxHp: 10, power: 3 } },
-  { baseType: 'Bone Amulet', slot: 'amulet', isWeapon: false, iconGlyph: '📿', baseStats: { maxHp: 14, power: 4 } },
-];
+/**
+ * Generated 2003-era OSRS-inspired base item pool:
+ * Every GearClass x its archetype's 6 MaterialTiers (Cuprite -> Aetherite, etc.).
+ */
+export const BASE_ITEM_TEMPLATES: BaseItemTemplate[] = GEAR_CLASS_LIST.flatMap((gc) =>
+  TIERS_BY_ARCHETYPE[gc.archetype].map((tier) => ({
+    baseType: `${tier.name} ${gc.label}`,
+    slot: gc.slot,
+    isWeapon: gc.isWeapon,
+    gearClass: gc.id,
+    materialTier: tier.id,
+    tierRank: tier.tier,
+    minItemLevel: tier.minItemLevel,
+    iconGlyph: gc.iconGlyph,
+    baseStats: {
+      maxHp: gc.baseStats.maxHp ? Math.round(gc.baseStats.maxHp * tier.statMult) : undefined,
+      armor: gc.baseStats.armor ? Math.round(gc.baseStats.armor * tier.statMult) : undefined,
+      power: gc.baseStats.power ? Math.round(gc.baseStats.power * tier.statMult) : undefined,
+      attackSpeed: gc.baseStats.attackSpeed,
+      moveSpeed: gc.baseStats.moveSpeed,
+    },
+  })),
+);
 
 export interface ModifierTier {
   tier: number;

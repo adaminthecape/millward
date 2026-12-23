@@ -75,8 +75,20 @@ export function generateEquipmentItem(
   rarityBonus = 0,
   sourceBonus = 0,
 ): EquipmentItem {
-  const tpl = BASE_ITEM_TEMPLATES[Math.floor(Math.random() * BASE_ITEM_TEMPLATES.length)];
   const itemLevel = computeItemLevel(floorLevel, sourceBonus);
+
+  // Pick from the top 2 unlocked OSRS material tiers for this itemLevel
+  let maxTier = 1;
+  for (const t of BASE_ITEM_TEMPLATES) {
+    if (t.minItemLevel <= itemLevel && t.tierRank > maxTier) {
+      maxTier = t.tierRank;
+    }
+  }
+  const eligible = BASE_ITEM_TEMPLATES.filter(
+    (t) => t.tierRank <= maxTier && t.tierRank >= Math.max(1, maxTier - 1),
+  );
+  const pool = eligible.length > 0 ? eligible : BASE_ITEM_TEMPLATES;
+  const tpl = pool[Math.floor(Math.random() * pool.length)];
 
   let rarity: ItemRarity = forcedRarity ?? 'common';
   if (!forcedRarity) {
@@ -89,7 +101,8 @@ export function generateEquipmentItem(
     else rarity = 'common';
   }
 
-  const floorMult = 1 + (floorLevel - 1) * 0.14;
+  // Material tier already scales baseStats (1.0x..2.0x); apply a modest floor bonus on top
+  const floorMult = 1 + (floorLevel - 1) * 0.08;
   const scaledBase = {
     maxHp: tpl.baseStats.maxHp ? Math.round(tpl.baseStats.maxHp * floorMult) : undefined,
     armor: tpl.baseStats.armor ? Math.round(tpl.baseStats.armor * floorMult) : undefined,
@@ -131,6 +144,8 @@ export function generateEquipmentItem(
     slot: tpl.slot,
     rarity,
     isWeapon: tpl.isWeapon,
+    gearClass: tpl.gearClass,
+    materialTier: tpl.materialTier,
     itemLevel,
     enhancementLevel: 0,
     baseStats: scaledBase,
@@ -147,10 +162,12 @@ function generateUniqueItem(floorLevel: number, itemLevel: number): EquipmentIte
   const presets: Array<Omit<EquipmentItem, 'id'>> = [
     {
       name: 'Sunfire Volley',
-      baseType: 'Recurve Bow',
+      baseType: 'Aetherwood Longbow',
       slot: 'leftHand',
       rarity: 'unique',
       isWeapon: true,
+      gearClass: 'longbow',
+      materialTier: 'wood_t6',
       itemLevel,
       enhancementLevel: 0,
       baseStats: { power: Math.round(11 * floorMult), attackSpeed: 0.1 },
@@ -163,10 +180,12 @@ function generateUniqueItem(floorLevel: number, itemLevel: number): EquipmentIte
     },
     {
       name: 'Cinderstep Treads',
-      baseType: 'Strider Boots',
+      baseType: 'Cinderscale Treads',
       slot: 'boots',
       rarity: 'unique',
       isWeapon: false,
+      gearClass: 'treads',
+      materialTier: 'hide_t6',
       itemLevel,
       enhancementLevel: 0,
       baseStats: { armor: Math.round(10 * floorMult), moveSpeed: 0.65 },
@@ -177,11 +196,13 @@ function generateUniqueItem(floorLevel: number, itemLevel: number): EquipmentIte
       ],
     },
     {
-      name: 'Stormchain Focus',
-      baseType: 'Grim Focus',
+      name: 'Stormchain Grimoire',
+      baseType: 'Astralweave Spellbook',
       slot: 'rightHand',
       rarity: 'unique',
       isWeapon: true,
+      gearClass: 'spellbook',
+      materialTier: 'weave_t6',
       itemLevel,
       enhancementLevel: 0,
       baseStats: { power: Math.round(10 * floorMult) },
@@ -193,10 +214,12 @@ function generateUniqueItem(floorLevel: number, itemLevel: number): EquipmentIte
     },
     {
       name: 'Aegis of the Ashen King',
-      baseType: 'Brigandine',
+      baseType: 'Aetherite Platebody',
       slot: 'body',
       rarity: 'unique',
       isWeapon: false,
+      gearClass: 'platebody',
+      materialTier: 'metal_t6',
       itemLevel,
       enhancementLevel: 0,
       baseStats: { maxHp: Math.round(45 * floorMult), armor: Math.round(20 * floorMult) },
@@ -208,10 +231,12 @@ function generateUniqueItem(floorLevel: number, itemLevel: number): EquipmentIte
     },
     {
       name: 'Frostveil Crown',
-      baseType: 'Iron Helm',
+      baseType: 'Aetherite Crown',
       slot: 'helmet',
       rarity: 'unique',
       isWeapon: false,
+      gearClass: 'crown',
+      materialTier: 'metal_t6',
       itemLevel,
       enhancementLevel: 0,
       baseStats: { maxHp: Math.round(28 * floorMult), armor: Math.round(14 * floorMult) },
@@ -224,10 +249,12 @@ function generateUniqueItem(floorLevel: number, itemLevel: number): EquipmentIte
     },
     {
       name: 'Bloodreaver Grips',
-      baseType: 'Vambraces',
+      baseType: 'Frostscale Vambraces',
       slot: 'gloves',
       rarity: 'unique',
       isWeapon: false,
+      gearClass: 'vambraces',
+      materialTier: 'hide_t5',
       itemLevel,
       enhancementLevel: 0,
       baseStats: { power: Math.round(7 * floorMult), armor: Math.round(9 * floorMult) },
@@ -239,10 +266,12 @@ function generateUniqueItem(floorLevel: number, itemLevel: number): EquipmentIte
     },
     {
       name: 'Signet of Endless Ash',
-      baseType: 'Signet Ring',
+      baseType: 'Voidshard Signet',
       slot: 'ring',
       rarity: 'unique',
       isWeapon: false,
+      gearClass: 'signet',
+      materialTier: 'gem_t6',
       itemLevel,
       enhancementLevel: 0,
       baseStats: { power: Math.round(6 * floorMult), maxHp: Math.round(22 * floorMult) },
@@ -254,10 +283,12 @@ function generateUniqueItem(floorLevel: number, itemLevel: number): EquipmentIte
     },
     {
       name: 'Heart of the Obsidian Core',
-      baseType: 'Relic Amulet',
+      baseType: 'Bloodstone Amulet',
       slot: 'amulet',
       rarity: 'unique',
       isWeapon: false,
+      gearClass: 'amulet',
+      materialTier: 'gem_t4',
       itemLevel,
       enhancementLevel: 0,
       baseStats: { maxHp: Math.round(36 * floorMult), armor: Math.round(15 * floorMult) },
@@ -305,10 +336,37 @@ export function getSalvageYield(item: EquipmentItem): SalvageReward {
 }
 
 export function createStarterWeapon(classId: ClassId): EquipmentItem {
-  const byClass: Record<ClassId, { name: string; baseType: string; glyph: string }> = {
-    ranger: { name: 'Worn Recurve Bow', baseType: 'Recurve Bow', glyph: '🏹' },
-    warrior: { name: 'Ironsworn Broadsword', baseType: 'Ironsworn Blade', glyph: '⚔' },
-    mage: { name: 'Apprentice Ember Staff', baseType: 'Ember Staff', glyph: '🪄' },
+  const byClass: Record<
+    ClassId,
+    {
+      name: string;
+      baseType: string;
+      glyph: string;
+      gearClass: EquipmentItem['gearClass'];
+      materialTier: EquipmentItem['materialTier'];
+    }
+  > = {
+    ranger: {
+      name: 'Worn Ashbark Shortbow',
+      baseType: 'Ashbark Shortbow',
+      glyph: '🏹',
+      gearClass: 'shortbow',
+      materialTier: 'wood_t1',
+    },
+    warrior: {
+      name: 'Worn Cuprite Scimitar',
+      baseType: 'Cuprite Scimitar',
+      glyph: '⚔',
+      gearClass: 'scimitar',
+      materialTier: 'metal_t1',
+    },
+    mage: {
+      name: 'Apprentice Ashbark Battlestaff',
+      baseType: 'Ashbark Battlestaff',
+      glyph: '🪄',
+      gearClass: 'battlestaff',
+      materialTier: 'wood_t1',
+    },
   };
   const cfg = byClass[classId];
   const itemId = createItemId();
@@ -319,6 +377,8 @@ export function createStarterWeapon(classId: ClassId): EquipmentItem {
     slot: 'leftHand',
     rarity: 'magic',
     isWeapon: true,
+    gearClass: cfg.gearClass,
+    materialTier: cfg.materialTier,
     itemLevel: 1,
     enhancementLevel: 0,
     baseStats: { power: 6 },

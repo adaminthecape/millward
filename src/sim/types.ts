@@ -107,6 +107,72 @@ export interface ItemBaseStats {
   moveSpeed?: number;
 }
 
+export type MaterialArchetype = 'metal' | 'hide' | 'weave' | 'wood' | 'gem';
+
+export type MaterialTierId =
+  | 'metal_t1'
+  | 'metal_t2'
+  | 'metal_t3'
+  | 'metal_t4'
+  | 'metal_t5'
+  | 'metal_t6'
+  | 'hide_t1'
+  | 'hide_t2'
+  | 'hide_t3'
+  | 'hide_t4'
+  | 'hide_t5'
+  | 'hide_t6'
+  | 'weave_t1'
+  | 'weave_t2'
+  | 'weave_t3'
+  | 'weave_t4'
+  | 'weave_t5'
+  | 'weave_t6'
+  | 'wood_t1'
+  | 'wood_t2'
+  | 'wood_t3'
+  | 'wood_t4'
+  | 'wood_t5'
+  | 'wood_t6'
+  | 'gem_t1'
+  | 'gem_t2'
+  | 'gem_t3'
+  | 'gem_t4'
+  | 'gem_t5'
+  | 'gem_t6';
+
+export type GearClassId =
+  | 'med_helm'
+  | 'full_helm'
+  | 'coif'
+  | 'cowl'
+  | 'crown'
+  | 'chainbody'
+  | 'platebody'
+  | 'jerkin'
+  | 'robe_top'
+  | 'platelegs'
+  | 'chaps'
+  | 'robe_bottoms'
+  | 'gauntlets'
+  | 'vambraces'
+  | 'wraps'
+  | 'sabatons'
+  | 'treads'
+  | 'slippers'
+  | 'scimitar'
+  | 'longsword'
+  | 'battleaxe'
+  | 'shortbow'
+  | 'longbow'
+  | 'battlestaff'
+  | 'kite_shield'
+  | 'sq_shield'
+  | 'quiver'
+  | 'spellbook'
+  | 'signet'
+  | 'amulet';
+
 export interface EquipmentItem {
   id: string;
   name: string;
@@ -114,6 +180,10 @@ export interface EquipmentItem {
   slot: EquipSlot;
   rarity: ItemRarity;
   isWeapon: boolean;
+  /** Semantic 2003-era OSRS silhouette class (optional for legacy save compatibility) */
+  gearClass?: GearClassId;
+  /** Semantic material tier ID (optional for legacy save compatibility) */
+  materialTier?: MaterialTierId;
   /** Item Level (1..100) determines which property tiers can roll */
   itemLevel: number;
   /** +0 to +9 (Spirit Stone enhancement; scales base stats & golden glow) */

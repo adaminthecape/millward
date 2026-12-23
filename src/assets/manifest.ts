@@ -1,4 +1,23 @@
 import { Assets, Texture } from 'pixi.js';
+import type { GearClassId, MaterialTierId } from '../sim/types';
+
+/**
+ * Optional external 2D sprite overrides for 2003-era OSRS gear icons.
+ * Keyed by `${materialTier}.${gearClass}` (specific) or `${gearClass}` (generic).
+ * Drop a PNG/WebP path here to override the procedural OSRS gear icon with zero UI changes.
+ */
+export const GEAR_SPRITE_OVERRIDES: Partial<Record<string, string>> = {};
+
+export function getGearSpriteUrl(
+  gearClass: GearClassId,
+  materialTier: MaterialTierId,
+): string | null {
+  return (
+    GEAR_SPRITE_OVERRIDES[`${materialTier}.${gearClass}`] ??
+    GEAR_SPRITE_OVERRIDES[gearClass] ??
+    null
+  );
+}
 
 export interface AssetAnchor {
   x: number;
