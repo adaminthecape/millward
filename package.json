@@ -1,7 +1,9 @@
 {
-  "name": "isometric-arpg",
+  "name": "millward",
   "private": true,
   "version": "0.1.0",
+  "description": "Millward — A browser-based isometric action RPG with an interconnected overworld, procedural dungeons, crafting, and full controller support.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

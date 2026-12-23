@@ -1,4 +1,4 @@
-# AGENTS.md — Project Guidelines for Ashen Path
+# AGENTS.md — Project Guidelines for Millward
 
 This document defines the architectural rules, UX standards, and conventions for this repository. Follow these guidelines for all future features and refactors.
 

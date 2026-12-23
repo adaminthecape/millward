@@ -55,7 +55,7 @@ export function ClassSelect({
       <div className="class-select-panel">
         <header className="class-select-header">
           <p className="eyebrow">ISOMETRIC ACTION RPG</p>
-          <h1>Ashen Path</h1>
+          <h1>Millward</h1>
           <p className="subtitle">
             Choose your class to begin a new run, or resume your saved progress across the
             three regions.
