@@ -7,7 +7,7 @@ import {
   CURRENCY_MAX_STACK,
   SLOT_LABELS,
 } from '../sim/items/itemData';
-import { getEnhancedBaseStats } from '../sim/items/itemStats';
+import { getEnhancedBaseStats, getEnhancedModifiers } from '../sim/items/itemStats';
 import type {
   CurrencyId,
   EquipmentItem,
@@ -571,6 +571,7 @@ function ItemTooltip({
   isGamepad,
 }: ItemTooltipProps) {
   const stats = getEnhancedBaseStats(item);
+  const enhancedMods = getEnhancedModifiers(item);
   const cmpStats = compareWith ? getEnhancedBaseStats(compareWith) : null;
 
   const renderStatLine = (label: string, val?: number, cmpVal?: number) => {
@@ -619,11 +620,11 @@ function ItemTooltip({
           {renderStatLine('Attack Speed', stats.attackSpeed, cmpStats?.attackSpeed)}
         </div>
 
-        {item.modifiers.length > 0 && (
+        {enhancedMods.length > 0 && (
           <>
             <div className="tt-divider" />
             <div className="tt-mods">
-              {item.modifiers.map((mod) => (
+              {enhancedMods.map((mod) => (
                 <div key={mod.id} className="tt-mod-line">
                   <span>{mod.label}</span>
                   {item.isWeapon && mod.category === 'damage' && (

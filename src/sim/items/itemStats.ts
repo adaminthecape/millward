@@ -4,11 +4,28 @@ import type {
   EquipmentItem,
   EquipSlot,
   ItemBaseStats,
+  ItemModifier,
+  ModifierKind,
 } from '../types';
+import { formatModifierLabel } from './itemData';
 
-/** Each Spirit Stone level (+1 to +9) boosts an item's base stats by +12% */
+const BOOLEAN_MOD_KINDS = new Set<ModifierKind>([
+  'fork',
+  'applyBurn',
+  'applyChill',
+  'explodeOnDeath',
+  'dashFireTrail',
+  'novaOnHit',
+]);
+
+/** Enhancement multiplier: +10% per Spirit Stone level (+0 = 1.0x, +9 = 1.9x) */
+export function getEnhancementMultiplier(level: number): number {
+  return 1 + Math.max(0, level) * 0.1;
+}
+
+/** Each Spirit Stone level (+1 to +9) boosts an item's base stats by +10% */
 export function getEnhancedBaseStats(item: EquipmentItem): ItemBaseStats {
-  const mult = 1 + item.enhancementLevel * 0.12;
+  const mult = getEnhancementMultiplier(item.enhancementLevel);
   return {
     maxHp: item.baseStats.maxHp ? Math.round(item.baseStats.maxHp * mult) : undefined,
     armor: item.baseStats.armor ? Math.round(item.baseStats.armor * mult) : undefined,
@@ -20,6 +37,22 @@ export function getEnhancedBaseStats(item: EquipmentItem): ItemBaseStats {
       ? Number((item.baseStats.moveSpeed * mult).toFixed(2))
       : undefined,
   };
+}
+
+/** Each Spirit Stone level (+1 to +9) also boosts numeric added modifiers by +10% */
+export function getEnhancedModifiers(item: EquipmentItem): ItemModifier[] {
+  if (item.enhancementLevel <= 0) return item.modifiers;
+  const mult = getEnhancementMultiplier(item.enhancementLevel);
+  return item.modifiers.map((mod) => {
+    if (BOOLEAN_MOD_KINDS.has(mod.kind)) return mod;
+    const scaled = Math.max(mod.value, Math.round(mod.value * mult));
+    if (scaled === mod.value) return mod;
+    return {
+      ...mod,
+      value: scaled,
+      label: formatModifierLabel(mod.kind, scaled),
+    };
+  });
 }
 
 export interface AggregatedPlayerBuild {
@@ -69,7 +102,7 @@ export function computePlayerBuild(
     if (base.attackSpeed) attackSpeed += base.attackSpeed;
     if (base.moveSpeed) moveSpeed += base.moveSpeed;
 
-    for (const mod of item.modifiers) {
+    for (const mod of getEnhancedModifiers(item)) {
       switch (mod.kind) {
         case 'extraProjectile':
           modifiers.extraProjectiles += mod.value;

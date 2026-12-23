@@ -38,7 +38,7 @@ export const CURRENCY_LIST: CurrencyDefinition[] = [
     name: 'Spirit Stone',
     shortName: 'Spirit',
     description:
-      'Enhances an item (+0 to +9), boosting base stats and adding a golden glow. Consumed on failure; item stays unchanged.',
+      'Enhances an item (+0 to +9), boosting base and added stats by +10% per level with a golden glow. Consumed on failure; item stays unchanged.',
     color: '#fbbf24',
     hexColor: 0xfbbf24,
     glyph: '◈',
@@ -295,6 +295,15 @@ export const MODIFIER_POOL: ModifierTemplate[] = [
 
 let nextModId = 1;
 
+export function formatModifierLabel(kind: ModifierKind, value: number): string {
+  const tpl = MODIFIER_POOL.find((m) => m.kind === kind);
+  if (!tpl) return `${kind} ${value}`;
+  if (kind === 'extraProjectile' && value > 1) {
+    return `+${value} Additional Projectiles`;
+  }
+  return tpl.format(value);
+}
+
 export function rollModifierFromTemplate(tpl: ModifierTemplate): ItemModifier {
   const value =
     tpl.minValue === tpl.maxValue
@@ -304,7 +313,7 @@ export function rollModifierFromTemplate(tpl: ModifierTemplate): ItemModifier {
     id: `mod-${nextModId++}`,
     kind: tpl.kind,
     category: tpl.category,
-    label: tpl.format(value),
+    label: formatModifierLabel(tpl.kind, value),
     value,
   };
 }
