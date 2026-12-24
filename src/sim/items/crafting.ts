@@ -64,12 +64,14 @@ export function applyCurrencyToItem(
         };
       }
       pouch.rejuvenationStone -= 1;
+      const modCount = Math.random() < 0.35 ? 2 : 1;
       item.modifiers = rollModifiersForSlot(
         item.slot,
-        1,
+        modCount,
         undefined,
         new Set(),
         item.itemLevel ?? 1,
+        item.isWeapon,
       );
       return {
         consumed: true,
@@ -88,11 +90,12 @@ export function applyCurrencyToItem(
       }
       pouch.transmutationStone -= 1;
       const itemLevel = item.itemLevel ?? 1;
-      const count = Math.random() < 0.45 ? 3 : 2;
+      const r = Math.random();
+      const count = r < 0.2 ? 4 : r < 0.6 ? 3 : 2;
       if (item.isWeapon) {
-        const dmgMod = rollModifiersForSlot(item.slot, 1, 'damage', new Set(), itemLevel);
+        const dmgMod = rollModifiersForSlot(item.slot, 1, 'damage', new Set(), itemLevel, true);
         const used = new Set(dmgMod.map((m) => m.kind));
-        const rest = rollModifiersForSlot(item.slot, count - 1, undefined, used, itemLevel);
+        const rest = rollModifiersForSlot(item.slot, count - 1, undefined, used, itemLevel, true);
         item.modifiers = [...dmgMod, ...rest];
       } else {
         item.modifiers = rollModifiersForSlot(item.slot, count, undefined, new Set(), itemLevel);
@@ -105,6 +108,13 @@ export function applyCurrencyToItem(
     }
 
     case 'prayerStone': {
+      if (item.rarity === 'unique') {
+        return {
+          consumed: false,
+          success: false,
+          message: 'Unique items cannot be re-rolled.',
+        };
+      }
       if (!item.isWeapon) {
         return {
           consumed: false,
