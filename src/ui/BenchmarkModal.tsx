@@ -46,6 +46,23 @@ interface BenchmarkSummary {
   frameCount: number;
 }
 
+interface BenchmarkRunRecord {
+  id: number;
+  label: string;
+  settings: AppSettings;
+  summary: BenchmarkSummary;
+}
+
+let nextBenchRunId = 1;
+const benchmarkHistory: BenchmarkRunRecord[] = [];
+
+function formatSettingsLabel(s: AppSettings): string {
+  const terrain =
+    s.terrainDetail === 'base' ? 'Base' : s.terrainDetail === 'rounded' ? 'Rounded' : 'Full 3D';
+  const light = s.ambientLighting ? 'Lit' : 'Unlit';
+  return `${terrain} · ${s.resolutionScale} · ${s.combatParticles} · ${light}`;
+}
+
 interface BenchmarkModalProps {
   initialSettings: AppSettings;
   onApplySettings: (patch: Partial<AppSettings>) => void;
@@ -72,6 +89,8 @@ export function BenchmarkModal({
     heapMb: readJsHeapMb(),
   });
   const [summary, setSummary] = useState<BenchmarkSummary | null>(null);
+  const [history, setHistory] = useState<BenchmarkRunRecord[]>(() => [...benchmarkHistory]);
+  const [baselineId, setBaselineId] = useState<number | null>(() => benchmarkHistory[0]?.id ?? null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -226,7 +245,7 @@ export function BenchmarkModal({
                 ? 'CPU-Bound (Sim / Draw Prep)'
                 : 'GPU / Fillrate-Bound';
 
-          setSummary({
+          const nextSummary: BenchmarkSummary = {
             avgFps: Math.round(avgFps),
             low1Fps: Math.round(low1Fps),
             avgFrameMs,
@@ -239,7 +258,18 @@ export function BenchmarkModal({
               peakHeapMb !== null && startHeapMb !== null ? Math.max(0, peakHeapMb - startHeapMb) : null,
             bottleneck,
             frameCount: frameTimes.length,
-          });
+          };
+          const record: BenchmarkRunRecord = {
+            id: nextBenchRunId++,
+            label: formatSettingsLabel(benchSettings),
+            settings: { ...benchSettings },
+            summary: nextSummary,
+          };
+          benchmarkHistory.unshift(record);
+          if (benchmarkHistory.length > 8) benchmarkHistory.pop();
+          setHistory([...benchmarkHistory]);
+          setBaselineId((prev) => prev ?? record.id);
+          setSummary(nextSummary);
           setPhase('done');
           return;
         }
@@ -266,19 +296,29 @@ export function BenchmarkModal({
     setRunKey((k) => k + 1);
   };
 
-  const applyTransientToApp = () => {
+  const applySettingsPatch = (s: AppSettings) => {
     onApplySettings({
-      resolutionScale: benchSettings.resolutionScale,
-      terrainDetail: benchSettings.terrainDetail,
-      ambientLighting: benchSettings.ambientLighting,
-      ambientParticles: benchSettings.ambientParticles,
-      combatParticles: benchSettings.combatParticles,
-      screenShake: benchSettings.screenShake,
-      floatingDamageNumbers: benchSettings.floatingDamageNumbers,
-      fpsCap: benchSettings.fpsCap,
+      resolutionScale: s.resolutionScale,
+      terrainDetail: s.terrainDetail,
+      ambientLighting: s.ambientLighting,
+      ambientParticles: s.ambientParticles,
+      combatParticles: s.combatParticles,
+      screenShake: s.screenShake,
+      floatingDamageNumbers: s.floatingDamageNumbers,
+      fpsCap: s.fpsCap,
     });
     onClose();
   };
+
+  const applyTransientToApp = () => applySettingsPatch(benchSettings);
+
+  const clearHistory = () => {
+    benchmarkHistory.length = 0;
+    setHistory([]);
+    setBaselineId(null);
+  };
+
+  const baselineRun = history.find((r) => r.id === baselineId) ?? history[history.length - 1] ?? null;
 
   const progressPct = Math.min(100, (live.elapsed / BENCHMARK_DURATION_SEC) * 100);
 
@@ -525,6 +565,157 @@ export function BenchmarkModal({
               >
                 Apply These Settings
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Run Comparison Table */}
+        {history.length > 0 && (
+          <div
+            style={{
+              marginTop: '12px',
+              padding: '10px 12px',
+              background: 'rgba(10, 12, 18, 0.85)',
+              border: '1px solid rgba(180, 140, 75, 0.3)',
+              borderRadius: '6px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '8px',
+              }}
+            >
+              <strong style={{ fontSize: '13px', color: '#e2e8f0' }}>
+                Run Comparison ({history.length} {history.length === 1 ? 'run' : 'runs'})
+              </strong>
+              <button type="button" className="hud-small-btn" onClick={clearHistory}>
+                Clear History
+              </button>
+            </div>
+
+            <div style={{ overflowX: 'auto' }}>
+              <table
+                style={{
+                  width: '100%',
+                  borderCollapse: 'collapse',
+                  fontSize: '12px',
+                  textAlign: 'left',
+                }}
+              >
+                <thead>
+                  <tr style={{ opacity: 0.7, borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+                    <th style={{ padding: '4px 6px' }}>Run</th>
+                    <th style={{ padding: '4px 6px' }}>Settings</th>
+                    <th style={{ padding: '4px 6px' }}>Avg / 1% Low</th>
+                    <th style={{ padding: '4px 6px' }}>Frame ms</th>
+                    <th style={{ padding: '4px 6px' }}>CPU %</th>
+                    <th style={{ padding: '4px 6px' }}>Heap</th>
+                    <th style={{ padding: '4px 6px', textAlign: 'right' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((run) => {
+                    const isBase = baselineRun?.id === run.id;
+                    const fpsDelta =
+                      baselineRun && !isBase ? run.summary.avgFps - baselineRun.summary.avgFps : 0;
+                    const msDelta =
+                      baselineRun && !isBase
+                        ? run.summary.avgFrameMs - baselineRun.summary.avgFrameMs
+                        : 0;
+                    const cpuDelta =
+                      baselineRun && !isBase
+                        ? run.summary.cpuBudgetPct - baselineRun.summary.cpuBudgetPct
+                        : 0;
+                    return (
+                      <tr
+                        key={run.id}
+                        style={{
+                          borderBottom: '1px solid rgba(255,255,255,0.06)',
+                          background: isBase ? 'rgba(234, 179, 8, 0.08)' : 'transparent',
+                        }}
+                      >
+                        <td style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}>
+                          #{run.id} {isBase && <span style={{ color: '#fde68a' }}>(Base)</span>}
+                        </td>
+                        <td style={{ padding: '5px 6px' }}>{run.label}</td>
+                        <td style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}>
+                          <strong>{run.summary.avgFps}</strong> / {run.summary.low1Fps}
+                          {!isBase && baselineRun && fpsDelta !== 0 && (
+                            <span
+                              style={{
+                                marginLeft: '5px',
+                                color: fpsDelta > 0 ? '#4ade80' : '#f87171',
+                              }}
+                            >
+                              ({fpsDelta > 0 ? `+${fpsDelta}` : fpsDelta})
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}>
+                          {run.summary.avgFrameMs.toFixed(1)}
+                          {!isBase && baselineRun && Math.abs(msDelta) >= 0.1 && (
+                            <span
+                              style={{
+                                marginLeft: '5px',
+                                color: msDelta < 0 ? '#4ade80' : '#f87171',
+                              }}
+                            >
+                              ({msDelta > 0 ? `+${msDelta.toFixed(1)}` : msDelta.toFixed(1)})
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}>
+                          {run.summary.cpuBudgetPct.toFixed(0)}%
+                          {!isBase && baselineRun && Math.abs(cpuDelta) >= 1 && (
+                            <span
+                              style={{
+                                marginLeft: '5px',
+                                color: cpuDelta < 0 ? '#4ade80' : '#f87171',
+                              }}
+                            >
+                              ({cpuDelta > 0 ? `+${cpuDelta.toFixed(0)}%` : `${cpuDelta.toFixed(0)}%`})
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}>
+                          {run.summary.heapPeakMb !== null
+                            ? `${run.summary.heapPeakMb.toFixed(0)} MB`
+                            : 'N/A'}
+                        </td>
+                        <td
+                          style={{
+                            padding: '5px 6px',
+                            textAlign: 'right',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {!isBase && (
+                            <button
+                              type="button"
+                              className="hud-small-btn"
+                              style={{ marginRight: '4px', padding: '2px 6px', fontSize: '11px' }}
+                              onClick={() => setBaselineId(run.id)}
+                            >
+                              Baseline
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="hud-small-btn accent-btn"
+                            style={{ padding: '2px 6px', fontSize: '11px' }}
+                            onClick={() => applySettingsPatch(run.settings)}
+                          >
+                            Apply
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
