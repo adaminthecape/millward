@@ -1115,6 +1115,13 @@ kbd {
   z-index: 20;
 }
 
+.bp-cell.tap-selected,
+.equip-slot.tap-selected {
+  outline: 2px solid rgba(250, 204, 21, 0.9);
+  outline-offset: -1px;
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.35);
+}
+
 .right-dock-tooltip-slot {
   position: absolute;
   right: calc(100% + 12px);
@@ -5175,6 +5182,13 @@ kbd {
   .right-dock-anchor:not(.is-collapsed) .right-dock {
     min-height: calc(100dvh - 16px);
     max-height: calc(100dvh - 16px);
+  }
+
+  .right-dock-tooltip-slot {
+    max-width: calc(100vw - 312px);
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    pointer-events: auto;
   }
 
   .hud-top-left {

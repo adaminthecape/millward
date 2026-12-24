@@ -91,7 +91,9 @@ export function RightDock({
   const [confirmEnableSalvageMode, setConfirmEnableSalvageMode] = useState(false);
   const [salvagePending, setSalvagePending] = useState<EquipmentItem | null>(null);
   const [hoveredTarget, setHoveredTarget] = useState<FocusTarget | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState<FocusTarget | null>(null);
   const [padFocus, setPadFocus] = useState<FocusTarget>({ section: 'backpack', index: 0 });
+  const lastTapRef = useRef<{ section: 'backpack' | 'gear'; id: string; time: number } | null>(null);
 
   // Sync destructive confirmation modal state to pause simulation cleanly
   useEffect(() => {
@@ -103,6 +105,9 @@ export function RightDock({
   useEffect(() => {
     if (activeTab !== 'backpack' || snapshot.dockCollapsed || armedCurrency) {
       setSalvageMode(false);
+    }
+    if (snapshot.dockCollapsed) {
+      setSelectedTarget(null);
     }
   }, [activeTab, snapshot.dockCollapsed, armedCurrency]);
 
@@ -295,8 +300,10 @@ export function RightDock({
   const isGamepad = snapshot.inputMode === 'gamepad';
   const isPadFocused = snapshot.dockControllerFocused;
 
-  // On controller focus, tooltip follows padFocus; on KB/M, tooltip follows live hover only
-  const activeTooltipTarget: FocusTarget | null = isPadFocused ? padFocus : hoveredTarget;
+  // On controller focus, tooltip follows padFocus; otherwise live hover or tapped selection
+  const activeTooltipTarget: FocusTarget | null = isPadFocused
+    ? padFocus
+    : hoveredTarget ?? selectedTarget;
 
   const focusedItemInfo: { item: EquipmentItem; isEquipped: boolean } | null = (() => {
     if (!activeTooltipTarget || snapshot.dockCollapsed) return null;
@@ -328,18 +335,30 @@ export function RightDock({
     }
   };
 
-  const handleEquipSlotClick = (slot: EquipSlot) => {
+  const handleEquipSlotClick = (slot: EquipSlot, navIndex: number) => {
     releasePadFocusOnMouse();
     const item = snapshot.equipped[slot];
-    if (!item) return;
+    if (!item) {
+      setSelectedTarget(null);
+      return;
+    }
     if (armedCurrency) {
       onCraft(armedCurrency, item.id);
       return;
     }
-    onUnequip(slot);
+    const now = performance.now();
+    const last = lastTapRef.current;
+    if (last && last.section === 'gear' && last.id === item.id && now - last.time <= 420) {
+      lastTapRef.current = null;
+      setSelectedTarget(null);
+      onUnequip(slot);
+    } else {
+      lastTapRef.current = { section: 'gear', id: item.id, time: now };
+      setSelectedTarget({ section: 'gear', index: navIndex });
+    }
   };
 
-  const handleBackpackClick = (item: EquipmentItem) => {
+  const handleBackpackClick = (item: EquipmentItem, idx: number) => {
     releasePadFocusOnMouse();
     if (armedCurrency) {
       onCraft(armedCurrency, item.id);
@@ -354,13 +373,24 @@ export function RightDock({
       }
       return;
     }
-    onEquip(item.id);
+    const now = performance.now();
+    const last = lastTapRef.current;
+    if (last && last.section === 'backpack' && last.id === item.id && now - last.time <= 420) {
+      lastTapRef.current = null;
+      setSelectedTarget(null);
+      onEquip(item.id);
+    } else {
+      lastTapRef.current = { section: 'backpack', id: item.id, time: now };
+      setSelectedTarget({ section: 'backpack', index: idx });
+    }
   };
 
   const renderPaperDollSlot = (slot: EquipSlot, extraClass = '') => {
     const item = snapshot.equipped[slot];
     const navIndex = EQUIP_NAV_ORDER.indexOf(slot);
     const isFocused = isPadFocused && padFocus.section === 'gear' && padFocus.index === navIndex;
+    const isSelected =
+      !isPadFocused && selectedTarget?.section === 'gear' && selectedTarget.index === navIndex;
 
     return (
       <button
@@ -368,11 +398,11 @@ export function RightDock({
         type="button"
         className={`equip-slot ${extraClass} ${item ? `has-item rarity-${item.rarity}` : ''} ${
           armedCurrency && item ? 'craft-target' : ''
-        } ${isFocused ? 'pad-focused' : ''}`}
+        } ${isFocused ? 'pad-focused' : ''} ${isSelected ? 'tap-selected' : ''}`}
         style={item ? enhancementGlowStyle(item.enhancementLevel) : undefined}
         onMouseEnter={() => setHoveredTarget({ section: 'gear', index: navIndex })}
         onMouseLeave={() => setHoveredTarget(null)}
-        onClick={() => handleEquipSlotClick(slot)}
+        onClick={() => handleEquipSlotClick(slot, navIndex)}
         onContextMenu={(e) => {
           e.preventDefault();
           releasePadFocusOnMouse();
@@ -610,6 +640,10 @@ export function RightDock({
                       const item = snapshot.backpack[idx];
                       const isFocused =
                         isPadFocused && padFocus.section === 'backpack' && padFocus.index === idx;
+                      const isSelected =
+                        !isPadFocused &&
+                        selectedTarget?.section === 'backpack' &&
+                        selectedTarget.index === idx;
                       const isEquippable = item
                         ? canClassEquipItem(snapshot.selectedClassId, item)
                         : false;
@@ -625,11 +659,11 @@ export function RightDock({
                             item && !isEquippable ? 'wrong-class' : ''
                           } ${armedCurrency && item ? 'craft-target' : ''} ${
                             salvageMode && item ? 'salvage-target' : ''
-                          } ${isFocused ? 'pad-focused' : ''}`}
+                          } ${isFocused ? 'pad-focused' : ''} ${isSelected ? 'tap-selected' : ''}`}
                           style={item ? enhancementGlowStyle(item.enhancementLevel) : undefined}
                           onMouseEnter={() => setHoveredTarget({ section: 'backpack', index: idx })}
                           onMouseLeave={() => setHoveredTarget(null)}
-                          onClick={() => item && handleBackpackClick(item)}
+                          onClick={() => (item ? handleBackpackClick(item, idx) : setSelectedTarget(null))}
                           onContextMenu={(e) => {
                             e.preventDefault();
                             releasePadFocusOnMouse();
@@ -887,8 +921,7 @@ export function RightDock({
                   )
                 ) : (
                   <>
-                    <kbd>LMB</kbd> Equip / Craft · <kbd>RMB</kbd> Salvage / Unequip ·{' '}
-                    <kbd>I</kbd> Collapse
+                    <kbd>Tap</kbd> Inspect · <kbd>2× Tap</kbd> Equip/Unequip · <kbd>RMB</kbd> Salvage
                   </>
                 )}
               </div>
