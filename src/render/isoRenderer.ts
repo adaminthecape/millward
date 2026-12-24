@@ -736,7 +736,14 @@ export class IsoRenderer {
       this.stationVisuals.push({ station, iso });
 
       const g = new Graphics();
-      if (station.id === 'waygate' || station.id === 'overworld_portal' || station.id === 'return_portal') {
+      if (
+        station.id === 'waygate' ||
+        station.id === 'campaign_portal' ||
+        station.id === 'descent_portal' ||
+        station.id === 'waystone_portal' ||
+        station.id === 'overworld_portal' ||
+        station.id === 'return_portal'
+      ) {
         // Ornate stone portal archway (Waygate, Overworld Portal, or Dynamic Return Portal)
         g.ellipse(0, 4, 28, 14).fill({ color: 0x000000, alpha: 0.45 });
         g.poly([-20, 0, -20, -44, -8, -56, 8, -56, 20, -44, 20, 0, 12, 0, 12, -38, 5, -46, -5, -46, -12, -38, -12, 0])
@@ -800,7 +807,13 @@ export class IsoRenderer {
                 station.tier === 'starter'
                   ? station.id === 'overworld_portal'
                     ? '#6ee7b7'
-                    : '#c4b5fd'
+                    : station.id === 'descent_portal'
+                      ? '#5eead4'
+                      : station.id === 'waystone_portal'
+                        ? '#a5b4fc'
+                        : station.id === 'return_portal'
+                          ? '#7dd3fc'
+                          : '#c4b5fd'
                   : isEndgame
                     ? '#fca5a5'
                     : '#d6c7ae',

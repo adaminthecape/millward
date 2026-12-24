@@ -667,7 +667,10 @@ export class GameEngine {
     this.overworldReturnPoint = null;
     this.campRespawnTimers.clear();
     this.currentMapRun = null;
-    this.map = createSanctuaryMap(this.sanctuaryReturnPoint?.zoneName ?? null);
+    this.map = createSanctuaryMap({
+      returnPortalZoneName: this.sanctuaryReturnPoint?.zoneName ?? null,
+      nextCampaignStage: Math.min(6, this.campaignCleared + 1),
+    });
     this.runVictory = false;
     this.showWaygate = false;
     this.showStash = false;
@@ -2984,8 +2987,12 @@ export class GameEngine {
   private activateStation(station: SanctuaryStation): void {
     this.player.path = [];
     this.player.clickTarget = null;
-    if (station.id === 'waygate') {
+    if (station.id === 'waygate' || station.id === 'campaign_portal') {
       this.openWaygate('campaign');
+    } else if (station.id === 'descent_portal') {
+      this.openWaygate('descent');
+    } else if (station.id === 'waystone_portal') {
+      this.openWaygate('waystone');
     } else if (station.id === 'forge') {
       this.showWaygate = false;
       this.dockCollapsed = false;

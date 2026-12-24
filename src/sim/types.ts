@@ -385,6 +385,9 @@ export interface WorldRegionDef {
 
 export type SanctuaryStationId =
   | 'waygate'
+  | 'campaign_portal'
+  | 'descent_portal'
+  | 'waystone_portal'
   | 'forge'
   | 'altar'
   | 'stash'
