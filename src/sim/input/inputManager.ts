@@ -71,6 +71,19 @@ export class InputManager {
     this.keysDown.delete(e.code);
   };
 
+  private syncMouseButtons(buttons: number): void {
+    const leftDown = (buttons & 1) !== 0;
+    const rightDown = (buttons & 2) !== 0;
+    if (leftDown && !this.mouseLeftDown) {
+      this.mouseLeftJustPressed = true;
+    }
+    if (rightDown && !this.mouseRightDown) {
+      this.mouseRightJustPressed = true;
+    }
+    this.mouseLeftDown = leftDown;
+    this.mouseRightDown = rightDown;
+  }
+
   private onPointerDown = (e: PointerEvent) => {
     if (e.pointerType === 'touch') {
       touchInputBridge.active = true;
@@ -80,28 +93,19 @@ export class InputManager {
       return;
     }
     touchInputBridge.active = false;
-    if (e.button === 0) {
-      this.mouseLeftDown = true;
-      this.mouseLeftJustPressed = true;
-    } else if (e.button === 2) {
-      this.mouseRightDown = true;
-      this.mouseRightJustPressed = true;
-    }
+    this.syncMouseButtons(e.buttons);
     this.mouseClientPos = { x: e.clientX, y: e.clientY };
     this.mode = 'keyboard';
   };
 
   private onPointerUp = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
-    if (e.button === 0) {
-      this.mouseLeftDown = false;
-    } else if (e.button === 2) {
-      this.mouseRightDown = false;
-    }
+    this.syncMouseButtons(e.buttons);
   };
 
   private onPointerMove = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
+    this.syncMouseButtons(e.buttons);
     this.mouseClientPos = { x: e.clientX, y: e.clientY };
   };
 
