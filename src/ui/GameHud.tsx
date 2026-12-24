@@ -468,11 +468,13 @@ export function GameHud({
                   <strong>
                     ♛{snapshot.bossFragments.emberCrown} ◈{snapshot.bossFragments.abyssalCore} ⚷
                     {snapshot.bossFragments.voidKey}
-                  </strong>
+                  </strong>{' '}
+                  · Ore: <strong>{snapshot.supplies.oreShards}/4</strong>
                 </>
               ) : snapshot.mapMode === 'overworld' ? (
                 <>
-                  Overworld · Nearby Foes: <strong>{snapshot.enemiesRemaining}</strong>
+                  Overworld · Nearby Foes: <strong>{snapshot.enemiesRemaining}</strong> · Ore:{' '}
+                  <strong>{snapshot.supplies.oreShards}/4</strong>
                 </>
               ) : (
                 <>
@@ -483,7 +485,8 @@ export function GameHud({
                   · Caches:{' '}
                   <strong>
                     {snapshot.chestsOpened}/{snapshot.chestsTotal}
-                  </strong>
+                  </strong>{' '}
+                  · Ore: <strong>{snapshot.supplies.oreShards}/4</strong>
                 </>
               )}
             </div>
@@ -517,7 +520,8 @@ export function GameHud({
                 · Caches:{' '}
                 <strong>
                   {snapshot.chestsOpened}/{snapshot.chestsTotal}
-                </strong>
+                </strong>{' '}
+                · Ore: <strong>{snapshot.supplies.oreShards}/4</strong>
               </div>
             )}
           </div>
@@ -884,6 +888,9 @@ export function GameHud({
           </div>
         </div>
         <div className="supplies-belt">
+          <div className="supply-gather-lvl" title="Gathering Level (boosts double harvest chance)">
+            Gather Lv.{snapshot.gatheringLevel}
+          </div>
           <button
             type="button"
             className="supply-pill ornate-panel"
@@ -909,94 +916,6 @@ export function GameHud({
             {snapshot.tonicTimer > 0 && (
               <span className="supply-cd">{Math.ceil(snapshot.tonicTimer)}s</span>
             )}
-          </button>
-          <div className="supply-gather-lvl" title="Gathering Level (boosts double harvest chance)">
-            Gather Lv.{snapshot.gatheringLevel} · Ore {snapshot.supplies.oreShards}/4
-          </div>
-        </div>
-
-        {/* Collapsible Quick Options Menu (to the right of the HP + Supplies stack) */}
-        <div className="hud-bottom-menu-wrap" ref={optionsMenuRef}>
-          {optionsMenuOpen && (
-            <div
-              className="hud-bottom-menu-popover ornate-panel"
-              role="menu"
-              aria-label="Game Options Menu"
-            >
-              {optionsMenuItems.map((item, idx) => (
-                <div key={item.id}>
-                  {item.dividerBefore && <div className="hud-bottom-menu-divider" />}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={`hud-bottom-menu-item ${item.accent ? 'accent' : ''} ${
-                      isGamepad && idx === menuFocusIdx ? 'focused' : ''
-                    }`}
-                    onMouseEnter={() => setMenuFocusIdx(idx)}
-                    onClick={() => {
-                      if (!item.keepOpen) onSetOptionsMenuOpen(false);
-                      item.action();
-                    }}
-                  >
-                    <span>{item.label}</span>
-                    {item.meta && (
-                      <span className={`menu-item-meta ${item.metaTone ?? ''}`}>
-                        {item.meta}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              ))}
-              <div className="hud-bottom-menu-divider" />
-              <div className="hud-menu-zoom-row" aria-label="Camera Zoom">
-                <span className="hud-menu-zoom-label">Zoom</span>
-                <div className="hud-menu-zoom-controls">
-                  <button
-                    type="button"
-                    className="hud-menu-zoom-btn"
-                    onClick={onZoomOut}
-                    disabled={cameraZoom <= MIN_CAMERA_ZOOM}
-                    title={isGamepad ? 'Zoom Out (D-Pad Down)' : 'Zoom Out (Scroll Down / -)'}
-                  >
-                    −
-                  </button>
-                  <button
-                    type="button"
-                    className="hud-menu-zoom-pct"
-                    onClick={onResetZoom}
-                    title="Reset Zoom to 100% (0)"
-                  >
-                    {Math.round(cameraZoom * 100)}%
-                  </button>
-                  <button
-                    type="button"
-                    className="hud-menu-zoom-btn"
-                    onClick={onZoomIn}
-                    disabled={cameraZoom >= MAX_CAMERA_ZOOM}
-                    title={isGamepad ? 'Zoom In (D-Pad Up)' : 'Zoom In (Scroll Up / +)'}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            className={`hud-bottom-menu-btn ornate-panel ${optionsMenuOpen ? 'open' : ''} ${
-              hasMenuAlert ? 'has-alert' : ''
-            }`}
-            aria-expanded={optionsMenuOpen}
-            aria-haspopup="menu"
-            onClick={() => onSetOptionsMenuOpen(!optionsMenuOpen)}
-            title="Game Options, Mastery, Quests, Settings & Controls"
-          >
-            <span className="menu-btn-gear">⚙</span>
-            <span>Options</span>
-            {isGamepad && <span className="menu-btn-pad">LT</span>}
-            {hasMenuAlert && <span className="menu-btn-dot" aria-hidden="true" />}
-            <span className="menu-btn-caret">{optionsMenuOpen ? '▾' : '▴'}</span>
           </button>
         </div>
       </div>
@@ -1092,16 +1011,104 @@ export function GameHud({
         !snapshot.showWorldMap &&
         !snapshot.activeNpc && (
           <RightDock
-          snapshot={snapshot}
-          onToggleCollapse={onToggleDockCollapsed}
-          onSetCollapsed={onSetDockCollapsed}
-          onSetControllerFocused={onSetDockControllerFocused}
-          onSetConfirmDialogOpen={onSetConfirmDialogOpen}
-          onEquip={onEquip}
-          onUnequip={onUnequip}
-          onSalvage={onSalvage}
-          onCraft={onCraft}
-        />
+            snapshot={snapshot}
+            optionsMenuRef={optionsMenuRef}
+            optionsButton={
+              <button
+                type="button"
+                className={`dock-options-btn ${optionsMenuOpen ? 'open' : ''} ${
+                  hasMenuAlert ? 'has-alert' : ''
+                }`}
+                aria-expanded={optionsMenuOpen}
+                aria-haspopup="menu"
+                aria-label="Options"
+                onClick={() => onSetOptionsMenuOpen(!optionsMenuOpen)}
+                title={
+                  isGamepad
+                    ? 'Options (LT) — Mastery, Quests, Settings & Controls'
+                    : 'Options — Mastery, Quests, Settings & Controls'
+                }
+              >
+                <span className="dock-options-cog" aria-hidden="true">
+                  ⚙
+                </span>
+              </button>
+            }
+            optionsPopover={
+              optionsMenuOpen ? (
+                <div
+                  className="hud-bottom-menu-popover dock-options-popover ornate-panel"
+                  role="menu"
+                  aria-label="Game Options Menu"
+                >
+                  {optionsMenuItems.map((item, idx) => (
+                    <div key={item.id}>
+                      {item.dividerBefore && <div className="hud-bottom-menu-divider" />}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`hud-bottom-menu-item ${item.accent ? 'accent' : ''} ${
+                          isGamepad && idx === menuFocusIdx ? 'focused' : ''
+                        }`}
+                        onMouseEnter={() => setMenuFocusIdx(idx)}
+                        onClick={() => {
+                          if (!item.keepOpen) onSetOptionsMenuOpen(false);
+                          item.action();
+                        }}
+                      >
+                        <span>{item.label}</span>
+                        {item.meta && (
+                          <span className={`menu-item-meta ${item.metaTone ?? ''}`}>
+                            {item.meta}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                  <div className="hud-bottom-menu-divider" />
+                  <div className="hud-menu-zoom-row" aria-label="Camera Zoom">
+                    <span className="hud-menu-zoom-label">Zoom</span>
+                    <div className="hud-menu-zoom-controls">
+                      <button
+                        type="button"
+                        className="hud-menu-zoom-btn"
+                        onClick={onZoomOut}
+                        disabled={cameraZoom <= MIN_CAMERA_ZOOM}
+                        title={isGamepad ? 'Zoom Out (D-Pad Down)' : 'Zoom Out (Scroll Down / -)'}
+                      >
+                        −
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-menu-zoom-pct"
+                        onClick={onResetZoom}
+                        title="Reset Zoom to 100% (0)"
+                      >
+                        {Math.round(cameraZoom * 100)}%
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-menu-zoom-btn"
+                        onClick={onZoomIn}
+                        disabled={cameraZoom >= MAX_CAMERA_ZOOM}
+                        title={isGamepad ? 'Zoom In (D-Pad Up)' : 'Zoom In (Scroll Up / +)'}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null
+            }
+            onToggleCollapse={onToggleDockCollapsed}
+            onSetCollapsed={onSetDockCollapsed}
+            onSetControllerFocused={onSetDockControllerFocused}
+            onSetConfirmDialogOpen={onSetConfirmDialogOpen}
+            onEquip={onEquip}
+            onUnequip={onUnequip}
+            onSalvage={onSalvage}
+            onCraft={onCraft}
+          />
       )}
 
       {/* Havenbrook Notice Board Modal */}

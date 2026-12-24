@@ -28,6 +28,9 @@ export type DockTab = 'backpack' | 'gear';
 
 interface RightDockProps {
   snapshot: UiSnapshot;
+  optionsMenuRef?: React.RefObject<HTMLDivElement | null>;
+  optionsButton?: React.ReactNode;
+  optionsPopover?: React.ReactNode;
   onToggleCollapse: () => void;
   onSetCollapsed: (collapsed: boolean) => void;
   onSetControllerFocused: (focused: boolean) => void;
@@ -70,6 +73,9 @@ function enhancementGlowStyle(level: number): React.CSSProperties | undefined {
 
 export function RightDock({
   snapshot,
+  optionsMenuRef,
+  optionsButton,
+  optionsPopover,
   onToggleCollapse,
   onSetCollapsed,
   onSetControllerFocused,
@@ -399,11 +405,13 @@ export function RightDock({
   return (
     <>
       <div
+        ref={optionsMenuRef}
         className={`right-dock-anchor ${snapshot.dockCollapsed ? 'is-collapsed' : ''}`}
         onMouseDown={stopCanvasPropagation}
         onWheel={stopCanvasPropagation}
         onContextMenu={(e) => e.preventDefault()}
       >
+        {optionsPopover}
         {/* Left-Anchored PoE-Style Floating Item (with Side-by-Side Equipped Comparison) or Currency Tooltip */}
         {!snapshot.dockCollapsed && (focusedItemInfo || focusedCurrency) && (
           <div className="right-dock-tooltip-slot">
@@ -504,6 +512,8 @@ export function RightDock({
               </span>
               <span>Gear</span>
             </button>
+
+            {optionsButton}
 
             <button
               type="button"
