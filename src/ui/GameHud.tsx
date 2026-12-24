@@ -155,6 +155,7 @@ export function GameHud({
     snapshot.showNoticeBoard ||
     Boolean(snapshot.activeInspectable) ||
     Boolean(snapshot.activeNpc);
+  const touchControlsVisible = showTouchControls && !anyModalOpen && snapshot.dockCollapsed;
   const hpPct = Math.max(0, Math.min(100, (snapshot.playerHp / snapshot.playerMaxHp) * 100));
   const target = snapshot.focusedEnemy;
 
@@ -565,8 +566,20 @@ export function GameHud({
         </div>
       )}
 
-      {/* Top-Center XP Bar & Compact Stylized Enemy Target Frame */}
+      {/* Top-Center Player HP (Touch) + XP Bar & Compact Stylized Enemy Target Frame */}
       <div className="hud-top-center">
+        {touchControlsVisible && (
+          <div className="hud-touch-hp-bar-wrap ornate-panel" aria-label="Player Health">
+            <span className="touch-hp-badge">HP</span>
+            <div className="touch-hp-track">
+              <div className="touch-hp-fill" style={{ width: `${hpPct}%` }} />
+              <span className="touch-hp-label">
+                {Math.round(snapshot.playerHp).toLocaleString()} /{' '}
+                {snapshot.playerMaxHp.toLocaleString()} ({Math.round(hpPct)}%)
+              </span>
+            </div>
+          </div>
+        )}
         <div className="hud-xp-bar-wrap ornate-panel">
           <span className="xp-level-badge">LV.{snapshot.playerLevel}</span>
           <div
@@ -962,8 +975,8 @@ export function GameHud({
         </div>
       </div>
 
-      {/* Virtual Touch Thumbstick & Action Buttons (Auto-hidden when a Gamepad is active or Off in Settings) */}
-      {showTouchControls && !anyModalOpen && <TouchControls snapshot={snapshot} />}
+      {/* Virtual Touch Thumbstick & Action Buttons (Auto-hidden when a Gamepad is active, Off in Settings, or Bag/Gear is expanded) */}
+      {touchControlsVisible && <TouchControls snapshot={snapshot} />}
 
       {/* Bottom-Center Compact SVG Skill Bar */}
       <div className="hud-bottom">

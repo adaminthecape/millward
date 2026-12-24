@@ -570,7 +570,10 @@ export class GameEngine {
     this.showNoticeBoard = false;
     this.activeInspectable = null;
     this.overworldReturnPoint = null;
-    this.dockCollapsed = false;
+    this.dockCollapsed =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
     this.dockControllerFocused = false;
     this.showWaygate = false;
     this.craftFeedback = null;
@@ -1298,6 +1301,10 @@ export class GameEngine {
       this.dockControllerFocused = false;
     }
     this.emitSnapshot();
+  }
+
+  isDockCollapsed(): boolean {
+    return this.dockCollapsed;
   }
 
   isDockControllerFocused(): boolean {

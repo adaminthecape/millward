@@ -119,6 +119,18 @@ export function App() {
 
         input.attach(canvas, (cx, cy) => renderer.screenToTile(cx, cy));
 
+        const coarseQuery =
+          typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+            ? window.matchMedia('(pointer: coarse)')
+            : null;
+        const isTouchHudActive = () => {
+          const touchSetting = useGameStore.getState().appSettings.touchControls;
+          return (
+            touchSetting === 'on' ||
+            (touchSetting === 'auto' && Boolean(coarseQuery?.matches) && input.getMode() !== 'gamepad')
+          );
+        };
+
         const loop = (now: number) => {
           if (disposed) return;
           const cap = useGameStore.getState().appSettings.fpsCap;
@@ -263,8 +275,12 @@ export function App() {
           ) {
             dispatchWaygateNav(nav);
           }
-        } else if (gameEngine.isDockControllerFocused() || useGameStore.getState().confirmDialogOpen) {
-          // Pause gameplay movement/combat while controller focuses the dock or a ConfirmDialog is open
+        } else if (
+          gameEngine.isDockControllerFocused() ||
+          useGameStore.getState().confirmDialogOpen ||
+          (isTouchHudActive() && !gameEngine.isDockCollapsed())
+        ) {
+          // Pause gameplay movement/combat while controller focuses the dock, a ConfirmDialog is open, or touch bag/gear is expanded
           const nav = input.pollMenuNav(dt);
           const pads = navigator.getGamepads ? navigator.getGamepads() : [];
           const activePad = Array.from(pads).find((p) => p && p.connected) ?? null;
