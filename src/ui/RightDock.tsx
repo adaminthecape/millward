@@ -231,6 +231,7 @@ export function RightDock({
 
       // Y: Quick jump between Currency Pouch and active tab
       if (ev.actionY) {
+        if (tab === 'stats') return;
         setPadFocus(
           cur.section === 'currency'
             ? { section: tab, index: 0 }
@@ -600,7 +601,7 @@ export function RightDock({
               )}
 
               {/* Tab Panel: Backpack (4x6 OSRS Grid + Quick Salvage Mode Toggle) */}
-              {activeTab === 'backpack' ? (
+              {activeTab === 'backpack' && (
                 <div className="dock-tab-panel" role="tabpanel" aria-label="Backpack">
                   <div className="dock-bag-toolbar">
                     <span className="dock-bag-status">
@@ -688,8 +689,10 @@ export function RightDock({
                     })}
                   </div>
                 </div>
-              ) : (
-                /* Tab Panel: Worn Gear (Paper-Doll + Stats) */
+              )}
+
+              {/* Tab Panel: Worn Gear (Paper-Doll + Stats) */}
+              {activeTab === 'gear' && (
                 <div className="dock-tab-panel" role="tabpanel" aria-label="Worn Gear">
                   <div className="dock-paper-doll-grid">
                     {renderPaperDollSlot('leftHand', 'slot-left-hand')}
@@ -851,8 +854,10 @@ export function RightDock({
                 </div>
               )}
 
-              {/* Dedicated Icon-Centric Currency Pouch (scalable for future currencies) */}
-              <div className="dock-currency-section">
+              {/* Dedicated Icon-Centric Currency Pouch & Item Action Hints (Bag / Gear tabs only) */}
+              {activeTab !== 'stats' && (
+                <>
+                  <div className="dock-currency-section">
                 <div className="dock-currency-header-slot">
                   <div
                     className={`inv-section-title ${
@@ -930,7 +935,9 @@ export function RightDock({
                     <kbd>Tap</kbd> Inspect · <kbd>2× Tap</kbd> Equip/Unequip · <kbd>RMB</kbd> Salvage
                   </>
                 )}
-              </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </aside>
