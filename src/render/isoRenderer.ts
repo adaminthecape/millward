@@ -135,6 +135,7 @@ export class IsoRenderer {
   private playerGearSignature: string | null = null;
   private enemyNodes = new Map<number, EnemyVisualNode>();
   private chestNodes = new Map<number, Graphics>();
+  private chestLabels = new Map<number, { container: Container; bg: Graphics; label: Text }>();
   private shrineNodes = new Map<number, Graphics>();
   private obeliskNodes = new Map<number, Graphics>();
   private resourceGraphicsNodes = new Map<number, Graphics>();
@@ -308,6 +309,11 @@ export class IsoRenderer {
     }
     this.enemyNodes.clear();
     this.chestNodes.clear();
+    for (const [, cl] of this.chestLabels) {
+      this.textLayer.removeChild(cl.container);
+      cl.container.destroy({ children: true });
+    }
+    this.chestLabels.clear();
     this.shrineNodes.clear();
     this.obeliskNodes.clear();
     this.resourceGraphicsNodes.clear();
@@ -1358,8 +1364,12 @@ export class IsoRenderer {
       }
     }
 
-    // Sync treasure chests (viewport-culled)
+    // Sync treasure chests (viewport-culled) + hover/proximity labels & pointer cursor
+    if (this.app.canvas) {
+      this.app.canvas.style.cursor = engine.hoveredChestId !== null ? 'pointer' : 'default';
+    }
     const activeChestIds = new Set<number>();
+    const activeChestLabelIds = new Set<number>();
     for (const chest of engine.chests) {
       activeChestIds.add(chest.id);
       const cIso = tileToIso(chest.pos.x, chest.pos.y);
@@ -1375,16 +1385,67 @@ export class IsoRenderer {
         this.entityLayer.addChild(g);
         this.chestNodes.set(chest.id, g);
       }
+      const isHovered = !chest.opened && engine.hoveredChestId === chest.id;
       g.visible = true;
-      g.position.set(cIso.x, cIso.y - 6);
+      g.position.set(cIso.x, cIso.y - 4);
       g.zIndex = isoDepth(chest.pos.x, chest.pos.y, 6);
-      this.drawChest(g, chest);
+      this.drawChest(g, chest, isHovered);
+
+      // Show a crisp floating nameplate on unopened chests when hovered or nearby
+      const playerDist = Math.hypot(
+        chest.pos.x - engine.player.pos.x,
+        chest.pos.y - engine.player.pos.y,
+      );
+      if (!chest.opened && (isHovered || playerDist < 4.5)) {
+        activeChestLabelIds.add(chest.id);
+        let node = this.chestLabels.get(chest.id);
+        if (!node) {
+          const container = new Container();
+          const bg = new Graphics();
+          const isOrnate = chest.tier === 'ornate';
+          const label = new Text({
+            text: isOrnate ? 'ORNATE CACHE' : 'TREASURE CHEST',
+            style: {
+              fontFamily: 'Cinzel, Georgia, serif',
+              fontSize: 10.5,
+              fontWeight: '700',
+              fill: isOrnate ? '#fef08a' : '#f5d08a',
+            },
+          });
+          label.anchor.set(0.5);
+          container.addChild(bg, label);
+          this.textLayer.addChild(container);
+          node = { container, bg, label };
+          this.chestLabels.set(chest.id, node);
+        }
+        const padX = 8;
+        const w = Math.max(88, node.label.width + padX * 2);
+        const h = 19;
+        const isOrnate = chest.tier === 'ornate';
+        node.bg.clear();
+        node.bg
+          .roundRect(-w / 2, -h / 2, w, h, 4)
+          .fill({ color: isHovered ? 0x1c1509 : 0x0b0c10, alpha: isHovered ? 0.94 : 0.82 })
+          .stroke({
+            color: isHovered ? 0xfef08a : isOrnate ? 0xfacc15 : 0xc08457,
+            width: isHovered ? 1.8 : 1.2,
+          });
+        node.container.position.set(cIso.x, cIso.y - 52);
+        node.container.visible = true;
+      }
     }
     for (const [id, g] of this.chestNodes) {
       if (!activeChestIds.has(id)) {
         this.entityLayer.removeChild(g);
         g.destroy();
         this.chestNodes.delete(id);
+      }
+    }
+    for (const [id, node] of this.chestLabels) {
+      if (!activeChestLabelIds.has(id)) {
+        this.textLayer.removeChild(node.container);
+        node.container.destroy({ children: true });
+        this.chestLabels.delete(id);
       }
     }
 
@@ -1708,12 +1769,44 @@ export class IsoRenderer {
       }
     } else {
       const portalIso = tileToIso(engine.map.exitTile.x + 0.5, engine.map.exitTile.y + 0.5);
-      const pulse = 0.75 + Math.sin(this.elapsed * 3.5) * 0.25;
-      const portalColor = this.activePalette.portalGlow;
-      this.portalGlow
-        .ellipse(portalIso.x, portalIso.y - 10, 20 * pulse, 10 * pulse)
-        .fill({ color: portalColor, alpha: 0.3 })
-        .stroke({ color: 0xf8fafc, width: 2, alpha: 0.85 });
+      const portalStatus = engine.getPortalStatus();
+      const pulse = 0.78 + Math.sin(this.elapsed * 3.5) * 0.22;
+      if (portalStatus.locked && portalStatus.stabilizeProgress <= 0) {
+        // Sealed exit portal (boss alive or nearby enemies)
+        this.portalGlow
+          .ellipse(portalIso.x, portalIso.y - 10, 22 * pulse, 11 * pulse)
+          .fill({ color: 0xef4444, alpha: 0.16 })
+          .stroke({ color: 0xfca5a5, width: 1.8, alpha: 0.65 });
+        this.portalGlow
+          .moveTo(portalIso.x - 8, portalIso.y - 14)
+          .lineTo(portalIso.x + 8, portalIso.y - 6)
+          .moveTo(portalIso.x + 8, portalIso.y - 14)
+          .lineTo(portalIso.x - 8, portalIso.y - 6)
+          .stroke({ color: 0xf87171, width: 2, alpha: 0.75 });
+      } else if (portalStatus.locked && portalStatus.stabilizeProgress > 0) {
+        // Stabilizing countdown ring (grace period before portal can be entered)
+        const p = portalStatus.stabilizeProgress;
+        this.portalGlow
+          .ellipse(portalIso.x, portalIso.y - 10, 22, 11)
+          .fill({ color: 0xf59e0b, alpha: 0.18 + p * 0.14 })
+          .stroke({ color: 0xfde68a, width: 1.6, alpha: 0.75 });
+        const startA = -Math.PI / 2;
+        const endA = startA + Math.PI * 2 * p;
+        this.portalGlow
+          .arc(portalIso.x, portalIso.y - 10, 16, startA, endA)
+          .stroke({ color: 0x38bdf8, width: 3, alpha: 0.95 });
+      } else {
+        // Unlocked & Ready Exit Portal beacon
+        const portalColor = this.activePalette.portalGlow;
+        this.portalGlow
+          .ellipse(portalIso.x, portalIso.y - 10, 28 * pulse, 14 * pulse)
+          .fill({ color: portalColor, alpha: 0.16 })
+          .stroke({ color: portalColor, width: 1.5, alpha: 0.6 });
+        this.portalGlow
+          .ellipse(portalIso.x, portalIso.y - 10, 20 * pulse, 10 * pulse)
+          .fill({ color: portalColor, alpha: 0.34 })
+          .stroke({ color: 0xf8fafc, width: 2, alpha: 0.9 });
+      }
     }
 
     // Ground telegraphs (enemy slams/novas) & player AoE zones
@@ -2051,33 +2144,104 @@ export class IsoRenderer {
     }
   }
 
-  private drawChest(g: Graphics, chest: ChestState): void {
+  private drawChest(g: Graphics, chest: ChestState, isHovered: boolean): void {
     g.clear();
     const isOrnate = chest.tier === 'ornate';
-    const trim = isOrnate ? 0xfacc15 : 0xc08457;
-    const body = chest.opened ? 0x262220 : isOrnate ? 0x5c3a16 : 0x472d18;
+    const trim = isHovered
+      ? 0xfef08a
+      : isOrnate
+        ? 0xfacc15
+        : 0xd99b52;
+    const metalBand = chest.opened ? 0x3b3532 : isOrnate ? 0xeab308 : 0x78716c;
+    const woodFront = chest.opened ? 0x2b2420 : isOrnate ? 0x6b3818 : 0x613c1f;
+    const woodSide = chest.opened ? 0x211b18 : isOrnate ? 0x4a2510 : 0x452914;
+    const lidTop = chest.opened ? 0x26201c : isOrnate ? 0x7c431d : 0x704725;
+    const outline = isHovered ? 0xfef08a : 0x140f0a;
 
-    // Ground shadow
-    g.ellipse(0, 3, 15, 7.5).fill({ color: 0x000000, alpha: 0.45 });
+    // Ground drop shadow
+    g.ellipse(0, 5, 25, 12.5).fill({ color: 0x000000, alpha: 0.48 });
 
-    // Golden aura on unopened chests
+    // Unopened aura ring + subtle vertical beacon beam so chests stand out clearly
     if (!chest.opened) {
-      const pulse = 0.85 + Math.sin(this.elapsed * 4 + chest.id) * 0.15;
-      g.ellipse(0, 1, 19 * pulse, 9.5 * pulse)
-        .fill({ color: trim, alpha: isOrnate ? 0.18 : 0.1 })
-        .stroke({ color: trim, width: 1.5, alpha: 0.75 });
+      const pulse = 0.88 + Math.sin(this.elapsed * 3.8 + chest.id) * 0.12;
+      const beamAlpha = isHovered ? 0.2 : isOrnate ? 0.14 : 0.08;
+      g.poly([-14, -6, 14, -6, 20, -56, -20, -56]).fill({ color: trim, alpha: beamAlpha });
+
+      g.ellipse(0, 3, (isHovered ? 33 : 29) * pulse, (isHovered ? 16.5 : 14.5) * pulse)
+        .fill({ color: trim, alpha: isHovered ? 0.26 : isOrnate ? 0.2 : 0.13 })
+        .stroke({
+          color: trim,
+          width: isHovered ? 2.4 : 1.7,
+          alpha: isHovered ? 0.98 : 0.82,
+        });
     }
 
-    // Isometric chest base
-    g.poly([-12, -4, 0, 2, 12, -4, 12, -14, 0, -8, -12, -14])
-      .fill(body)
-      .stroke({ color: trim, width: 1.8 });
+    // Isometric wooden chest base: left (front-facing) face & right (side) face
+    g.poly([-20, -2, -2, 8, -2, -11, -20, -21])
+      .fill(woodFront)
+      .stroke({ color: outline, width: isHovered ? 2.0 : 1.6 });
+    g.poly([-2, 8, 20, -2, 20, -21, -2, -11])
+      .fill(woodSide)
+      .stroke({ color: outline, width: isHovered ? 2.0 : 1.6 });
 
-    // Lid (raised slightly if opened)
-    const lidOffset = chest.opened ? -6 : 0;
-    g.poly([-12, -14 + lidOffset, 0, -20 + lidOffset, 12, -14 + lidOffset, 0, -8 + lidOffset])
-      .fill(chest.opened ? 0x1a1715 : trim)
-      .stroke({ color: 0x1c140d, width: 1.2 });
+    // Wood plank horizontal grooves
+    g.moveTo(-20, -11).lineTo(-2, -1).lineTo(20, -11).stroke({ color: 0x1b120b, width: 1, alpha: 0.55 });
+
+    // Iron / Gold corner & vertical reinforcing bands on body
+    g.poly([-20, -2, -15, 1, -15, -18, -20, -21]).fill(metalBand);
+    g.poly([-6, 6, -2, 8, -2, -11, -6, -13]).fill(metalBand);
+    g.poly([15, 0, 20, -2, 20, -21, 15, -19]).fill(metalBand);
+    // Bottom metal rim
+    g.moveTo(-20, -2).lineTo(-2, 8).lineTo(20, -2).stroke({ color: metalBand, width: 2.2 });
+
+    if (chest.opened) {
+      // Dark open chest interior cavity
+      g.poly([-18, -21, 0, -29, 18, -21, -2, -11])
+        .fill(0x120e0c)
+        .stroke({ color: 0x3b3532, width: 1.2 });
+      // Hinged arched lid swung open behind the chest
+      g.poly([-19, -22, -23, -36, -5, -44, 15, -35, 19, -22, 0, -29])
+        .fill(lidTop)
+        .stroke({ color: 0x140f0a, width: 1.6 });
+    } else {
+      // Rounded / domed barrel lid (distinctly chest-shaped, not a flat cube!)
+      // Front-left arched slope
+      g.poly([-21, -20, -16, -29, 2, -20, -2, -11])
+        .fill(lidTop)
+        .stroke({ color: outline, width: 1.5 });
+      // Crown of the arched lid
+      g.poly([-16, -29, 5, -36, 20, -28, 2, -20])
+        .fill(isOrnate ? 0x925224 : 0x82542c)
+        .stroke({ color: outline, width: 1.5 });
+      // Right arched end-cap
+      g.poly([-2, -11, 2, -20, 20, -28, 21, -20])
+        .fill(woodSide)
+        .stroke({ color: outline, width: 1.5 });
+
+      // Metal straps curving over the domed lid
+      g.poly([-17, -18, -13, -27, -9, -25, -13, -16]).fill(metalBand);
+      g.poly([-13, -27, 8, -34, 12, -32, -9, -25]).fill(metalBand);
+      g.poly([0, -10, 4, -19, 8, -17, 4, -8]).fill(metalBand);
+
+      // Ornate gold/brass trim along lid lip
+      g.moveTo(-21, -20).lineTo(-2, -11).lineTo(21, -20).stroke({ color: trim, width: 2.2 });
+
+      // Prominent front brass/gold lockplate & keyhole clasp
+      g.poly([-14, -15, -7, -11, -7, -2, -14, -6])
+        .fill(isOrnate ? 0xfacc15 : 0xeab308)
+        .stroke({ color: 0x1c140d, width: 1.2 });
+      // Keyhole dot (or ruby gem on ornate chests)
+      g.circle(-10.5, -8.5, 1.8).fill(isOrnate ? 0xef4444 : 0x1c140d);
+
+      // Subtle rising golden sparkles on unopened chests
+      for (let i = 0; i < 2; i++) {
+        const phase = (this.elapsed * 0.9 + chest.id * 0.7 + i * 0.5) % 1;
+        const sx = (i === 0 ? -9 : 8) + Math.sin(this.elapsed * 2.5 + i * 3) * 3;
+        const sy = -22 - phase * 24;
+        const sa = Math.sin(phase * Math.PI) * (isHovered ? 0.95 : 0.75);
+        g.circle(sx, sy, isOrnate ? 2.2 : 1.7).fill({ color: 0xfef08a, alpha: sa });
+      }
+    }
   }
 
   private drawShrine(g: Graphics, shrine: ShrineState): void {

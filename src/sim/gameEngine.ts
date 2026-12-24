@@ -165,6 +165,10 @@ export class GameEngine {
   enemies: EnemyState[] = [];
   enemiesTotal = 0;
   chests: ChestState[] = [];
+  hoveredChestId: number | null = null;
+  private pendingChestId: number | null = null;
+  private portalUnlockTimer = 0;
+  private portalHoldTimer = 0;
   shrines: ShrineState[] = [];
   obelisks: ObeliskState[] = [];
   resourceNodes: ResourceNodeState[] = [];
@@ -1125,7 +1129,7 @@ export class GameEngine {
   }
 
   advanceToNextMap(): void {
-    if (this.isBossAlive()) return;
+    if (!this.isPortalReady()) return;
     this.recordMapCompletion();
 
     if (this.map.mode === 'campaign') {
@@ -1162,7 +1166,7 @@ export class GameEngine {
   }
 
   completeAndReturnToSanctuary(): void {
-    if (this.isBossAlive() || !this.isNearPortal()) return;
+    if (!this.isPortalReady() || !this.isNearPortal()) return;
     this.recordMapCompletion();
     sfx.playPortal();
     this.returnAfterDungeon();
@@ -1660,18 +1664,70 @@ export class GameEngine {
         }
       }
 
+      // Update hovered chest for renderer cursor/highlight feedback
+      this.hoveredChestId = intent.mouseWorldPos
+        ? (this.findChestAtWorldPos(intent.mouseWorldPos)?.id ?? null)
+        : null;
+
+      // Update end-of-area exit portal stabilization timer
+      if (this.map.mode !== 'sanctuary' && this.map.mode !== 'overworld') {
+        if (this.isBossAlive() || this.hasEnemiesNearPortal()) {
+          this.portalUnlockTimer = 2.5;
+          this.portalHoldTimer = 0;
+        } else if (this.portalUnlockTimer > 0) {
+          this.portalUnlockTimer = Math.max(0, this.portalUnlockTimer - clampedDt);
+        }
+      } else {
+        this.portalUnlockTimer = 0;
+        this.portalHoldTimer = 0;
+      }
+
       // Optional secondary action at unlocked portal in continuous tracks: complete & return to Sanctuary
       if (
         intent.returnToSanctuaryPressed &&
         this.isNearPortal() &&
-        !this.isBossAlive() &&
+        this.isPortalReady() &&
         this.isContinuousProgressionMap()
       ) {
         this.completeAndReturnToSanctuary();
         return;
       }
 
-      // Interact: Sanctuary stations -> NPCs -> Overworld dungeon entrances -> Shrines -> Obelisks -> Waypoint -> ground loot -> chest -> NW portal
+      // Deliberate Exit Portal entry: press G (KB) or Hold F (KB) / Hold A (Gamepad) once unlocked & stabilized
+      const hasHigherPriorityInteractable = Boolean(
+        this.findNearestStation(2.6) ||
+          this.findNearestNpc(2.6) ||
+          this.findNearestDungeonEntrance(2.6) ||
+          this.findNearestUnusedShrine(2.6) ||
+          this.findNearestIdleObelisk(2.8) ||
+          this.isNearWaypoint(2.8) ||
+          this.findNearestReadyResourceNode(2.8) ||
+          this.findNearestInspectable(2.8) ||
+          this.findNearestLoot(2.4) ||
+          this.findNearestUnopenedChest(2.6),
+      );
+      if (this.isNearPortal() && this.isPortalReady() && !hasHigherPriorityInteractable) {
+        if (intent.portalEnterPressed) {
+          this.portalHoldTimer = 0;
+          this.advanceToNextMap();
+          return;
+        }
+        if (intent.interactHeld) {
+          this.portalHoldTimer += clampedDt;
+          if (this.portalHoldTimer >= 0.65) {
+            this.portalHoldTimer = 0;
+            this.advanceToNextMap();
+            return;
+          }
+        } else {
+          this.portalHoldTimer = 0;
+        }
+      } else {
+        this.portalHoldTimer = 0;
+      }
+
+      // Interact: Sanctuary stations -> NPCs -> Overworld dungeon entrances -> Shrines -> Obelisks -> Waypoint -> ground loot -> chest
+      // (End-of-area Exit Portals deliberately require G or Hold F/A once stabilized so tapping F never exits accidentally)
       if (intent.interactPressed) {
         const station = this.findNearestStation(2.6);
         if (station) {
@@ -1718,12 +1774,10 @@ export class GameEngine {
         if (nearLoot) {
           this.pickupLootById(nearLoot.id);
         } else {
-          const chest = this.findNearestUnopenedChest(2.0);
+          const chest = this.findNearestUnopenedChest(2.6);
           if (chest) {
+            this.pendingChestId = null;
             this.openChest(chest);
-          } else if (this.isNearPortal()) {
-            this.advanceToNextMap();
-            return;
           }
         }
       }
@@ -1828,27 +1882,34 @@ export class GameEngine {
             Math.hypot(l.pos.x - this.player.pos.x, l.pos.y - this.player.pos.y) < 3.0,
         );
         if (clickedLoot) {
+          this.pendingChestId = null;
           this.pickupLootById(clickedLoot.id);
         } else {
-          const clickedChest = this.chests.find(
-            (c) =>
-              !c.opened &&
-              Math.hypot(c.pos.x - intent.clickMoveWorldPos!.x, c.pos.y - intent.clickMoveWorldPos!.y) <
-                1.0 &&
-              Math.hypot(c.pos.x - this.player.pos.x, c.pos.y - this.player.pos.y) < 2.4,
-          );
+          const clickedChest = this.findChestAtWorldPos(intent.clickMoveWorldPos);
           if (clickedChest) {
-            this.openChest(clickedChest);
-          } else if (
-            this.isNearPortal() &&
-            Math.hypot(
-              this.map.exitTile.x + 0.5 - intent.clickMoveWorldPos.x,
-              this.map.exitTile.y + 0.5 - intent.clickMoveWorldPos.y,
-            ) < 1.2
-          ) {
-            this.advanceToNextMap();
+            const distToChest = Math.hypot(
+              clickedChest.pos.x - this.player.pos.x,
+              clickedChest.pos.y - this.player.pos.y,
+            );
+            if (distToChest <= 3.0) {
+              this.pendingChestId = null;
+              this.openChest(clickedChest);
+              return;
+            }
+            // Walk directly to the clicked chest and auto-open on arrival
+            this.pendingChestId = clickedChest.id;
+            const pathToChest = findPath(this.map, this.player.pos, clickedChest.pos);
+            if (pathToChest.length > 0) {
+              this.player.path = pathToChest;
+              this.player.clickTarget = pathToChest[pathToChest.length - 1];
+            }
+            this.clickRipplePos = { ...clickedChest.pos };
+            this.clickRippleAge = 0;
             return;
           }
+          // Clicking anywhere else cancels any pending walk-to-chest action
+          // Note: End-of-area Exit Portals are intentionally NOT clickable with left-click
+          this.pendingChestId = null;
         }
       }
 
@@ -1875,6 +1936,23 @@ export class GameEngine {
       }
 
       this.updateMovement(clampedDt, intent);
+
+      // Auto-open pending clicked chest as soon as the player walks within reach
+      if (this.pendingChestId !== null) {
+        const targetChest = this.chests.find((c) => c.id === this.pendingChestId && !c.opened);
+        if (!targetChest) {
+          this.pendingChestId = null;
+        } else if (
+          Math.hypot(targetChest.pos.x - this.player.pos.x, targetChest.pos.y - this.player.pos.y) <=
+          2.8
+        ) {
+          this.pendingChestId = null;
+          this.player.path = [];
+          this.player.clickTarget = null;
+          this.openChest(targetChest);
+        }
+      }
+
       this.revealFogAround(this.player.pos, 8.0);
       this.updateActiveBuffs(clampedDt);
       this.updateGathering(clampedDt);
@@ -1915,6 +1993,7 @@ export class GameEngine {
     }
     this.player.path = [];
     this.player.clickTarget = null;
+    this.pendingChestId = null;
   }
 
   private updateProjectiles(dt: number): void {
@@ -2198,7 +2277,19 @@ export class GameEngine {
       if (this.currentMapRun) {
         this.currentMapRun.killsByTier[enemy.tier] += 1;
         this.currentMapRun.xpGained += gainedXp;
-        if (isBoss) this.currentMapRun.bossDefeated = true;
+        if (isBoss) {
+          this.currentMapRun.bossDefeated = true;
+          this.portalUnlockTimer = 2.5;
+          this.floatingTexts.push({
+            id: this.allocateId(),
+            pos: { x: enemy.pos.x, y: enemy.pos.y - 0.6 },
+            text: 'Portal Unsealing...',
+            color: '#7dd3fc',
+            age: 0,
+            maxAge: 2.0,
+            scale: 1.2,
+          });
+        }
       }
       this.recordOnboardingKill();
       this.recordQuestKill(enemy);
@@ -2329,6 +2420,7 @@ export class GameEngine {
     if (stickMag > 0.01) {
       this.player.path = [];
       this.player.clickTarget = null;
+      this.pendingChestId = null;
 
       const vx = intent.moveVector.x * effectiveSpeed;
       const vy = intent.moveVector.y * effectiveSpeed;
@@ -2922,6 +3014,71 @@ export class GameEngine {
     }
   }
 
+  private findChestAtWorldPos(worldPos: Vec2): ChestState | null {
+    let best: ChestState | null = null;
+    let bestDist = Infinity;
+    for (const c of this.chests) {
+      if (c.opened) continue;
+      // Check both tile footprint center and slightly NW-shifted visual body center (isometric height)
+      const dFoot = Math.hypot(c.pos.x - worldPos.x, c.pos.y - worldPos.y);
+      const dBody = Math.hypot(c.pos.x - 0.25 - worldPos.x, c.pos.y - 0.25 - worldPos.y);
+      const d = Math.min(dFoot, dBody);
+      if (d < 1.65 && d < bestDist) {
+        bestDist = d;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  private hasEnemiesNearPortal(): boolean {
+    if (this.map.mode === 'sanctuary' || this.map.mode === 'overworld') return false;
+    const px = this.map.exitTile.x + 0.5;
+    const py = this.map.exitTile.y + 0.5;
+    return this.enemies.some((e) => e.hp > 0 && Math.hypot(e.pos.x - px, e.pos.y - py) < 6.5);
+  }
+
+  getPortalStatus(): {
+    locked: boolean;
+    reason: string | null;
+    stabilizeRemaining: number;
+    stabilizeProgress: number;
+  } {
+    if (this.map.mode === 'sanctuary' || this.map.mode === 'overworld') {
+      return { locked: false, reason: null, stabilizeRemaining: 0, stabilizeProgress: 1 };
+    }
+    const activeBoss = this.getActiveBoss();
+    if (activeBoss) {
+      return {
+        locked: true,
+        reason: `Defeat ${activeBoss.name} to unlock Portal`,
+        stabilizeRemaining: this.portalUnlockTimer,
+        stabilizeProgress: 0,
+      };
+    }
+    if (this.hasEnemiesNearPortal()) {
+      return {
+        locked: true,
+        reason: 'Clear nearby enemies to unseal Portal',
+        stabilizeRemaining: this.portalUnlockTimer,
+        stabilizeProgress: 0,
+      };
+    }
+    if (this.portalUnlockTimer > 0) {
+      return {
+        locked: true,
+        reason: `Portal stabilizing... ${this.portalUnlockTimer.toFixed(1)}s`,
+        stabilizeRemaining: this.portalUnlockTimer,
+        stabilizeProgress: Math.max(0, Math.min(1, 1 - this.portalUnlockTimer / 2.5)),
+      };
+    }
+    return { locked: false, reason: null, stabilizeRemaining: 0, stabilizeProgress: 1 };
+  }
+
+  isPortalReady(): boolean {
+    return !this.getPortalStatus().locked;
+  }
+
   private isNearPortal(): boolean {
     if (this.map.mode === 'sanctuary' || this.map.mode === 'overworld') return false;
     const portalDist = Math.hypot(
@@ -2977,6 +3134,11 @@ export class GameEngine {
   }
 
   private initMapPois(): void {
+    this.hoveredChestId = null;
+    this.pendingChestId = null;
+    this.portalHoldTimer = 0;
+    this.portalUnlockTimer =
+      this.map.mode === 'sanctuary' || this.map.mode === 'overworld' ? 0 : 2.5;
     this.shrines = (this.map.shrines ?? []).map((s) => ({
       id: this.allocateId(),
       kind: s.kind,
@@ -3950,6 +4112,7 @@ export class GameEngine {
     const activeBoss = this.getActiveBoss();
     const nearStation = this.findNearestStation(2.6);
     const portalInfo = this.getPortalActionInfo();
+    const portalStatus = this.getPortalStatus();
 
     return {
       screen: this.screen,
@@ -4049,7 +4212,10 @@ export class GameEngine {
       nearPortal: this.isNearPortal(),
       portalLabel: portalInfo.label,
       portalAllowsSanctuaryReturn: portalInfo.allowsSanctuaryReturn,
-      nearChest: Boolean(this.findNearestUnopenedChest(2.0)),
+      portalLockReason: portalStatus.reason,
+      portalStabilizeRemaining: portalStatus.stabilizeRemaining,
+      portalHoldProgress: Math.max(0, Math.min(1, this.portalHoldTimer / 0.65)),
+      nearChest: Boolean(this.findNearestUnopenedChest(2.6)),
       nearLootLabel,
       mapIndex: this.map.mapIndex,
       descentDepth: this.map.descentDepth ?? null,

@@ -186,6 +186,8 @@ export class InputManager {
     };
 
     let interactPressed = this.keysJustPressed.has('KeyF');
+    let interactHeld = this.keysDown.has('KeyF');
+    const portalEnterPressed = this.keysJustPressed.has('KeyG');
     let returnToSanctuaryPressed = this.keysJustPressed.has('KeyT');
     let toggleInventoryPressed =
       this.keysJustPressed.has('KeyI') || this.keysJustPressed.has('Tab');
@@ -232,6 +234,9 @@ export class InputManager {
       if (this.isPadButtonJustPressed(pad, 0)) {
         interactPressed = true;
       }
+      if (Boolean(pad.buttons[0]?.pressed)) {
+        interactHeld = true;
+      }
       if (this.isPadButtonJustPressed(pad, 4)) {
         returnToSanctuaryPressed = true;
       }
@@ -271,6 +276,8 @@ export class InputManager {
       standStill,
       skillsPressed,
       interactPressed,
+      interactHeld,
+      portalEnterPressed,
       returnToSanctuaryPressed,
       toggleInventoryPressed,
       toggleMinimapPressed,

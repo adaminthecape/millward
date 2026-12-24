@@ -217,7 +217,7 @@ export function GameHud({
               type="button"
               className="hud-small-btn"
               onClick={
-                snapshot.nearPortal && !snapshot.bossAlive
+                snapshot.nearPortal && !snapshot.portalLockReason
                   ? onCompleteAndReturnToSanctuary
                   : onEnterSanctuary
               }
@@ -414,53 +414,76 @@ export function GameHud({
           snapshot.nearInspectable ||
           snapshot.nearLootLabel ||
           snapshot.nearChest ||
-          snapshot.nearPortal) && (
-          <div className="hud-portal-prompt">
-            <span className="prompt-key">{isGamepad ? 'A' : 'F'}</span>
-            <span>
-              {snapshot.nearStation
-                ? `Use ${snapshot.nearStation.name} (${snapshot.nearStation.subtitle})`
-                : snapshot.nearNpc
-                  ? `Talk to ${snapshot.nearNpc.name} (${snapshot.nearNpc.title})`
-                  : snapshot.nearDungeonEntrance
-                    ? `Enter ${snapshot.nearDungeonEntrance.name} (${snapshot.nearDungeonEntrance.subtitle})`
-                    : snapshot.nearShrine
-                      ? `Claim ${snapshot.nearShrine.name} (or click)`
-                      : snapshot.nearObelisk
-                        ? 'Activate Cursed Obelisk (Ambush Event · Rare Loot)'
-                        : snapshot.nearWaypoint
-                          ? `Open Waypoint Map · ${snapshot.nearWaypoint.name}`
-                          : snapshot.nearResourceNode
-                            ? `${
-                                snapshot.nearResourceNode.kind === 'fishing'
-                                  ? 'Fish'
-                                  : snapshot.nearResourceNode.kind === 'mining'
-                                    ? 'Mine'
-                                    : 'Forage'
-                              } ${snapshot.nearResourceNode.name} (or click)`
-                            : snapshot.nearInspectable
-                              ? `Examine ${snapshot.nearInspectable.title} (or click)`
-                              : snapshot.nearLootLabel
-                                ? `Pick up ${snapshot.nearLootLabel}`
-                                : snapshot.nearChest
-                                  ? 'Open Treasure Cache (or click)'
-                                  : snapshot.bossAlive
-                                    ? `Defeat ${snapshot.bossName ?? 'Boss'} to unlock Portal`
-                                    : snapshot.portalLabel}
-            </span>
-            {!snapshot.nearStation &&
-              !snapshot.nearNpc &&
-              !snapshot.nearDungeonEntrance &&
-              !snapshot.nearShrine &&
-              !snapshot.nearObelisk &&
-              !snapshot.nearWaypoint &&
-              !snapshot.nearResourceNode &&
-              !snapshot.nearInspectable &&
-              !snapshot.nearLootLabel &&
-              !snapshot.nearChest &&
-              snapshot.nearPortal &&
-              !snapshot.bossAlive &&
-              snapshot.portalAllowsSanctuaryReturn && (
+          snapshot.nearPortal) &&
+        (() => {
+          const isPortalPrompt =
+            !snapshot.nearStation &&
+            !snapshot.nearNpc &&
+            !snapshot.nearDungeonEntrance &&
+            !snapshot.nearShrine &&
+            !snapshot.nearObelisk &&
+            !snapshot.nearWaypoint &&
+            !snapshot.nearResourceNode &&
+            !snapshot.nearInspectable &&
+            !snapshot.nearLootLabel &&
+            !snapshot.nearChest &&
+            snapshot.nearPortal;
+          const portalLocked = isPortalPrompt && Boolean(snapshot.portalLockReason);
+          return (
+            <div className={`hud-portal-prompt ${portalLocked ? 'portal-locked' : ''}`}>
+              <span className={`prompt-key ${portalLocked ? 'locked' : ''}`}>
+                {isPortalPrompt
+                  ? portalLocked
+                    ? snapshot.portalStabilizeRemaining > 0 && !snapshot.bossAlive
+                      ? '⏳'
+                      : '🔒'
+                    : isGamepad
+                      ? 'Hold A'
+                      : 'G'
+                  : isGamepad
+                    ? 'A'
+                    : 'F'}
+              </span>
+              <span className="portal-prompt-text">
+                {snapshot.nearStation
+                  ? `Use ${snapshot.nearStation.name} (${snapshot.nearStation.subtitle})`
+                  : snapshot.nearNpc
+                    ? `Talk to ${snapshot.nearNpc.name} (${snapshot.nearNpc.title})`
+                    : snapshot.nearDungeonEntrance
+                      ? `Enter ${snapshot.nearDungeonEntrance.name} (${snapshot.nearDungeonEntrance.subtitle})`
+                      : snapshot.nearShrine
+                        ? `Claim ${snapshot.nearShrine.name} (or click)`
+                        : snapshot.nearObelisk
+                          ? 'Activate Cursed Obelisk (Ambush Event · Rare Loot)'
+                          : snapshot.nearWaypoint
+                            ? `Open Waypoint Map · ${snapshot.nearWaypoint.name}`
+                            : snapshot.nearResourceNode
+                              ? `${
+                                  snapshot.nearResourceNode.kind === 'fishing'
+                                    ? 'Fish'
+                                    : snapshot.nearResourceNode.kind === 'mining'
+                                      ? 'Mine'
+                                      : 'Forage'
+                                } ${snapshot.nearResourceNode.name} (or click)`
+                              : snapshot.nearInspectable
+                                ? `Examine ${snapshot.nearInspectable.title} (or click)`
+                                : snapshot.nearLootLabel
+                                  ? `Pick up ${snapshot.nearLootLabel}`
+                                  : snapshot.nearChest
+                                    ? 'Open Treasure Chest (or click)'
+                                    : snapshot.portalLockReason
+                                      ? snapshot.portalLockReason
+                                      : `${snapshot.portalLabel}${isGamepad ? '' : ' (or Hold F)'}`}
+                {isPortalPrompt && !portalLocked && snapshot.portalHoldProgress > 0 && (
+                  <span className="portal-hold-track">
+                    <span
+                      className="portal-hold-fill"
+                      style={{ width: `${Math.round(snapshot.portalHoldProgress * 100)}%` }}
+                    />
+                  </span>
+                )}
+              </span>
+              {isPortalPrompt && !portalLocked && snapshot.portalAllowsSanctuaryReturn && (
                 <button
                   type="button"
                   className="portal-secondary-btn"
@@ -470,8 +493,9 @@ export function GameHud({
                   <span>Return to Sanctuary</span>
                 </button>
               )}
-          </div>
-        )}
+            </div>
+          );
+        })()}
 
       {/* Active Gathering Channeling Progress Bar */}
       {snapshot.activeGather && !snapshot.playerDead && (

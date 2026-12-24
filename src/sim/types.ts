@@ -790,6 +790,8 @@ export interface InputIntent {
   standStill: boolean;
   skillsPressed: Record<SkillSlotKey, boolean>;
   interactPressed: boolean;
+  interactHeld: boolean;
+  portalEnterPressed: boolean;
   returnToSanctuaryPressed: boolean;
   toggleInventoryPressed: boolean;
   toggleMinimapPressed: boolean;
@@ -917,6 +919,9 @@ export interface UiSnapshot {
   nearPortal: boolean;
   portalLabel: string;
   portalAllowsSanctuaryReturn: boolean;
+  portalLockReason: string | null;
+  portalStabilizeRemaining: number;
+  portalHoldProgress: number;
   nearChest: boolean;
   nearLootLabel: string | null;
   mapIndex: number;
