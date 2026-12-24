@@ -733,6 +733,8 @@ export interface EnemyState {
   /** Per-enemy lateral weave bias (-1 or +1) for natural movement */
   strafeDir: number;
   animTrigger?: AnimTrigger;
+  /** Tracks triggered boss summon thresholds (0: none, 1: <=75%, 2: <=50%, 3: <=25%) */
+  bossSummonStep?: number;
 }
 
 export interface ProjectileState {

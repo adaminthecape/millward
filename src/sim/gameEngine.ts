@@ -2339,6 +2339,30 @@ export class GameEngine {
       });
     }
 
+    if (enemy.tier === 'boss' && enemy.hp > 0) {
+      const thresholds = [0.75, 0.5, 0.25];
+      let step = enemy.bossSummonStep ?? 0;
+      const hpFrac = enemy.hp / Math.max(1, enemy.maxHp);
+      let triggered = false;
+      while (step < thresholds.length && hpFrac <= thresholds[step]) {
+        step += 1;
+        triggered = true;
+        this.spawnBossAdds(enemy, step);
+      }
+      if (triggered) {
+        enemy.bossSummonStep = step;
+        this.floatingTexts.push({
+          id: this.allocateId(),
+          pos: { x: enemy.pos.x, y: enemy.pos.y - 0.5 },
+          text: 'REINFORCEMENTS!',
+          color: '#fb923c',
+          age: 0,
+          maxAge: 1.1,
+          scale: 1.2,
+        });
+      }
+    }
+
     if (enemy.hp <= 0) {
       enemy.hp = 0;
       const isBoss = enemy.tier === 'boss';
@@ -3598,6 +3622,56 @@ export class GameEngine {
       this.enemiesTotal += 1;
       obelisk.enemyIds.push(enemy.id);
       this.particles.push(...createBurstParticles(enemy.pos, 0xef4444, 10, 3.2));
+    }
+  }
+
+  private spawnBossAdds(boss: EnemyState, phase: number): void {
+    const depth = Math.max(
+      0,
+      (this.map.mode === 'descent' ? (this.map.descentDepth ?? this.map.mapIndex) : this.map.mapIndex) - 1,
+    );
+    const waystoneTier =
+      this.map.mode === 'waystone' ? (this.map.waystoneTier ?? this.map.mapIndex) : undefined;
+    const earlyTier =
+      this.map.mode === 'campaign' || this.map.mode === 'descent' ? depth + 1 : undefined;
+    const diff = computeDifficultyScaling(
+      this.difficultyMult,
+      waystoneTier,
+      earlyTier,
+      this.player.level,
+    );
+    const hpBase = this.map.mode === 'descent' ? 1.4 : this.map.mode === 'waystone' ? 1.16 : 1.11;
+    const dmgBase = this.map.mode === 'descent' ? 1.11 : this.map.mode === 'waystone' ? 1.075 : 1.055;
+    const hpScale = Math.pow(hpBase, depth) * this.map.modSummary.enemyHpMult * diff.hpMult;
+    const dmgScale = Math.pow(dmgBase, depth) * this.map.modSummary.enemyDamageMult * diff.dmgMult;
+
+    const pool: EnemyArchetype[] =
+      this.map.regionIndex === 2
+        ? ['hound', 'cultist', 'archer']
+        : this.map.regionIndex === 1
+          ? ['skitter', 'cultist', 'shambler']
+          : ['shambler', 'archer', 'skitter'];
+
+    const count = phase >= 3 ? 4 : 3;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.6;
+      const dist = 2.4 + Math.random() * 1.4;
+      let sx = boss.pos.x + Math.cos(ang) * dist;
+      let sy = boss.pos.y + Math.sin(ang) * dist;
+      if (!isCellWalkable(this.map, Math.floor(sx), Math.floor(sy))) {
+        sx = boss.pos.x;
+        sy = boss.pos.y;
+      }
+      const arch = pool[Math.floor(Math.random() * pool.length)];
+      const tier = phase >= 2 && i === 0 ? 'magic' : 'normal';
+      const add = createEnemy(arch, tier, { x: sx, y: sy });
+      add.maxHp = Math.round(add.maxHp * hpScale);
+      add.hp = add.maxHp;
+      add.damage = Math.round(add.damage * dmgScale);
+      add.alerted = true;
+      this.enemies.push(add);
+      this.enemiesTotal += 1;
+      this.particles.push(...createBurstParticles(add.pos, 0xf97316, 10, 3.2));
     }
   }
 
