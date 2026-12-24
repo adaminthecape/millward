@@ -22,6 +22,7 @@ import {
   type RunSaveData,
 } from '../storage/saveDb';
 import { ConfirmDialog } from './ConfirmDialog';
+import { BenchmarkModal } from './BenchmarkModal';
 
 type SettingsTab = 'graphics' | 'audio' | 'gameplay' | 'account';
 
@@ -49,6 +50,7 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>('graphics');
+  const [showBenchmark, setShowBenchmark] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmWipeAll, setConfirmWipeAll] = useState(false);
   const [wiping, setWiping] = useState(false);
@@ -63,7 +65,7 @@ export function SettingsModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (confirmReset || confirmWipeAll) return;
+      if (confirmReset || confirmWipeAll || showBenchmark) return;
       if (e.code === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -72,7 +74,7 @@ export function SettingsModal({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose, confirmReset, confirmWipeAll]);
+  }, [onClose, confirmReset, confirmWipeAll, showBenchmark]);
 
   const handleExportBackup = async () => {
     const stash = await loadGlobalStashFromDb();
@@ -150,6 +152,13 @@ export function SettingsModal({
                     onClick={() => onUpdateSettings(HIGH_QUALITY_GRAPHICS_PRESET)}
                   >
                     High Quality
+                  </button>
+                  <button
+                    type="button"
+                    className="hud-small-btn"
+                    onClick={() => setShowBenchmark(true)}
+                  >
+                    Run Benchmark (8s)
                   </button>
                 </div>
               </div>
@@ -668,6 +677,16 @@ export function SettingsModal({
             setWiping(true);
             void onDeleteAllData().finally(() => setWiping(false));
           }}
+        />
+      )}
+      {showBenchmark && (
+        <BenchmarkModal
+          initialSettings={settings}
+          onApplySettings={(patch) => {
+            onUpdateSettings(patch);
+            setFeedback('Benchmark graphics settings applied.');
+          }}
+          onClose={() => setShowBenchmark(false)}
         />
       )}
     </div>

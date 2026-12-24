@@ -775,6 +775,43 @@ export class GameEngine {
     this.enterSanctuary(false);
   }
 
+  /**
+   * Initializes an isolated, non-persisted combat showcase for the Graphics Benchmark.
+   * Never writes to IndexedDB or alters any saved run.
+   */
+  setupBenchmarkScene(): void {
+    this.activeSaveId = null;
+    this.onSaveUpdated = null;
+    this.onMapRunUpdated = null;
+    this.currentMapRun = null;
+    this.showWaygate = false;
+    this.dockControllerFocused = false;
+    this.map = generateNorthwestMap(3, { mode: 'campaign' });
+    this.runVictory = false;
+    this.player = this.createPlayer('ranger', 12, 0);
+    this.recomputePlayerStats(true);
+
+    const encounters = spawnMapEncounters(this.map, 1.0);
+    this.enemies = encounters.enemies;
+    this.chests = encounters.chests;
+    this.initMapPois();
+    this.groundLoot = [];
+    this.enemiesTotal = this.enemies.length;
+    this.explored = Array.from({ length: this.map.height }, () =>
+      Array.from({ length: this.map.width }, () => true),
+    );
+    this.projectiles = [];
+    this.aoeZones = [];
+    this.floatingTexts = [];
+    this.particles = [];
+    this.lastDamagedEnemyId = null;
+    this.skillCooldowns = { primary: 0, secondary: 0, heavy: 0, dash: 0 };
+    this.screen = 'playing';
+    this.clickRipplePos = null;
+    this.clickRippleAge = 1;
+    this.screenShake = 0;
+  }
+
   private launchExpedition(mapIndex: number, options: MapGenOptions): void {
     this.finalizeCurrentMapRun('abandoned');
     if (!this.onboarding.steps.enterFrontier && (options.mode !== 'campaign' || mapIndex > 1)) {

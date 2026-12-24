@@ -1,0 +1,534 @@
+import { useEffect, useRef, useState } from 'react';
+import { IsoRenderer } from '../render/isoRenderer';
+import { GameEngine } from '../sim/gameEngine';
+import type { InputIntent } from '../sim/types';
+import {
+  type AppSettings,
+  type CombatParticlesSetting,
+  type ResolutionScaleSetting,
+  type TerrainDetailSetting,
+} from '../storage/appSettings';
+
+const BENCHMARK_DURATION_SEC = 8;
+
+interface PerformanceMemoryLike {
+  usedJSHeapSize: number;
+  totalJSHeapSize: number;
+}
+
+function readJsHeapMb(): number | null {
+  const perf = performance as Performance & { memory?: PerformanceMemoryLike };
+  if (!perf.memory || typeof perf.memory.usedJSHeapSize !== 'number') return null;
+  return perf.memory.usedJSHeapSize / (1024 * 1024);
+}
+
+interface LiveStats {
+  elapsed: number;
+  fps: number;
+  frameMs: number;
+  simMs: number;
+  renderCpuMs: number;
+  cpuBudgetPct: number;
+  heapMb: number | null;
+}
+
+interface BenchmarkSummary {
+  avgFps: number;
+  low1Fps: number;
+  avgFrameMs: number;
+  p95FrameMs: number;
+  avgSimMs: number;
+  avgRenderCpuMs: number;
+  cpuBudgetPct: number;
+  heapPeakMb: number | null;
+  heapDeltaMb: number | null;
+  bottleneck: 'Smooth (60+ FPS)' | 'CPU-Bound (Sim / Draw Prep)' | 'GPU / Fillrate-Bound';
+  frameCount: number;
+}
+
+interface BenchmarkModalProps {
+  initialSettings: AppSettings;
+  onApplySettings: (patch: Partial<AppSettings>) => void;
+  onClose: () => void;
+}
+
+export function BenchmarkModal({
+  initialSettings,
+  onApplySettings,
+  onClose,
+}: BenchmarkModalProps) {
+  const [benchSettings, setBenchSettings] = useState<AppSettings>(() => ({
+    ...initialSettings,
+  }));
+  const [runKey, setRunKey] = useState(0);
+  const [phase, setPhase] = useState<'running' | 'done'>('running');
+  const [live, setLive] = useState<LiveStats>({
+    elapsed: 0,
+    fps: 0,
+    frameMs: 0,
+    simMs: 0,
+    renderCpuMs: 0,
+    cpuBudgetPct: 0,
+    heapMb: readJsHeapMb(),
+  });
+  const [summary, setSummary] = useState<BenchmarkSummary | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let cancelled = false;
+    let rafId = 0;
+
+    const renderer = new IsoRenderer();
+    const engine = new GameEngine();
+    engine.setupBenchmarkScene();
+
+    const frameTimes: number[] = [];
+    const simTimes: number[] = [];
+    const renderCpuTimes: number[] = [];
+    const startHeapMb = readJsHeapMb();
+    let peakHeapMb = startHeapMb;
+
+    const startBenchmarkLoop = async () => {
+      await renderer.init(canvas);
+      if (cancelled) {
+        renderer.destroy();
+        return;
+      }
+      renderer.applySettings({ ...benchSettings, soundEnabled: false });
+
+      let lastTs = performance.now();
+      let elapsed = 0;
+      let uiEmitAccum = 0;
+
+      const tick = (now: number) => {
+        if (cancelled) return;
+        const rawDtMs = now - lastTs;
+        lastTs = now;
+        const clampedDt = Math.min(0.05, Math.max(0.001, rawDtMs / 1000));
+        elapsed += clampedDt;
+
+        // Scripted combat & traversal intent
+        engine.player.hp = engine.player.maxHp;
+        let nearest = engine.enemies[0] ?? null;
+        let bestDist = Infinity;
+        for (const e of engine.enemies) {
+          const d = Math.hypot(e.pos.x - engine.player.pos.x, e.pos.y - engine.player.pos.y);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = e;
+          }
+        }
+        const orbitAngle = elapsed * 1.15;
+        const moveVec = nearest && bestDist > 5.5
+          ? {
+              x: (nearest.pos.x - engine.player.pos.x) / Math.max(0.01, bestDist),
+              y: (nearest.pos.y - engine.player.pos.y) / Math.max(0.01, bestDist),
+            }
+          : { x: Math.cos(orbitAngle), y: Math.sin(orbitAngle) };
+
+        const aimTarget = nearest ? nearest.pos : { x: engine.player.pos.x + 3, y: engine.player.pos.y };
+        const intent: InputIntent = {
+          mode: 'keyboard',
+          gamepadConnected: false,
+          gamepadName: null,
+          moveVector: moveVec,
+          clickMoveWorldPos: null,
+          clickMoveJustPressed: false,
+          aimStickVector: null,
+          mouseWorldPos: aimTarget,
+          standStill: false,
+          skillsPressed: {
+            primary: true,
+            secondary: Math.floor(elapsed * 2) % 3 === 0,
+            heavy: Math.floor(elapsed) % 2 === 1,
+            dash: Math.floor(elapsed * 1.5) % 4 === 2,
+          },
+          interactPressed: false,
+          interactHeld: false,
+          portalEnterPressed: false,
+          returnToSanctuaryPressed: false,
+          toggleInventoryPressed: false,
+          toggleMinimapPressed: false,
+          toggleOptionsMenuPressed: false,
+          zoomDelta: 0,
+          zoomReset: false,
+        };
+
+        const tSim0 = performance.now();
+        engine.step(clampedDt, intent);
+        const simMs = performance.now() - tSim0;
+
+        const tRen0 = performance.now();
+        renderer.render(engine, clampedDt);
+        const renderCpuMs = performance.now() - tRen0;
+
+        if (rawDtMs > 0 && rawDtMs < 250) {
+          frameTimes.push(rawDtMs);
+          simTimes.push(simMs);
+          renderCpuTimes.push(renderCpuMs);
+        }
+
+        const curHeap = readJsHeapMb();
+        if (curHeap !== null && (peakHeapMb === null || curHeap > peakHeapMb)) {
+          peakHeapMb = curHeap;
+        }
+
+        uiEmitAccum += clampedDt;
+        if (uiEmitAccum >= 0.1 || elapsed >= BENCHMARK_DURATION_SEC) {
+          uiEmitAccum = 0;
+          const recent = frameTimes.slice(-12);
+          const avgRecentMs =
+            recent.length > 0 ? recent.reduce((a, b) => a + b, 0) / recent.length : rawDtMs;
+          const cpuMs = simMs + renderCpuMs;
+          setLive({
+            elapsed: Math.min(BENCHMARK_DURATION_SEC, elapsed),
+            fps: avgRecentMs > 0 ? Math.round(1000 / avgRecentMs) : 0,
+            frameMs: avgRecentMs,
+            simMs,
+            renderCpuMs,
+            cpuBudgetPct: (cpuMs / 16.667) * 100,
+            heapMb: curHeap,
+          });
+        }
+
+        if (elapsed >= BENCHMARK_DURATION_SEC) {
+          const n = Math.max(1, frameTimes.length);
+          const avgFrameMs = frameTimes.reduce((a, b) => a + b, 0) / n;
+          const avgSimMs = simTimes.reduce((a, b) => a + b, 0) / n;
+          const avgRenderCpuMs = renderCpuTimes.reduce((a, b) => a + b, 0) / n;
+          const sorted = [...frameTimes].sort((a, b) => a - b);
+          const p95FrameMs = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? avgFrameMs;
+          const p99FrameMs = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] ?? p95FrameMs;
+          const avgFps = avgFrameMs > 0 ? 1000 / avgFrameMs : 0;
+          const low1Fps = p99FrameMs > 0 ? 1000 / p99FrameMs : 0;
+          const cpuTotal = avgSimMs + avgRenderCpuMs;
+          const cpuBudgetPct = (cpuTotal / 16.667) * 100;
+
+          const bottleneck: BenchmarkSummary['bottleneck'] =
+            avgFps >= 55
+              ? 'Smooth (60+ FPS)'
+              : cpuTotal / Math.max(0.01, avgFrameMs) > 0.65
+                ? 'CPU-Bound (Sim / Draw Prep)'
+                : 'GPU / Fillrate-Bound';
+
+          setSummary({
+            avgFps: Math.round(avgFps),
+            low1Fps: Math.round(low1Fps),
+            avgFrameMs,
+            p95FrameMs,
+            avgSimMs,
+            avgRenderCpuMs,
+            cpuBudgetPct,
+            heapPeakMb: peakHeapMb,
+            heapDeltaMb:
+              peakHeapMb !== null && startHeapMb !== null ? Math.max(0, peakHeapMb - startHeapMb) : null,
+            bottleneck,
+            frameCount: frameTimes.length,
+          });
+          setPhase('done');
+          return;
+        }
+
+        rafId = requestAnimationFrame(tick);
+      };
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    void startBenchmarkLoop();
+
+    return () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      renderer.destroy();
+    };
+  }, [runKey, benchSettings]);
+
+  const restartWith = (patch: Partial<AppSettings>) => {
+    setBenchSettings((prev) => ({ ...prev, ...patch }));
+    setSummary(null);
+    setPhase('running');
+    setRunKey((k) => k + 1);
+  };
+
+  const applyTransientToApp = () => {
+    onApplySettings({
+      resolutionScale: benchSettings.resolutionScale,
+      terrainDetail: benchSettings.terrainDetail,
+      ambientLighting: benchSettings.ambientLighting,
+      ambientParticles: benchSettings.ambientParticles,
+      combatParticles: benchSettings.combatParticles,
+      screenShake: benchSettings.screenShake,
+      floatingDamageNumbers: benchSettings.floatingDamageNumbers,
+      fpsCap: benchSettings.fpsCap,
+    });
+    onClose();
+  };
+
+  const progressPct = Math.min(100, (live.elapsed / BENCHMARK_DURATION_SEC) * 100);
+
+  return (
+    <div className="modal-backdrop" style={{ zIndex: 1200 }}>
+      <div
+        className="modal-card settings-modal"
+        style={{ width: 'min(860px, 95vw)', maxHeight: '92vh', overflowY: 'auto' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <div>
+            <h2>Graphics Benchmark</h2>
+            <p className="modal-subtitle">
+              8-second transient simulation — does not alter saved runs or settings unless applied.
+            </p>
+          </div>
+          <button type="button" className="hud-small-btn" onClick={onClose}>
+            Close (Esc)
+          </button>
+        </div>
+
+        {/* Transient Benchmark Settings */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
+            gap: '8px',
+            marginBottom: '10px',
+            padding: '8px 10px',
+            background: 'rgba(10, 12, 18, 0.72)',
+            border: '1px solid rgba(180, 140, 75, 0.25)',
+            borderRadius: '6px',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '11px', opacity: 0.75, marginBottom: '4px' }}>Terrain Detail</div>
+            <div className="setting-segmented">
+              {(['base', 'rounded', 'full'] as TerrainDetailSetting[]).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  className={`seg-btn ${benchSettings.terrainDetail === v ? 'active' : ''}`}
+                  onClick={() => restartWith({ terrainDetail: v })}
+                >
+                  {v === 'base' ? 'Base' : v === 'rounded' ? 'Rounded' : 'Full 3D'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: '11px', opacity: 0.75, marginBottom: '4px' }}>Resolution</div>
+            <div className="setting-segmented">
+              {(['native', '1x', '0.75x'] as ResolutionScaleSetting[]).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  className={`seg-btn ${benchSettings.resolutionScale === v ? 'active' : ''}`}
+                  onClick={() => restartWith({ resolutionScale: v })}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: '11px', opacity: 0.75, marginBottom: '4px' }}>Particles</div>
+            <div className="setting-segmented">
+              {(['full', 'reduced', 'off'] as CombatParticlesSetting[]).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  className={`seg-btn ${benchSettings.combatParticles === v ? 'active' : ''}`}
+                  onClick={() => restartWith({ combatParticles: v })}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: '11px', opacity: 0.75, marginBottom: '4px' }}>Lighting</div>
+            <button
+              type="button"
+              className={`toggle-pill ${benchSettings.ambientLighting ? 'on' : ''}`}
+              onClick={() => restartWith({ ambientLighting: !benchSettings.ambientLighting })}
+            >
+              {benchSettings.ambientLighting ? 'On' : 'Off'}
+            </button>
+          </div>
+        </div>
+
+        {/* Live Benchmark Canvas + Telemetry Overlay */}
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: '320px',
+            borderRadius: '6px',
+            overflow: 'hidden',
+            border: '1px solid rgba(180, 140, 75, 0.35)',
+            background: '#090b10',
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            style={{ width: '100%', height: '100%', display: 'block' }}
+          />
+
+          {/* Live HUD Readout */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 8,
+              left: 8,
+              padding: '6px 10px',
+              background: 'rgba(8, 10, 16, 0.82)',
+              border: '1px solid rgba(180, 140, 75, 0.35)',
+              borderRadius: '5px',
+              fontSize: '12px',
+              lineHeight: 1.45,
+              pointerEvents: 'none',
+            }}
+          >
+            <div>
+              <strong>{live.fps} FPS</strong> ({live.frameMs.toFixed(1)} ms)
+            </div>
+            <div>
+              CPU Budget: <strong>{live.cpuBudgetPct.toFixed(0)}%</strong>{' '}
+              <span style={{ opacity: 0.75 }}>
+                (Sim {live.simMs.toFixed(1)}ms + Draw {live.renderCpuMs.toFixed(1)}ms)
+              </span>
+            </div>
+            <div>
+              JS Heap:{' '}
+              <strong>{live.heapMb !== null ? `${live.heapMb.toFixed(1)} MB` : 'N/A'}</strong>
+            </div>
+          </div>
+
+          {/* Progress Bar */}
+          {phase === 'running' && (
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 0,
+                left: 0,
+                right: 0,
+                height: '5px',
+                background: 'rgba(0,0,0,0.6)',
+              }}
+            >
+              <div
+                style={{
+                  width: `${progressPct}%`,
+                  height: '100%',
+                  background: '#eab308',
+                  transition: 'width 0.1s linear',
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Summary Card */}
+        {phase === 'done' && summary && (
+          <div
+            style={{
+              marginTop: '12px',
+              padding: '12px',
+              background: 'rgba(15, 18, 28, 0.9)',
+              border: '1px solid rgba(234, 179, 8, 0.4)',
+              borderRadius: '6px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '8px',
+                flexWrap: 'wrap',
+                gap: '8px',
+              }}
+            >
+              <strong style={{ fontSize: '15px', color: '#fde68a' }}>
+                Summary — {summary.bottleneck}
+              </strong>
+              <span style={{ fontSize: '12px', opacity: 0.75 }}>
+                {summary.frameCount} frames over {BENCHMARK_DURATION_SEC}s
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                gap: '8px',
+                fontSize: '13px',
+                marginBottom: '12px',
+              }}
+            >
+              <div>
+                <div style={{ opacity: 0.7, fontSize: '11px' }}>Average / 1% Low FPS</div>
+                <strong>
+                  {summary.avgFps} / {summary.low1Fps} FPS
+                </strong>
+              </div>
+              <div>
+                <div style={{ opacity: 0.7, fontSize: '11px' }}>Frame Time (Avg / P95)</div>
+                <strong>
+                  {summary.avgFrameMs.toFixed(1)} / {summary.p95FrameMs.toFixed(1)} ms
+                </strong>
+              </div>
+              <div>
+                <div style={{ opacity: 0.7, fontSize: '11px' }}>CPU Frame Budget (60 FPS)</div>
+                <strong>
+                  {summary.cpuBudgetPct.toFixed(0)}% ({(summary.avgSimMs + summary.avgRenderCpuMs).toFixed(1)} ms)
+                </strong>
+              </div>
+              <div>
+                <div style={{ opacity: 0.7, fontSize: '11px' }}>JS Heap (Peak / Delta)</div>
+                <strong>
+                  {summary.heapPeakMb !== null
+                    ? `${summary.heapPeakMb.toFixed(1)} MB (+${(summary.heapDeltaMb ?? 0).toFixed(1)})`
+                    : 'N/A (Browser restricted)'}
+                </strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <button type="button" className="hud-small-btn" onClick={() => restartWith({})}>
+                Run Again
+              </button>
+              <button type="button" className="hud-small-btn" onClick={onClose}>
+                Back to Settings
+              </button>
+              <button
+                type="button"
+                className="hud-small-btn accent-btn"
+                onClick={applyTransientToApp}
+              >
+                Apply These Settings
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
