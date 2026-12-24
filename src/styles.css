@@ -4840,6 +4840,19 @@ kbd {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
 }
 
+@media (pointer: coarse) {
+  .class-select-backdrop,
+  .death-backdrop,
+  .stats-backdrop,
+  .modal-backdrop,
+  .npc-dialog,
+  .hud-toast-popup,
+  .hud-bottom-menu-popover {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
 @media (max-width: 960px), (pointer: coarse) and (max-height: 540px) {
   .hud-top-left {
     transform: scale(0.84);

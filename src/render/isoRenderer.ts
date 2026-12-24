@@ -81,6 +81,7 @@ interface EnemyVisualNode {
   auraSprite: Sprite | null;
   hpBar: Graphics;
   anim: EntityAnimState;
+  lastHpSig?: string;
 }
 
 interface AmbientMote {
@@ -128,7 +129,8 @@ export class IsoRenderer {
   private ambientLightLayer: Container;
   private telegraphGraphics: Graphics;
   private vfxGraphics: Graphics;
-  private ambientMotesGraphics: Graphics;
+  private ambientMotesContainer: Container;
+  private ambientMoteSprites: Sprite[] = [];
   private ambientMotes: AmbientMote[] = [];
   private playerLightSprite: Sprite | null = null;
   private activeAtmosphere: 'meadow' | 'marsh' | 'ruins' | 'volcanic' | 'ashen' = 'ashen';
@@ -146,17 +148,18 @@ export class IsoRenderer {
   private playerGearSignature: string | null = null;
   private enemyNodes = new Map<number, EnemyVisualNode>();
   private dyingEnemies: EnemyVisualNode[] = [];
-  private chestNodes = new Map<number, Graphics>();
-  private chestLabels = new Map<number, { container: Container; bg: Graphics; label: Text }>();
-  private shrineNodes = new Map<number, Graphics>();
-  private obeliskNodes = new Map<number, Graphics>();
-  private resourceGraphicsNodes = new Map<number, Graphics>();
-  private waypointNodes: Array<{ zoneId: OverworldZoneId; g: Graphics }> = [];
+  private chestNodes = new Map<number, { g: Graphics; sig: string }>();
+  private chestLabels = new Map<number, { container: Container; bg: Graphics; label: Text; sig: string }>();
+  private shrineNodes = new Map<number, { g: Graphics; sig: string }>();
+  private obeliskNodes = new Map<number, { g: Graphics; sig: string }>();
+  private resourceGraphicsNodes = new Map<number, { g: Graphics; sig: string }>();
+  private waypointNodes: Array<{ zoneId: OverworldZoneId; g: Graphics; discovered: boolean | null }> = [];
   private npcNodes = new Map<string, { body: Graphics; label: Container; beaconIdx: number }>();
-  private wildlifeNodes = new Map<number, Graphics>();
+  private wildlifeNodes = new Map<number, { g: Graphics; kind: string }>();
   private barkNodes = new Map<string, { container: Container; bg: Graphics; label: Text }>();
-  private lootNodes = new Map<number, { container: Container; bg: Graphics; label: Text }>();
+  private lootNodes = new Map<number, { container: Container; bg: Graphics; label: Text; sig: string }>();
   private textNodes = new Map<number, Text>();
+  private textPool: Text[] = [];
 
   private cameraIso: Vec2 = { x: 0, y: 0 };
   private zoom = 1;
@@ -187,7 +190,7 @@ export class IsoRenderer {
     this.ambientLightLayer = new Container();
     this.telegraphGraphics = new Graphics();
     this.vfxGraphics = new Graphics();
-    this.ambientMotesGraphics = new Graphics();
+    this.ambientMotesContainer = new Container();
     this.playerContainer = new Container();
     this.playerRig = new Container();
 
@@ -217,9 +220,7 @@ export class IsoRenderer {
       this.builtMapId = null;
     }
     this.ambientLightLayer.visible = settings.ambientLighting;
-    if (!settings.ambientParticles) {
-      this.ambientMotesGraphics.clear();
-    }
+    this.ambientMotesContainer.visible = settings.ambientParticles;
     if (this.initialized && !this.destroyed && settings.resolutionScale !== this.appliedResolutionScale) {
       this.appliedResolutionScale = settings.resolutionScale;
       const nextRes = this.getTargetResolution(settings.resolutionScale);
@@ -233,10 +234,14 @@ export class IsoRenderer {
   async init(host: HTMLElement): Promise<HTMLCanvasElement | null> {
     this.hostElement = host;
     this.appliedResolutionScale = this.graphicsSettings.resolutionScale;
+    const isCoarse =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
     await this.app.init({
       resizeTo: host,
       background: 0x0d1017,
-      antialias: true,
+      antialias: !isCoarse,
       resolution: this.getTargetResolution(this.graphicsSettings.resolutionScale),
       autoDensity: true,
     });
@@ -272,7 +277,8 @@ export class IsoRenderer {
     this.vfxLayer.addChild(this.vfxGraphics);
 
     this.app.stage.addChild(this.worldContainer);
-    this.app.stage.addChild(this.ambientMotesGraphics);
+    this.ambientMotesContainer.visible = this.graphicsSettings.ambientParticles;
+    this.app.stage.addChild(this.ambientMotesContainer);
 
     return this.app.canvas;
   }
@@ -1167,7 +1173,7 @@ export class IsoRenderer {
       g.position.set(iso.x, iso.y);
       g.zIndex = isoDepth(wp.pos.x, wp.pos.y, 7);
       this.entityLayer.addChild(g);
-      this.waypointNodes.push({ zoneId: wp.zoneId, g });
+      this.waypointNodes.push({ zoneId: wp.zoneId, g, discovered: null });
 
       const container = new Container();
       const bg = new Graphics();
@@ -1469,18 +1475,25 @@ export class IsoRenderer {
       node.auraSprite.scale.set(base * pulse, base * 0.5 * pulse);
     }
 
-    // Overhead HP bar (always for Boss/Rare/Magic, or when damaged)
-    const hpG = node.hpBar;
-    hpG.clear();
-    if (enemy.tier !== 'normal' || enemy.hp < enemy.maxHp) {
-      const barW = isBoss ? 72 : enemy.tier === 'rare' ? 48 : 34;
-      const barH = isBoss ? 7 : enemy.tier === 'rare' ? 5.5 : 4;
-      const topY = isBoss ? -112 : -Math.round(78 * scale);
-      const pct = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
-      hpG.rect(-barW / 2 - 1, topY - 1, barW + 2, barH + 2).fill({ color: 0x090d16, alpha: 0.85 });
-      hpG.rect(-barW / 2, topY, barW * pct, barH).fill(
-        isBoss ? 0xf97316 : enemy.tier === 'rare' ? 0xfacc15 : enemy.tier === 'magic' ? 0x60a5fa : 0xef4444,
-      );
+    // Overhead HP bar (always for Boss/Rare/Magic, or when damaged; dirty-checked)
+    const hpSig =
+      enemy.tier !== 'normal' || enemy.hp < enemy.maxHp
+        ? `${enemy.tier}:${Math.round(enemy.hp)}:${enemy.maxHp}`
+        : 'hidden';
+    if (node.lastHpSig !== hpSig) {
+      node.lastHpSig = hpSig;
+      const hpG = node.hpBar;
+      hpG.clear();
+      if (hpSig !== 'hidden') {
+        const barW = isBoss ? 72 : enemy.tier === 'rare' ? 48 : 34;
+        const barH = isBoss ? 7 : enemy.tier === 'rare' ? 5.5 : 4;
+        const topY = isBoss ? -112 : -Math.round(78 * scale);
+        const pct = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
+        hpG.rect(-barW / 2 - 1, topY - 1, barW + 2, barH + 2).fill({ color: 0x090d16, alpha: 0.85 });
+        hpG.rect(-barW / 2, topY, barW * pct, barH).fill(
+          isBoss ? 0xf97316 : enemy.tier === 'rare' ? 0xfacc15 : enemy.tier === 'magic' ? 0x60a5fa : 0xef4444,
+        );
+      }
     }
   }
 
@@ -1613,21 +1626,26 @@ export class IsoRenderer {
       const cIso = this.projectPos(chest.pos.x, chest.pos.y);
       const inView =
         cIso.x >= viewMinX && cIso.x <= viewMaxX && cIso.y >= viewMinY && cIso.y <= viewMaxY;
-      let g = this.chestNodes.get(chest.id);
+      let entry = this.chestNodes.get(chest.id);
       if (!inView) {
-        if (g) g.visible = false;
+        if (entry) entry.g.visible = false;
         continue;
       }
-      if (!g) {
-        g = new Graphics();
+      if (!entry) {
+        const g = new Graphics();
         this.entityLayer.addChild(g);
-        this.chestNodes.set(chest.id, g);
+        entry = { g, sig: '' };
+        this.chestNodes.set(chest.id, entry);
       }
       const isHovered = !chest.opened && engine.hoveredChestId === chest.id;
-      g.visible = true;
-      g.position.set(cIso.x, cIso.y - 4);
-      g.zIndex = isoDepth(chest.pos.x, chest.pos.y, 6);
-      this.drawChest(g, chest, isHovered);
+      entry.g.visible = true;
+      entry.g.position.set(cIso.x, cIso.y - 4);
+      entry.g.zIndex = isoDepth(chest.pos.x, chest.pos.y, 6);
+      const chestSig = `${chest.opened}:${isHovered}:${chest.tier}:${this.graphicsSettings.combatParticles}`;
+      if (entry.sig !== chestSig || (!chest.opened && this.graphicsSettings.combatParticles === 'full')) {
+        entry.sig = chestSig;
+        this.drawChest(entry.g, chest, isHovered);
+      }
 
       // Show a crisp floating nameplate on unopened chests when hovered or nearby
       const playerDist = Math.hypot(
@@ -1653,29 +1671,33 @@ export class IsoRenderer {
           label.anchor.set(0.5);
           container.addChild(bg, label);
           this.textLayer.addChild(container);
-          node = { container, bg, label };
+          node = { container, bg, label, sig: '' };
           this.chestLabels.set(chest.id, node);
         }
-        const padX = 8;
-        const w = Math.max(88, node.label.width + padX * 2);
-        const h = 19;
-        const isOrnate = chest.tier === 'ornate';
-        node.bg.clear();
-        node.bg
-          .roundRect(-w / 2, -h / 2, w, h, 4)
-          .fill({ color: isHovered ? 0x1c1509 : 0x0b0c10, alpha: isHovered ? 0.94 : 0.82 })
-          .stroke({
-            color: isHovered ? 0xfef08a : isOrnate ? 0xfacc15 : 0xc08457,
-            width: isHovered ? 1.8 : 1.2,
-          });
+        const labelSig = `${isHovered}:${chest.tier}`;
+        if (node.sig !== labelSig) {
+          node.sig = labelSig;
+          const padX = 8;
+          const w = Math.max(88, node.label.width + padX * 2);
+          const h = 19;
+          const isOrnate = chest.tier === 'ornate';
+          node.bg.clear();
+          node.bg
+            .roundRect(-w / 2, -h / 2, w, h, 4)
+            .fill({ color: isHovered ? 0x1c1509 : 0x0b0c10, alpha: isHovered ? 0.94 : 0.82 })
+            .stroke({
+              color: isHovered ? 0xfef08a : isOrnate ? 0xfacc15 : 0xc08457,
+              width: isHovered ? 1.8 : 1.2,
+            });
+        }
         node.container.position.set(cIso.x, cIso.y - 52);
         node.container.visible = true;
       }
     }
-    for (const [id, g] of this.chestNodes) {
+    for (const [id, entry] of this.chestNodes) {
       if (!activeChestIds.has(id)) {
-        this.entityLayer.removeChild(g);
-        g.destroy();
+        this.entityLayer.removeChild(entry.g);
+        entry.g.destroy();
         this.chestNodes.delete(id);
       }
     }
@@ -1694,25 +1716,30 @@ export class IsoRenderer {
       const sIso = this.projectPos(shrine.pos.x, shrine.pos.y);
       const inView =
         sIso.x >= viewMinX && sIso.x <= viewMaxX && sIso.y >= viewMinY && sIso.y <= viewMaxY;
-      let g = this.shrineNodes.get(shrine.id);
+      let entry = this.shrineNodes.get(shrine.id);
       if (!inView) {
-        if (g) g.visible = false;
+        if (entry) entry.g.visible = false;
         continue;
       }
-      if (!g) {
-        g = new Graphics();
+      if (!entry) {
+        const g = new Graphics();
         this.entityLayer.addChild(g);
-        this.shrineNodes.set(shrine.id, g);
+        entry = { g, sig: '' };
+        this.shrineNodes.set(shrine.id, entry);
       }
-      g.visible = true;
-      g.position.set(sIso.x, sIso.y);
-      g.zIndex = isoDepth(shrine.pos.x, shrine.pos.y, 7);
-      this.drawShrine(g, shrine);
+      entry.g.visible = true;
+      entry.g.position.set(sIso.x, sIso.y);
+      entry.g.zIndex = isoDepth(shrine.pos.x, shrine.pos.y, 7);
+      const shrineSig = `${shrine.kind}:${shrine.used}`;
+      if (entry.sig !== shrineSig) {
+        entry.sig = shrineSig;
+        this.drawShrine(entry.g, shrine);
+      }
     }
-    for (const [id, g] of this.shrineNodes) {
+    for (const [id, entry] of this.shrineNodes) {
       if (!activeShrineIds.has(id)) {
-        this.entityLayer.removeChild(g);
-        g.destroy();
+        this.entityLayer.removeChild(entry.g);
+        entry.g.destroy();
         this.shrineNodes.delete(id);
       }
     }
@@ -1724,25 +1751,30 @@ export class IsoRenderer {
       const oIso = this.projectPos(obelisk.pos.x, obelisk.pos.y);
       const inView =
         oIso.x >= viewMinX && oIso.x <= viewMaxX && oIso.y >= viewMinY && oIso.y <= viewMaxY;
-      let g = this.obeliskNodes.get(obelisk.id);
+      let entry = this.obeliskNodes.get(obelisk.id);
       if (!inView) {
-        if (g) g.visible = false;
+        if (entry) entry.g.visible = false;
         continue;
       }
-      if (!g) {
-        g = new Graphics();
+      if (!entry) {
+        const g = new Graphics();
         this.entityLayer.addChild(g);
-        this.obeliskNodes.set(obelisk.id, g);
+        entry = { g, sig: '' };
+        this.obeliskNodes.set(obelisk.id, entry);
       }
-      g.visible = true;
-      g.position.set(oIso.x, oIso.y);
-      g.zIndex = isoDepth(obelisk.pos.x, obelisk.pos.y, 8);
-      this.drawObelisk(g, obelisk);
+      entry.g.visible = true;
+      entry.g.position.set(oIso.x, oIso.y);
+      entry.g.zIndex = isoDepth(obelisk.pos.x, obelisk.pos.y, 8);
+      const obeliskSig = `${obelisk.rarity}:${obelisk.status}`;
+      if (entry.sig !== obeliskSig) {
+        entry.sig = obeliskSig;
+        this.drawObelisk(entry.g, obelisk);
+      }
     }
-    for (const [id, g] of this.obeliskNodes) {
+    for (const [id, entry] of this.obeliskNodes) {
       if (!activeObeliskIds.has(id)) {
-        this.entityLayer.removeChild(g);
-        g.destroy();
+        this.entityLayer.removeChild(entry.g);
+        entry.g.destroy();
         this.obeliskNodes.delete(id);
       }
     }
@@ -1787,27 +1819,30 @@ export class IsoRenderer {
       const wIso = this.projectPos(w.pos.x, w.pos.y);
       const inView =
         wIso.x >= viewMinX && wIso.x <= viewMaxX && wIso.y >= viewMinY && wIso.y <= viewMaxY;
-      let g = this.wildlifeNodes.get(w.id);
+      let entry = this.wildlifeNodes.get(w.id);
       if (!inView) {
-        if (g) g.visible = false;
+        if (entry) entry.g.visible = false;
         continue;
       }
-      if (!g) {
-        g = new Graphics();
+      if (!entry) {
+        const g = new Graphics();
+        this.drawWildlife(g, w);
         this.entityLayer.addChild(g);
-        this.wildlifeNodes.set(w.id, g);
+        entry = { g, kind: w.kind };
+        this.wildlifeNodes.set(w.id, entry);
       }
-      g.visible = true;
+      entry.g.visible = true;
       const moving = Math.hypot(w.vel.x, w.vel.y) > 0.1;
       const hop = moving ? Math.abs(Math.sin(w.hopPhase)) * (w.kind === 'sheep' ? 2.5 : 5.5) : 0;
-      g.position.set(wIso.x, wIso.y - hop);
-      g.zIndex = isoDepth(w.pos.x, w.pos.y, 6);
-      this.drawWildlife(g, w);
+      const dir = Math.cos(w.facingAngle) - Math.sin(w.facingAngle) >= 0 ? 1 : -1;
+      entry.g.scale.x = dir;
+      entry.g.position.set(wIso.x, wIso.y - hop);
+      entry.g.zIndex = isoDepth(w.pos.x, w.pos.y, 6);
     }
-    for (const [id, g] of this.wildlifeNodes) {
+    for (const [id, entry] of this.wildlifeNodes) {
       if (!activeWildlifeIds.has(id)) {
-        this.entityLayer.removeChild(g);
-        g.destroy();
+        this.entityLayer.removeChild(entry.g);
+        entry.g.destroy();
         this.wildlifeNodes.delete(id);
       }
     }
@@ -1863,25 +1898,30 @@ export class IsoRenderer {
       const rIso = this.projectPos(node.pos.x, node.pos.y);
       const inView =
         rIso.x >= viewMinX && rIso.x <= viewMaxX && rIso.y >= viewMinY && rIso.y <= viewMaxY;
-      let g = this.resourceGraphicsNodes.get(node.id);
+      let entry = this.resourceGraphicsNodes.get(node.id);
       if (!inView) {
-        if (g) g.visible = false;
+        if (entry) entry.g.visible = false;
         continue;
       }
-      if (!g) {
-        g = new Graphics();
+      if (!entry) {
+        const g = new Graphics();
         this.entityLayer.addChild(g);
-        this.resourceGraphicsNodes.set(node.id, g);
+        entry = { g, sig: '' };
+        this.resourceGraphicsNodes.set(node.id, entry);
       }
-      g.visible = true;
-      g.position.set(rIso.x, rIso.y);
-      g.zIndex = isoDepth(node.pos.x, node.pos.y, 5);
-      this.drawResourceNode(g, node);
+      entry.g.visible = true;
+      entry.g.position.set(rIso.x, rIso.y);
+      entry.g.zIndex = isoDepth(node.pos.x, node.pos.y, 5);
+      const resSig = `${node.kind}:${node.cooldown <= 0}`;
+      if (entry.sig !== resSig) {
+        entry.sig = resSig;
+        this.drawResourceNode(entry.g, node);
+      }
     }
-    for (const [id, g] of this.resourceGraphicsNodes) {
+    for (const [id, entry] of this.resourceGraphicsNodes) {
       if (!activeResIds.has(id)) {
-        this.entityLayer.removeChild(g);
-        g.destroy();
+        this.entityLayer.removeChild(entry.g);
+        entry.g.destroy();
         this.resourceGraphicsNodes.delete(id);
       }
     }
@@ -1895,7 +1935,11 @@ export class IsoRenderer {
         wpNode.g.y <= viewMaxY;
       wpNode.g.visible = inView;
       if (inView) {
-        this.drawWaypoint(wpNode.g, engine.discoveredWaypoints.has(wpNode.zoneId));
+        const disc = engine.discoveredWaypoints.has(wpNode.zoneId);
+        if (wpNode.discovered !== disc) {
+          wpNode.discovered = disc;
+          this.drawWaypoint(wpNode.g, disc);
+        }
       }
     }
 
@@ -2357,23 +2401,27 @@ export class IsoRenderer {
         container.addChild(bg);
         container.addChild(label);
         this.textLayer.addChild(container);
-        node = { container, bg, label };
+        node = { container, bg, label, sig: '' };
         this.lootNodes.set(loot.id, node);
       }
 
-      const padX = 8;
-      const padY = 4;
-      const bw = node.label.width + padX * 2;
-      const bh = node.label.height + padY * 2;
-      node.bg.clear();
-      node.bg
-        .roundRect(-bw / 2, -bh / 2, bw, bh, 4)
-        .fill({ color: 0x0b0a0d, alpha: isHighlighted ? 0.96 : 0.86 })
-        .stroke({
-          color: isHighlighted ? 0xffffff : beamColor,
-          width: isHighlighted ? 2 : 1.2,
-          alpha: isHighlighted ? 1 : 0.85,
-        });
+      const lootSig = `${isHighlighted}:${beamColor}`;
+      if (node.sig !== lootSig) {
+        node.sig = lootSig;
+        const padX = 8;
+        const padY = 4;
+        const bw = node.label.width + padX * 2;
+        const bh = node.label.height + padY * 2;
+        node.bg.clear();
+        node.bg
+          .roundRect(-bw / 2, -bh / 2, bw, bh, 4)
+          .fill({ color: 0x0b0a0d, alpha: isHighlighted ? 0.96 : 0.86 })
+          .stroke({
+            color: isHighlighted ? 0xffffff : beamColor,
+            width: isHighlighted ? 2 : 1.2,
+            alpha: isHighlighted ? 1 : 0.85,
+          });
+      }
 
       const bobY = Math.sin(this.elapsed * 3 + loot.id) * 1.5;
       node.container.position.set(lIso.x, lIso.y - 26 + bobY);
@@ -2387,25 +2435,33 @@ export class IsoRenderer {
       }
     }
 
-    // Floating Damage Numbers
+    // Floating Damage Numbers (pooled Text objects to avoid GC churn during AoE)
     const activeTextIds = new Set<number>();
     if (this.graphicsSettings.floatingDamageNumbers) {
       for (const ft of engine.floatingTexts) {
         activeTextIds.add(ft.id);
         let txt = this.textNodes.get(ft.id);
         if (!txt) {
-          txt = new Text({
-            text: ft.text,
-            style: {
-              fontFamily: 'Inter, system-ui, sans-serif',
-              fontSize: Math.round(15 * ft.scale),
-              fontWeight: '800',
-              fill: ft.color,
-              stroke: { color: 0x090d16, width: 3 },
-            },
-          });
-          txt.anchor.set(0.5);
-          this.textLayer.addChild(txt);
+          txt = this.textPool.pop();
+          if (txt) {
+            txt.text = ft.text;
+            txt.style.fontSize = Math.round(15 * ft.scale);
+            txt.style.fill = ft.color;
+            txt.visible = true;
+          } else {
+            txt = new Text({
+              text: ft.text,
+              style: {
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontSize: Math.round(15 * ft.scale),
+                fontWeight: '800',
+                fill: ft.color,
+                stroke: { color: 0x090d16, width: 3 },
+              },
+            });
+            txt.anchor.set(0.5);
+            this.textLayer.addChild(txt);
+          }
           this.textNodes.set(ft.id, txt);
         }
         const fIso = this.projectPos(ft.pos.x, ft.pos.y);
@@ -2417,23 +2473,27 @@ export class IsoRenderer {
 
     for (const [id, txt] of this.textNodes) {
       if (!activeTextIds.has(id)) {
-        this.textLayer.removeChild(txt);
-        txt.destroy();
         this.textNodes.delete(id);
+        if (this.textPool.length < 48) {
+          txt.visible = false;
+          this.textPool.push(txt);
+        } else {
+          this.textLayer.removeChild(txt);
+          txt.destroy();
+        }
       }
     }
 
-    // Screen-space biome ambient particles (embers, marsh spores, sunlit pollen, ruin dust)
+    // Screen-space biome ambient particles (pooled Sprites)
     if (this.graphicsSettings.ambientParticles) {
+      this.ambientMotesContainer.visible = true;
       this.renderAmbientMotes(dt, screenW, screenH);
     } else {
-      this.ambientMotesGraphics.clear();
+      this.ambientMotesContainer.visible = false;
     }
   }
 
   private renderAmbientMotes(dt: number, screenW: number, screenH: number): void {
-    const g = this.ambientMotesGraphics;
-    g.clear();
     if (screenW <= 0 || screenH <= 0) return;
 
     const atm = this.activeAtmosphere;
@@ -2459,6 +2519,16 @@ export class IsoRenderer {
               : 0xfdba74;
     const vyScale = atm === 'volcanic' ? 1.55 : atm === 'meadow' ? 0.55 : 0.85;
 
+    if (this.ambientMoteSprites.length !== this.ambientMotes.length) {
+      const glowTex = getSoftGlowTexture();
+      while (this.ambientMoteSprites.length < this.ambientMotes.length) {
+        const s = new Sprite(glowTex);
+        s.anchor.set(0.5);
+        this.ambientMotesContainer.addChild(s);
+        this.ambientMoteSprites.push(s);
+      }
+    }
+
     for (let i = 0; i < this.ambientMotes.length; i++) {
       const m = this.ambientMotes[i];
       m.x += (m.vx + Math.sin(this.elapsed * m.speed + m.phase) * 0.008) * dt;
@@ -2473,10 +2543,12 @@ export class IsoRenderer {
       else if (m.x > 1.03) m.x = -0.03;
 
       const twinkle = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(this.elapsed * m.speed * 1.4 + m.phase));
-      const sx = m.x * screenW;
-      const sy = m.y * screenH;
-      const col = i % 3 === 0 ? colorB : colorA;
-      g.circle(sx, sy, m.size).fill({ color: col, alpha: twinkle * 0.65 });
+      const sprite = this.ambientMoteSprites[i];
+      sprite.position.set(m.x * screenW, m.y * screenH);
+      const sScale = (m.size / 14) * 1.2;
+      sprite.scale.set(sScale);
+      sprite.tint = i % 3 === 0 ? colorB : colorA;
+      sprite.alpha = twinkle * 0.65;
     }
   }
 

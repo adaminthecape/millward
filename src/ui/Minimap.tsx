@@ -18,15 +18,26 @@ export function Minimap({ visible, isGamepad = false, onOpenWorldMap }: MinimapP
     if (!visible) return;
     let rafId = 0;
     let lastDraw = 0;
+    let lastSig = '';
+    const isCoarse =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+    const minIntervalMs = isCoarse ? 180 : 65;
 
     const draw = (now: number) => {
-      if (now - lastDraw >= 65) {
+      if (now - lastDraw >= minIntervalMs) {
         lastDraw = now;
-        const canvas = canvasRef.current;
-        if (canvas) {
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            renderMinimap(ctx, canvas.width, canvas.height);
+        const p = gameEngine.player.pos;
+        const sig = `${gameEngine.map.id}:${Math.round(p.x * 5)}:${Math.round(p.y * 5)}:${gameEngine.enemies.length}`;
+        if (sig !== lastSig) {
+          lastSig = sig;
+          const canvas = canvasRef.current;
+          if (canvas) {
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              renderMinimap(ctx, canvas.width, canvas.height);
+            }
           }
         }
       }
