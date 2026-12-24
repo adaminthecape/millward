@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PROGRESSION_MILESTONES } from '../sim/data/milestones';
 import type { CurrencyId, EquipSlot, MasteryId, OverworldZoneId, QuestId, UiSnapshot } from '../sim/types';
 import { MasteryModal } from './MasteryModal';
@@ -169,7 +169,6 @@ export function GameHud({
   const [isFullscreen, setIsFullscreen] = useState<boolean>(
     () => typeof document !== 'undefined' && Boolean(document.fullscreenElement),
   );
-  const optionsMenuRef = useRef<HTMLDivElement | null>(null);
 
   const canFullscreen =
     typeof document !== 'undefined' &&
@@ -349,20 +348,13 @@ export function GameHud({
       return;
     }
     setMenuFocusIdx(0);
-    const onPointerDown = (e: MouseEvent) => {
-      if (optionsMenuRef.current && !optionsMenuRef.current.contains(e.target as Node)) {
-        onSetOptionsMenuOpen(false);
-      }
-    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         onSetOptionsMenuOpen(false);
       }
     };
-    window.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
       registerOptionsMenuNavHandler(null);
     };
@@ -1012,93 +1004,67 @@ export function GameHud({
         !snapshot.activeNpc && (
           <RightDock
             snapshot={snapshot}
-            optionsMenuRef={optionsMenuRef}
-            optionsButton={
-              <button
-                type="button"
-                className={`dock-options-btn ${optionsMenuOpen ? 'open' : ''} ${
-                  hasMenuAlert ? 'has-alert' : ''
-                }`}
-                aria-expanded={optionsMenuOpen}
-                aria-haspopup="menu"
-                aria-label="Options"
-                onClick={() => onSetOptionsMenuOpen(!optionsMenuOpen)}
-                title={
-                  isGamepad
-                    ? 'Options (LT) — Mastery, Quests, Settings & Controls'
-                    : 'Options — Mastery, Quests, Settings & Controls'
-                }
-              >
-                <span className="dock-options-cog" aria-hidden="true">
-                  ⚙
-                </span>
-              </button>
-            }
-            optionsPopover={
-              optionsMenuOpen ? (
-                <div
-                  className="hud-bottom-menu-popover dock-options-popover ornate-panel"
-                  role="menu"
-                  aria-label="Game Options Menu"
-                >
-                  {optionsMenuItems.map((item, idx) => (
-                    <div key={item.id}>
-                      {item.dividerBefore && <div className="hud-bottom-menu-divider" />}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={`hud-bottom-menu-item ${item.accent ? 'accent' : ''} ${
-                          isGamepad && idx === menuFocusIdx ? 'focused' : ''
-                        }`}
-                        onMouseEnter={() => setMenuFocusIdx(idx)}
-                        onClick={() => {
-                          if (!item.keepOpen) onSetOptionsMenuOpen(false);
-                          item.action();
-                        }}
-                      >
-                        <span>{item.label}</span>
-                        {item.meta && (
-                          <span className={`menu-item-meta ${item.metaTone ?? ''}`}>
-                            {item.meta}
-                          </span>
-                        )}
-                      </button>
-                    </div>
-                  ))}
-                  <div className="hud-bottom-menu-divider" />
-                  <div className="hud-menu-zoom-row" aria-label="Camera Zoom">
-                    <span className="hud-menu-zoom-label">Zoom</span>
-                    <div className="hud-menu-zoom-controls">
-                      <button
-                        type="button"
-                        className="hud-menu-zoom-btn"
-                        onClick={onZoomOut}
-                        disabled={cameraZoom <= MIN_CAMERA_ZOOM}
-                        title={isGamepad ? 'Zoom Out (D-Pad Down)' : 'Zoom Out (Scroll Down / -)'}
-                      >
-                        −
-                      </button>
-                      <button
-                        type="button"
-                        className="hud-menu-zoom-pct"
-                        onClick={onResetZoom}
-                        title="Reset Zoom to 100% (0)"
-                      >
-                        {Math.round(cameraZoom * 100)}%
-                      </button>
-                      <button
-                        type="button"
-                        className="hud-menu-zoom-btn"
-                        onClick={onZoomIn}
-                        disabled={cameraZoom >= MAX_CAMERA_ZOOM}
-                        title={isGamepad ? 'Zoom In (D-Pad Up)' : 'Zoom In (Scroll Up / +)'}
-                      >
-                        +
-                      </button>
-                    </div>
+            optionsMenuOpen={optionsMenuOpen}
+            onSetOptionsMenuOpen={onSetOptionsMenuOpen}
+            hasOptionsAlert={hasMenuAlert}
+            optionsPanelContent={
+              <>
+                {optionsMenuItems.map((item, idx) => (
+                  <div key={item.id}>
+                    {item.dividerBefore && <div className="hud-bottom-menu-divider" />}
+                    <button
+                      type="button"
+                      className={`hud-bottom-menu-item ${item.accent ? 'accent' : ''} ${
+                        isGamepad && optionsMenuOpen && idx === menuFocusIdx ? 'focused' : ''
+                      }`}
+                      onMouseEnter={() => setMenuFocusIdx(idx)}
+                      onClick={() => {
+                        if (!item.keepOpen && optionsMenuOpen) onSetOptionsMenuOpen(false);
+                        item.action();
+                      }}
+                    >
+                      <span>{item.label}</span>
+                      {item.meta && (
+                        <span className={`menu-item-meta ${item.metaTone ?? ''}`}>
+                          {item.meta}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                ))}
+                <div className="hud-bottom-menu-divider" />
+                <div className="hud-menu-zoom-row" aria-label="Camera Zoom">
+                  <span className="hud-menu-zoom-label">Zoom</span>
+                  <div className="hud-menu-zoom-controls">
+                    <button
+                      type="button"
+                      className="hud-menu-zoom-btn"
+                      onClick={onZoomOut}
+                      disabled={cameraZoom <= MIN_CAMERA_ZOOM}
+                      title={isGamepad ? 'Zoom Out (D-Pad Down)' : 'Zoom Out (Scroll Down / -)'}
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-menu-zoom-pct"
+                      onClick={onResetZoom}
+                      title="Reset Zoom to 100% (0)"
+                    >
+                      {Math.round(cameraZoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-menu-zoom-btn"
+                      onClick={onZoomIn}
+                      disabled={cameraZoom >= MAX_CAMERA_ZOOM}
+                      title={isGamepad ? 'Zoom In (D-Pad Up)' : 'Zoom In (Scroll Up / +)'}
+                    >
+                      +
+                    </button>
                   </div>
                 </div>
-              ) : null
+              </>
             }
             onToggleCollapse={onToggleDockCollapsed}
             onSetCollapsed={onSetDockCollapsed}

@@ -24,13 +24,14 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { ItemIcon } from './ItemIcon';
 import { registerInventoryNavHandler, useGameStore } from './store';
 
-export type DockTab = 'backpack' | 'gear' | 'stats';
+export type DockTab = 'backpack' | 'gear' | 'stats' | 'options';
 
 interface RightDockProps {
   snapshot: UiSnapshot;
-  optionsMenuRef?: React.RefObject<HTMLDivElement | null>;
-  optionsButton?: React.ReactNode;
-  optionsPopover?: React.ReactNode;
+  optionsMenuOpen?: boolean;
+  onSetOptionsMenuOpen?: (open: boolean) => void;
+  hasOptionsAlert?: boolean;
+  optionsPanelContent?: React.ReactNode;
   onToggleCollapse: () => void;
   onSetCollapsed: (collapsed: boolean) => void;
   onSetControllerFocused: (focused: boolean) => void;
@@ -51,7 +52,7 @@ const EQUIP_NAV_ORDER: EquipSlot[] = [
   'gloves',   'pants',  'boots',
 ];
 
-type FocusSection = 'backpack' | 'gear' | 'stats' | 'currency';
+type FocusSection = 'backpack' | 'gear' | 'stats' | 'options' | 'currency';
 
 interface FocusTarget {
   section: FocusSection;
@@ -73,9 +74,10 @@ function enhancementGlowStyle(level: number): React.CSSProperties | undefined {
 
 export function RightDock({
   snapshot,
-  optionsMenuRef,
-  optionsButton,
-  optionsPopover,
+  optionsMenuOpen,
+  onSetOptionsMenuOpen,
+  hasOptionsAlert,
+  optionsPanelContent,
   onToggleCollapse,
   onSetCollapsed,
   onSetControllerFocused,
@@ -160,6 +162,13 @@ export function RightDock({
   };
 
   useEffect(() => {
+    if (optionsMenuOpen) {
+      setActiveTab('options');
+      if (snapshot.dockCollapsed) onSetCollapsed(false);
+    }
+  }, [optionsMenuOpen, snapshot.dockCollapsed, onSetCollapsed]);
+
+  useEffect(() => {
     const handleNav = (ev: MenuNavEvents) => {
       const {
         snapshot: snap,
@@ -219,19 +228,20 @@ export function RightDock({
         return;
       }
 
-      // LB / RB: Cycle between Bag, Gear, and Character tabs
+      // LB / RB: Cycle between Bag, Gear, Character, and Settings tabs
       if (ev.lb || ev.rb) {
-        const order: DockTab[] = ['backpack', 'gear', 'stats'];
+        const order: DockTab[] = ['backpack', 'gear', 'stats', 'options'];
         const curIdx = order.indexOf(tab);
         const nextTab = order[(curIdx + (ev.rb ? 1 : order.length - 1)) % order.length];
         setActiveTab(nextTab);
         setPadFocus({ section: nextTab, index: 0 });
+        onSetOptionsMenuOpen?.(nextTab === 'options');
         return;
       }
 
       // Y: Quick jump between Currency Pouch and active tab
       if (ev.actionY) {
-        if (tab === 'stats') return;
+        if (tab === 'stats' || tab === 'options') return;
         setPadFocus(
           cur.section === 'currency'
             ? { section: tab, index: 0 }
@@ -440,13 +450,11 @@ export function RightDock({
   return (
     <>
       <div
-        ref={optionsMenuRef}
         className={`right-dock-anchor ${snapshot.dockCollapsed ? 'is-collapsed' : ''}`}
         onMouseDown={stopCanvasPropagation}
         onWheel={stopCanvasPropagation}
         onContextMenu={(e) => e.preventDefault()}
       >
-        {optionsPopover}
         {/* Left-Anchored PoE-Style Floating Item (with Side-by-Side Equipped Comparison) or Currency Tooltip */}
         {!snapshot.dockCollapsed && (focusedItemInfo || focusedCurrency) && (
           <div className="right-dock-tooltip-slot">
@@ -519,6 +527,7 @@ export function RightDock({
               onClick={() => {
                 releasePadFocusOnMouse();
                 setActiveTab('backpack');
+                if (optionsMenuOpen) onSetOptionsMenuOpen?.(false);
                 if (snapshot.dockCollapsed) onSetCollapsed(false);
               }}
             >
@@ -543,6 +552,7 @@ export function RightDock({
               onClick={() => {
                 releasePadFocusOnMouse();
                 setActiveTab('gear');
+                if (optionsMenuOpen) onSetOptionsMenuOpen?.(false);
                 if (snapshot.dockCollapsed) onSetCollapsed(false);
               }}
             >
@@ -564,6 +574,7 @@ export function RightDock({
               onClick={() => {
                 releasePadFocusOnMouse();
                 setActiveTab('stats');
+                if (optionsMenuOpen) onSetOptionsMenuOpen?.(false);
                 if (snapshot.dockCollapsed) onSetCollapsed(false);
               }}
             >
@@ -573,7 +584,29 @@ export function RightDock({
               {!snapshot.dockCollapsed && activeTab === 'stats' && <span>Char</span>}
             </button>
 
-            {optionsButton}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!snapshot.dockCollapsed && activeTab === 'options'}
+              aria-label="Settings"
+              title={
+                isGamepad
+                  ? 'Settings & Menu (LT)'
+                  : 'Settings & Menu — Mastery, Quests, Settings & Controls'
+              }
+              className={`dock-tab-btn dock-options-tab-btn ${
+                !snapshot.dockCollapsed && activeTab === 'options' ? 'active' : ''
+              } ${hasOptionsAlert ? 'has-alert' : ''}`}
+              onClick={() => {
+                releasePadFocusOnMouse();
+                setActiveTab('options');
+                if (snapshot.dockCollapsed) onSetCollapsed(false);
+              }}
+            >
+              <span className="dock-tab-icon" aria-hidden="true">
+                ⚙
+              </span>
+            </button>
 
             <button
               type="button"
@@ -854,8 +887,15 @@ export function RightDock({
                 </div>
               )}
 
+              {/* Tab 4: Settings & Game Menu */}
+              {activeTab === 'options' && (
+                <div className="dock-options-panel" role="tabpanel" aria-label="Settings and Menu">
+                  {optionsPanelContent}
+                </div>
+              )}
+
               {/* Dedicated Icon-Centric Currency Pouch & Item Action Hints (Bag / Gear tabs only) */}
-              {activeTab !== 'stats' && (
+              {(activeTab === 'backpack' || activeTab === 'gear') && (
                 <>
                   <div className="dock-currency-section">
                 <div className="dock-currency-header-slot">
