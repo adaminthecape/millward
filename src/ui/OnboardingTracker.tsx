@@ -26,39 +26,41 @@ export function OnboardingTracker({
   const steps: TrackerStepDef[] = [
     {
       key: 'castSkill',
-      title: 'Test a Skill',
-      hint: isGamepad ? 'Press X, Y, RB, or B to dash' : 'Press Q, W, E, or Space to dash',
-      done: onboarding.steps.castSkill,
-    },
-    {
-      key: 'enterFrontier',
-      title: 'Enter the Frontier',
+      title: 'Attack & Auto-Fire',
       hint: isGamepad
-        ? 'Walk to Havenbrook Portal (East) or Waygate (NW) and press A'
-        : 'Walk to Havenbrook Portal (East) or Waygate (NW) and press F',
-      done: onboarding.steps.enterFrontier,
+        ? 'Hold X to auto-fire your primary skill, or press B to dash'
+        : 'Hold Q or RMB to auto-fire your primary skill, or Space to dash',
+      done: onboarding.steps.castSkill,
     },
     {
       key: 'slayAndLoot',
       title: 'Slay a Foe & Pick Up Loot',
       hint: isGamepad
-        ? 'Defeat an enemy and press A near dropped loot'
-        : 'Defeat an enemy and press F (or click) dropped loot',
+        ? 'Defeat an enemy and press A near dropped gear'
+        : 'Defeat an enemy and press F (or click) dropped gear',
       done: onboarding.steps.slayAndLoot,
     },
     {
       key: 'equipGear',
-      title: 'Equip an Item',
+      title: 'Equip an Upgrade',
       hint: isGamepad
-        ? 'Press Menu to focus Bag, then A to equip gear'
-        : 'Open Bag (I) on the right dock and click an item to equip',
+        ? 'Press Menu to focus Bag, then A to equip a green ▲ item'
+        : 'Open Bag (I) on the right dock and click a green ▲ item',
       done: onboarding.steps.equipGear,
     },
     {
       key: 'craftOrSalvage',
       title: 'Craft or Salvage Gear',
-      hint: 'Click a currency orb in your Pouch to craft, or salvage unwanted gear',
+      hint: 'Click a currency orb in your Pouch to craft, or toggle Salvage Mode',
       done: onboarding.steps.craftOrSalvage,
+    },
+    {
+      key: 'enterFrontier',
+      title: 'Reach the Exit Portal',
+      hint: isGamepad
+        ? 'Follow the purple portal on the minimap and press A to clear Stage 1'
+        : 'Follow the purple portal on the minimap and press F to clear Stage 1',
+      done: onboarding.steps.enterFrontier,
     },
   ];
 

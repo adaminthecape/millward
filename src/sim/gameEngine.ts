@@ -645,6 +645,8 @@ export class GameEngine {
       this.showWaygate = false;
       this.craftFeedback = null;
       this.onboarding = createFreshOnboarding();
+      this.launchCampaign(1);
+      return;
     }
     this.enterSanctuary(true);
   }
@@ -767,7 +769,7 @@ export class GameEngine {
 
   private launchExpedition(mapIndex: number, options: MapGenOptions): void {
     this.finalizeCurrentMapRun('abandoned');
-    if (!this.onboarding.steps.enterFrontier) {
+    if (!this.onboarding.steps.enterFrontier && (options.mode !== 'campaign' || mapIndex > 1)) {
       this.onboarding.steps.enterFrontier = true;
     }
     this.showWaygate = false;
@@ -4403,7 +4405,7 @@ export class GameEngine {
 
 function createFreshOnboarding(): OnboardingProgress {
   return {
-    welcomeDismissed: false,
+    welcomeDismissed: true,
     trackerDismissed: false,
     steps: {
       castSkill: false,

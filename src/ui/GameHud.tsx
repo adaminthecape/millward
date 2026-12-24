@@ -720,6 +720,28 @@ export function GameHud({
 
       {/* Bottom-Center Compact SVG Skill Bar */}
       <div className="hud-bottom">
+        {!snapshot.onboarding.steps.castSkill &&
+          !snapshot.onboarding.trackerDismissed &&
+          !snapshot.playerDead && (
+            <div className="autofire-callout ornate-panel" role="status">
+              <span className="autofire-badge">TIP</span>
+              <span>
+                {isGamepad ? (
+                  <>
+                    Hold <kbd>X</kbd> to auto-fire{' '}
+                    <strong>{snapshot.skills[0]?.name ?? 'Primary'}</strong> · <kbd>LS</kbd> Move
+                    · <kbd>B</kbd> Dash
+                  </>
+                ) : (
+                  <>
+                    Hold <kbd>Q</kbd> or <kbd>RMB</kbd> to auto-fire{' '}
+                    <strong>{snapshot.skills[0]?.name ?? 'Primary'}</strong> · <kbd>LMB</kbd> Move
+                    · <kbd>Space</kbd> Dash
+                  </>
+                )}
+              </span>
+            </div>
+          )}
         <div className="skill-bar ornate-panel">
           {snapshot.skills.map((skill) => {
             const onCd = skill.remainingCooldown > 0.01;
@@ -749,7 +771,9 @@ export function GameHud({
                 <div className="skill-tooltip ornate-panel" role="tooltip">
                   <strong>{skill.name}</strong>
                   <span>
-                    {rawKey} · {skill.cooldown}s CD
+                    {skill.slot === 'primary'
+                      ? `Hold ${rawKey} to auto-fire · ${skill.cooldown}s CD`
+                      : `${rawKey} · ${skill.cooldown}s CD`}
                   </span>
                 </div>
               </div>
@@ -761,13 +785,13 @@ export function GameHud({
           <div className="hud-move-tip">
             {isGamepad ? (
               <>
-                <kbd>LS</kbd> Move · <kbd>X/Y/RB</kbd> Skills · <kbd>B</kbd> Dash ·{' '}
-                <kbd>A</kbd> Loot · <kbd>Menu</kbd> Gear
+                <kbd>LS</kbd> Move · Hold <kbd>X</kbd> Auto-Fire · <kbd>Y/RB</kbd> Skills ·{' '}
+                <kbd>B</kbd> Dash · <kbd>A</kbd> Loot · <kbd>Menu</kbd> Gear
               </>
             ) : (
               <>
-                <kbd>LMB</kbd> Move · <kbd>Q/W/E</kbd> Skills · <kbd>Space</kbd> Dash ·{' '}
-                <kbd>F</kbd> Loot · <kbd>I</kbd> Gear
+                <kbd>LMB</kbd> Move · Hold <kbd>Q/RMB</kbd> Auto-Fire · <kbd>W/E</kbd> Skills ·{' '}
+                <kbd>Space</kbd> Dash · <kbd>F</kbd> Loot · <kbd>I</kbd> Gear
               </>
             )}
           </div>
