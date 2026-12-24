@@ -9,7 +9,8 @@ import { OnboardingTracker } from './OnboardingTracker';
 import { RightDock } from './RightDock';
 import { SkillIcon } from './SkillIcon';
 import { StashModal } from './StashModal';
-import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM, registerOptionsMenuNavHandler } from './store';
+import { TouchControls } from './TouchControls';
+import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM, registerOptionsMenuNavHandler, useGameStore } from './store';
 import { WaygateModal } from './WaygateModal';
 import { WelcomeModal } from './WelcomeModal';
 import { WorldMapModal } from './WorldMapModal';
@@ -134,6 +135,25 @@ export function GameHud({
   onDismissOnboardingTracker,
 }: GameHudProps) {
   const isGamepad = snapshot.inputMode === 'gamepad';
+  const touchControlsSetting = useGameStore((s) => s.appSettings.touchControls);
+  const isTouchDevice =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const showTouchControls =
+    touchControlsSetting === 'on' ||
+    (touchControlsSetting === 'auto' && isTouchDevice && !isGamepad);
+  const anyModalOpen =
+    snapshot.playerDead ||
+    snapshot.runVictory ||
+    snapshot.showWaygate ||
+    snapshot.showStash ||
+    snapshot.showWorldMap ||
+    snapshot.showMastery ||
+    snapshot.showQuestJournal ||
+    snapshot.showNoticeBoard ||
+    Boolean(snapshot.activeInspectable) ||
+    Boolean(snapshot.activeNpc);
   const hpPct = Math.max(0, Math.min(100, (snapshot.playerHp / snapshot.playerMaxHp) * 100));
   const target = snapshot.focusedEnemy;
 
@@ -320,7 +340,11 @@ export function GameHud({
   }, [activeRegionSeq]);
 
   return (
-    <div className={`hud-layer atmosphere-region-${snapshot.regionIndex}`}>
+    <div
+      className={`hud-layer atmosphere-region-${snapshot.regionIndex} ${
+        showTouchControls ? 'touch-hud-active' : ''
+      }`}
+    >
       <div className="viewport-vignette" aria-hidden="true" />
       {/* Top-Left Region & Floor Info */}
       <div className="hud-top-left">
@@ -717,6 +741,9 @@ export function GameHud({
           </button>
         </div>
       </div>
+
+      {/* Virtual Touch Thumbstick & Action Buttons (Auto-hidden when a Gamepad is active or Off in Settings) */}
+      {showTouchControls && !anyModalOpen && <TouchControls snapshot={snapshot} />}
 
       {/* Bottom-Center Compact SVG Skill Bar */}
       <div className="hud-bottom">

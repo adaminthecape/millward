@@ -7,6 +7,7 @@ import {
   type CombatParticlesSetting,
   type FpsCapSetting,
   type ResolutionScaleSetting,
+  type TouchControlsSetting,
 } from '../storage/appSettings';
 import {
   buildSaveExportBundle,
@@ -356,6 +357,33 @@ export function SettingsModal({
                 >
                   {settings.showControlHints ? 'On' : 'Off'}
                 </button>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-info">
+                  <strong>Touch Controls</strong>
+                  <span>
+                    Virtual thumbstick &amp; buttons (Auto hides automatically when using a gamepad).
+                  </span>
+                </div>
+                <div className="segmented-group">
+                  {(
+                    [
+                      ['auto', 'Auto'],
+                      ['on', 'On'],
+                      ['off', 'Off'],
+                    ] as Array<[TouchControlsSetting, string]>
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`seg-btn ${settings.touchControls === val ? 'active' : ''}`}
+                      onClick={() => onUpdateSettings({ touchControls: val })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="setting-row">

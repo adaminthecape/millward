@@ -1,19 +1,18 @@
 import { useEffect, useState } from 'react';
 
-function isSmallOrTouchViewport(): boolean {
+function isPortraitTouchViewport(): boolean {
   if (typeof window === 'undefined') return false;
-  const narrow = window.innerWidth <= 820;
   const coarsePointer =
     typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  return narrow || coarsePointer;
+  return coarsePointer && window.innerHeight > window.innerWidth;
 }
 
 export function ViewportNotice() {
-  const [visible, setVisible] = useState<boolean>(() => isSmallOrTouchViewport());
+  const [visible, setVisible] = useState<boolean>(() => isPortraitTouchViewport());
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
-    const onResize = () => setVisible(isSmallOrTouchViewport());
+    const onResize = () => setVisible(isPortraitTouchViewport());
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -23,8 +22,8 @@ export function ViewportNotice() {
   return (
     <div className="viewport-notice ornate-panel" role="status">
       <span>
-        <strong>Desktop or Controller Recommended:</strong> Millward is built for Mouse & Keyboard
-        or a connected Xbox/handheld gamepad.
+        <strong>Rotate to Landscape:</strong> Millward plays best sideways with the virtual
+        thumbstick and skill buttons.
       </span>
       <button type="button" className="hud-small-btn" onClick={() => setDismissed(true)}>
         Dismiss

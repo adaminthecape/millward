@@ -19,9 +19,21 @@ export interface MenuNavEvents {
   toggleInventory: boolean;
 }
 
+export const touchInputBridge = {
+  moveX: 0,
+  moveY: 0,
+  primaryHeld: false,
+  secondaryJustPressed: false,
+  heavyJustPressed: false,
+  dashJustPressed: false,
+  interactJustPressed: false,
+  interactHeld: false,
+  active: false,
+};
+
 /**
  * Unified Input Intent Layer:
- * Polls Mouse, Keyboard, and HTML5 Gamepad API every frame and auto-switches HUD glyphs.
+ * Polls Mouse, Keyboard, Touch, and HTML5 Gamepad API every frame and auto-switches HUD glyphs.
  */
 export class InputManager {
   private mode: InputMode = 'keyboard';
@@ -202,6 +214,33 @@ export class InputManager {
     }
     const zoomReset =
       this.keysJustPressed.has('Digit0') || this.keysJustPressed.has('Numpad0');
+
+    // Merge Virtual Touch Controls (Thumbstick + Action Pad)
+    if (touchInputBridge.moveX !== 0 || touchInputBridge.moveY !== 0) {
+      moveVector = screenDirToTileDir(touchInputBridge.moveX, touchInputBridge.moveY);
+    }
+    if (touchInputBridge.primaryHeld) {
+      skillsPressed.primary = true;
+    }
+    if (touchInputBridge.secondaryJustPressed) {
+      skillsPressed.secondary = true;
+      touchInputBridge.secondaryJustPressed = false;
+    }
+    if (touchInputBridge.heavyJustPressed) {
+      skillsPressed.heavy = true;
+      touchInputBridge.heavyJustPressed = false;
+    }
+    if (touchInputBridge.dashJustPressed) {
+      skillsPressed.dash = true;
+      touchInputBridge.dashJustPressed = false;
+    }
+    if (touchInputBridge.interactJustPressed) {
+      interactPressed = true;
+      touchInputBridge.interactJustPressed = false;
+    }
+    if (touchInputBridge.interactHeld) {
+      interactHeld = true;
+    }
 
     if (pad) {
       const ls = this.applyDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0);

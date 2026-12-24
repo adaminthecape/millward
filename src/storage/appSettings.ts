@@ -1,6 +1,7 @@
 export type ResolutionScaleSetting = 'native' | '1x' | '0.75x';
 export type CombatParticlesSetting = 'full' | 'reduced' | 'off';
 export type FpsCapSetting = 'uncapped' | '60' | '30';
+export type TouchControlsSetting = 'auto' | 'on' | 'off';
 
 export interface AppSettings {
   // Graphics & Performance
@@ -19,6 +20,7 @@ export interface AppSettings {
   // Gameplay & Interface
   autoPauseOnBlur: boolean;
   showControlHints: boolean;
+  touchControls: TouchControlsSetting;
   globalDropRate: number; // 0.25 .. 4.00 in 0.25 steps
   currencyDropRate: number; // 0.25 .. 4.00 in 0.25 steps
   difficultyMult: number; // 0.25 .. 4.00 in 0.25 steps
@@ -38,6 +40,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   masterVolume: 80,
   autoPauseOnBlur: true,
   showControlHints: true,
+  touchControls: 'auto',
   globalDropRate: 1,
   currencyDropRate: 1,
   difficultyMult: 1,
@@ -112,20 +115,35 @@ function sanitizeSettings(raw: unknown): AppSettings {
       typeof r.showControlHints === 'boolean'
         ? r.showControlHints
         : DEFAULT_APP_SETTINGS.showControlHints,
+    touchControls:
+      r.touchControls === 'auto' || r.touchControls === 'on' || r.touchControls === 'off'
+        ? r.touchControls
+        : DEFAULT_APP_SETTINGS.touchControls,
     globalDropRate: sanitizeDropRate(r.globalDropRate, DEFAULT_APP_SETTINGS.globalDropRate),
     currencyDropRate: sanitizeDropRate(r.currencyDropRate, DEFAULT_APP_SETTINGS.currencyDropRate),
     difficultyMult: sanitizeDropRate(r.difficultyMult, DEFAULT_APP_SETTINGS.difficultyMult),
   };
 }
 
+function isCoarseTouchDevice(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(pointer: coarse)').matches;
+}
+
 export function loadAppSettings(): AppSettings {
   if (typeof window === 'undefined') return { ...DEFAULT_APP_SETTINGS };
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_APP_SETTINGS };
+    if (!raw) {
+      return isCoarseTouchDevice()
+        ? { ...DEFAULT_APP_SETTINGS, ...LOW_SPEC_GRAPHICS_PRESET }
+        : { ...DEFAULT_APP_SETTINGS };
+    }
     return sanitizeSettings(JSON.parse(raw));
   } catch {
-    return { ...DEFAULT_APP_SETTINGS };
+    return isCoarseTouchDevice()
+      ? { ...DEFAULT_APP_SETTINGS, ...LOW_SPEC_GRAPHICS_PRESET }
+      : { ...DEFAULT_APP_SETTINGS };
   }
 }
 

@@ -640,7 +640,10 @@ export class GameEngine {
       this.activeInspectable = null;
       this.activeBuffs = [];
       this.overworldReturnPoint = null;
-      this.dockCollapsed = false;
+      this.dockCollapsed =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: coarse)').matches;
       this.dockControllerFocused = false;
       this.showWaygate = false;
       this.craftFeedback = null;
