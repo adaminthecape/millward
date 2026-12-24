@@ -51,17 +51,17 @@ function easeOutCubic(t: number): number {
  */
 const ONE_SHOT_CLIPS: Partial<Record<EntityAnimName, OneShotClipDef>> = {
   attack_lunge: {
-    duration: 0.22,
+    duration: 0.2,
     priority: 2,
     eval: (p) => {
-      // Quick forward snap peaking at p=0.25, then smooth recovery
+      // Crisp forward step + subtle recoil, no exaggerated hip tilt
       const punch = p < 0.25 ? p / 0.25 : 1 - easeOutCubic((p - 0.25) / 0.75);
       return {
-        offsetX: 8 * punch,
-        offsetY: -2.5 * punch,
-        scaleX: 1 + 0.16 * punch,
-        scaleY: 1 - 0.12 * punch,
-        rotation: 0.24 * punch,
+        offsetX: 4.5 * punch,
+        offsetY: -2.0 * punch,
+        scaleX: 1 + 0.06 * punch,
+        scaleY: 1 - 0.04 * punch,
+        rotation: 0.08 * punch,
         alpha: 1,
       };
     },

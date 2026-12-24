@@ -1276,7 +1276,7 @@ export class IsoRenderer {
       strideSpeed: 11,
     });
     node.rig.scale.set(faceDir * pose.scaleX, pose.scaleY);
-    node.rig.rotation = pose.rotation;
+    node.rig.rotation = faceDir * pose.rotation;
     node.rig.position.set(faceDir * pose.offsetX, pose.offsetY);
     node.rig.alpha = pose.alpha;
 
@@ -1363,7 +1363,7 @@ export class IsoRenderer {
       strideSpeed: 14,
     });
     this.playerRig.scale.set(playerFaceDir * playerPose.scaleX, playerPose.scaleY);
-    this.playerRig.rotation = playerPose.rotation;
+    this.playerRig.rotation = playerFaceDir * playerPose.rotation;
     this.playerRig.position.set(playerFaceDir * playerPose.offsetX, playerPose.offsetY);
 
     // Update player position, hit flash, & depth sorting
@@ -1770,7 +1770,7 @@ export class IsoRenderer {
       const pose = updateEntityAnim(dying.anim, dt, { moving: false });
       const faceDir = dying.rig.scale.x >= 0 ? 1 : -1;
       dying.rig.scale.set(faceDir * pose.scaleX, pose.scaleY);
-      dying.rig.rotation = pose.rotation;
+      dying.rig.rotation = faceDir * pose.rotation;
       dying.rig.position.set(faceDir * pose.offsetX, pose.offsetY);
       dying.container.alpha = pose.alpha;
       if (dying.anim.oneShotTime >= dying.anim.oneShotDuration) {
