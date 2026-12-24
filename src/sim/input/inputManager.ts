@@ -192,6 +192,7 @@ export class InputManager {
     let toggleInventoryPressed =
       this.keysJustPressed.has('KeyI') || this.keysJustPressed.has('Tab');
     let toggleMinimapPressed = this.keysJustPressed.has('KeyM');
+    let toggleOptionsMenuPressed = false;
     let zoomDelta = this.wheelZoomSteps;
     if (this.keysJustPressed.has('Equal') || this.keysJustPressed.has('NumpadAdd')) {
       zoomDelta += 1;
@@ -243,6 +244,9 @@ export class InputManager {
       if (this.isPadButtonJustPressed(pad, 9)) {
         toggleInventoryPressed = true;
       }
+      if (this.isPadButtonJustPressed(pad, 6)) {
+        toggleOptionsMenuPressed = true;
+      }
       if (this.isPadButtonJustPressed(pad, 8)) {
         toggleMinimapPressed = true;
       }
@@ -281,6 +285,7 @@ export class InputManager {
       returnToSanctuaryPressed,
       toggleInventoryPressed,
       toggleMinimapPressed,
+      toggleOptionsMenuPressed,
       zoomDelta,
       zoomReset,
     };

@@ -7,8 +7,9 @@ import { Minimap } from './Minimap';
 import { NpcDialogModal } from './NpcDialogModal';
 import { OnboardingTracker } from './OnboardingTracker';
 import { RightDock } from './RightDock';
+import { SkillIcon } from './SkillIcon';
 import { StashModal } from './StashModal';
-import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from './store';
+import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM, registerOptionsMenuNavHandler } from './store';
 import { WaygateModal } from './WaygateModal';
 import { WelcomeModal } from './WelcomeModal';
 import { WorldMapModal } from './WorldMapModal';
@@ -18,6 +19,8 @@ interface GameHudProps {
   mapRunsCount: number;
   cameraZoom: number;
   showControlHints: boolean;
+  optionsMenuOpen: boolean;
+  onSetOptionsMenuOpen: (open: boolean) => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetZoom: () => void;
@@ -76,6 +79,8 @@ export function GameHud({
   mapRunsCount,
   cameraZoom,
   showControlHints,
+  optionsMenuOpen,
+  onSetOptionsMenuOpen,
   onZoomIn,
   onZoomOut,
   onResetZoom,
@@ -134,19 +139,128 @@ export function GameHud({
 
   const [dismissedToastSeq, setDismissedToastSeq] = useState<number | null>(null);
   const [dismissedRegionSeq, setDismissedRegionSeq] = useState<number | null>(null);
-  const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
+  const [menuFocusIdx, setMenuFocusIdx] = useState(0);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
 
+  const hasReadyQuest = Object.values(snapshot.questProgress).some((q) => q?.status === 'ready');
+  const hasMenuAlert = snapshot.unspentMasteryPoints > 0 || hasReadyQuest;
+
+  const optionsMenuItems: Array<{
+    id: string;
+    label: string;
+    meta?: string;
+    metaTone?: 'on' | 'muted' | 'alert';
+    accent?: boolean;
+    dividerBefore?: boolean;
+    keepOpen?: boolean;
+    action: () => void;
+  }> = [
+    ...(snapshot.mapMode === 'sanctuary'
+      ? [
+          {
+            id: 'waygate',
+            label: 'Waygate',
+            meta: 'Portal',
+            accent: true,
+            action: () => onOpenWaygate('campaign'),
+          },
+          {
+            id: 'stash',
+            label: 'Global Stash',
+            meta: 'Vault',
+            action: onOpenStash,
+          },
+        ]
+      : [
+          {
+            id: 'return-sanctuary',
+            label: 'Return to Sanctuary',
+            meta: 'Home',
+            action:
+              snapshot.nearPortal && !snapshot.portalLockReason
+                ? onCompleteAndReturnToSanctuary
+                : onEnterSanctuary,
+          },
+        ]),
+    {
+      id: 'mastery',
+      label: 'Mastery',
+      meta: snapshot.unspentMasteryPoints > 0 ? `+${snapshot.unspentMasteryPoints}` : 'K',
+      metaTone: snapshot.unspentMasteryPoints > 0 ? 'alert' : undefined,
+      accent: snapshot.unspentMasteryPoints > 0,
+      action: onToggleMastery,
+    },
+    {
+      id: 'quests',
+      label: 'Quests',
+      meta: hasReadyQuest ? 'Ready' : 'J',
+      metaTone: hasReadyQuest ? 'alert' : undefined,
+      accent: hasReadyQuest,
+      action: onToggleQuestJournal,
+    },
+    {
+      id: 'world-map',
+      label: 'World Map',
+      meta: 'M',
+      action: onToggleWorldMap,
+    },
+    {
+      id: 'map-log',
+      label: 'Map Log',
+      meta: String(mapRunsCount),
+      action: onOpenMapStats,
+    },
+    {
+      id: 'settings',
+      label: 'Settings',
+      meta: 'App',
+      accent: true,
+      dividerBefore: true,
+      action: onOpenSettings,
+    },
+    {
+      id: 'controls',
+      label: 'Controls',
+      meta: '?',
+      action: onOpenControls,
+    },
+    {
+      id: 'sound',
+      label: 'Sound Effects',
+      meta: snapshot.sfxMuted ? 'Off' : 'On',
+      metaTone: snapshot.sfxMuted ? 'muted' : 'on',
+      keepOpen: true,
+      action: onToggleMute,
+    },
+    {
+      id: 'dock',
+      label: snapshot.dockCollapsed ? 'Show Gear Dock' : 'Hide Gear Dock',
+      meta: isGamepad ? 'Menu' : 'I',
+      action: onToggleDockCollapsed,
+    },
+    {
+      id: 'characters',
+      label: 'Characters / Title',
+      meta: 'Exit',
+      dividerBefore: true,
+      action: onChangeClass,
+    },
+  ];
+
   useEffect(() => {
-    if (!optionsMenuOpen) return;
+    if (!optionsMenuOpen) {
+      registerOptionsMenuNavHandler(null);
+      return;
+    }
+    setMenuFocusIdx(0);
     const onPointerDown = (e: MouseEvent) => {
       if (optionsMenuRef.current && !optionsMenuRef.current.contains(e.target as Node)) {
-        setOptionsMenuOpen(false);
+        onSetOptionsMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
-        setOptionsMenuOpen(false);
+        onSetOptionsMenuOpen(false);
       }
     };
     window.addEventListener('mousedown', onPointerDown);
@@ -154,8 +268,30 @@ export function GameHud({
     return () => {
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
+      registerOptionsMenuNavHandler(null);
     };
-  }, [optionsMenuOpen]);
+  }, [optionsMenuOpen, onSetOptionsMenuOpen]);
+
+  useEffect(() => {
+    if (!optionsMenuOpen) return;
+    registerOptionsMenuNavHandler((nav) => {
+      if (nav.cancel) {
+        onSetOptionsMenuOpen(false);
+        return;
+      }
+      if (nav.up) {
+        setMenuFocusIdx((i) => (i - 1 + optionsMenuItems.length) % optionsMenuItems.length);
+      } else if (nav.down) {
+        setMenuFocusIdx((i) => (i + 1) % optionsMenuItems.length);
+      } else if (nav.confirm) {
+        const item = optionsMenuItems[menuFocusIdx];
+        if (item) {
+          if (!item.keepOpen) onSetOptionsMenuOpen(false);
+          item.action();
+        }
+      }
+    });
+  });
   const activeToast =
     snapshot.craftFeedback && snapshot.craftFeedback.seq !== dismissedToastSeq
       ? snapshot.craftFeedback
@@ -165,23 +301,23 @@ export function GameHud({
       ? snapshot.regionBanner
       : null;
 
+  const activeToastSeq = activeToast?.seq ?? null;
   useEffect(() => {
-    if (!activeToast) return;
-    const seq = activeToast.seq;
+    if (activeToastSeq === null) return;
     const timer = window.setTimeout(() => {
-      setDismissedToastSeq((cur) => (cur === seq ? cur : seq));
-    }, 4500);
+      setDismissedToastSeq((cur) => (cur === activeToastSeq ? cur : activeToastSeq));
+    }, 3000);
     return () => window.clearTimeout(timer);
-  }, [activeToast]);
+  }, [activeToastSeq]);
 
+  const activeRegionSeq = activeRegionBanner?.seq ?? null;
   useEffect(() => {
-    if (!activeRegionBanner) return;
-    const seq = activeRegionBanner.seq;
+    if (activeRegionSeq === null) return;
     const timer = window.setTimeout(() => {
-      setDismissedRegionSeq((cur) => (cur === seq ? cur : seq));
+      setDismissedRegionSeq((cur) => (cur === activeRegionSeq ? cur : activeRegionSeq));
     }, 3400);
     return () => window.clearTimeout(timer);
-  }, [activeRegionBanner]);
+  }, [activeRegionSeq]);
 
   return (
     <div className={`hud-layer atmosphere-region-${snapshot.regionIndex}`}>
@@ -222,58 +358,6 @@ export function GameHud({
               </>
             )}
           </div>
-        </div>
-
-        <div className="hud-top-buttons">
-          {snapshot.mapMode === 'sanctuary' ? (
-            <>
-              <button
-                type="button"
-                className="hud-small-btn accent-btn"
-                onClick={() => onOpenWaygate('campaign')}
-              >
-                Waygate
-              </button>
-              <button type="button" className="hud-small-btn" onClick={onOpenStash}>
-                Global Stash
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="hud-small-btn"
-              onClick={
-                snapshot.nearPortal && !snapshot.portalLockReason
-                  ? onCompleteAndReturnToSanctuary
-                  : onEnterSanctuary
-              }
-            >
-              Return to Sanctuary
-            </button>
-          )}
-          <button
-            type="button"
-            className={`hud-small-btn ${snapshot.unspentMasteryPoints > 0 ? 'accent-btn mastery-glow-btn' : ''}`}
-            onClick={onToggleMastery}
-          >
-            {snapshot.unspentMasteryPoints > 0
-              ? `Mastery (+${snapshot.unspentMasteryPoints})`
-              : 'Mastery (K)'}
-          </button>
-          <button
-            type="button"
-            className={`hud-small-btn ${
-              Object.values(snapshot.questProgress).some((q) => q?.status === 'ready')
-                ? 'accent-btn mastery-glow-btn'
-                : ''
-            }`}
-            onClick={onToggleQuestJournal}
-          >
-            Quests (J)
-          </button>
-          <button type="button" className="hud-small-btn" onClick={onToggleDockCollapsed}>
-            {snapshot.dockCollapsed ? 'Show Dock' : 'Hide Dock'} ({isGamepad ? 'Menu' : 'I'})
-          </button>
         </div>
 
         {/* PoE-Style Active Map Modifiers & Risk-Reward Summary */}
@@ -588,124 +672,72 @@ export function GameHud({
               role="menu"
               aria-label="Game Options Menu"
             >
-              <button
-                type="button"
-                role="menuitem"
-                className="hud-bottom-menu-item accent"
-                onClick={() => {
-                  setOptionsMenuOpen(false);
-                  onOpenSettings();
-                }}
-              >
-                <span>Settings</span>
-                <span className="menu-item-meta">App</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="hud-bottom-menu-item"
-                onClick={() => {
-                  setOptionsMenuOpen(false);
-                  onOpenControls();
-                }}
-              >
-                <span>Controls</span>
-                <span className="menu-item-meta">?</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="hud-bottom-menu-item"
-                onClick={() => {
-                  setOptionsMenuOpen(false);
-                  onToggleWorldMap();
-                }}
-              >
-                <span>World Map</span>
-                <span className="menu-item-meta">M</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="hud-bottom-menu-item"
-                onClick={() => {
-                  setOptionsMenuOpen(false);
-                  onOpenMapStats();
-                }}
-              >
-                <span>Map Log</span>
-                <span className="menu-item-meta">{mapRunsCount}</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="hud-bottom-menu-item"
-                onClick={onToggleMute}
-              >
-                <span>Sound Effects</span>
-                <span className={`menu-item-meta ${snapshot.sfxMuted ? 'muted' : 'on'}`}>
-                  {snapshot.sfxMuted ? 'Off' : 'On'}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="hud-bottom-menu-item"
-                onClick={() => {
-                  setOptionsMenuOpen(false);
-                  onToggleDockCollapsed();
-                }}
-              >
-                <span>{snapshot.dockCollapsed ? 'Show Gear Dock' : 'Hide Gear Dock'}</span>
-                <span className="menu-item-meta">{isGamepad ? 'Menu' : 'I'}</span>
-              </button>
-              <div className="hud-bottom-menu-divider" />
-              <button
-                type="button"
-                role="menuitem"
-                className="hud-bottom-menu-item"
-                onClick={() => {
-                  setOptionsMenuOpen(false);
-                  onChangeClass();
-                }}
-              >
-                <span>Characters / Title</span>
-                <span className="menu-item-meta">Exit</span>
-              </button>
+              {optionsMenuItems.map((item, idx) => (
+                <div key={item.id}>
+                  {item.dividerBefore && <div className="hud-bottom-menu-divider" />}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`hud-bottom-menu-item ${item.accent ? 'accent' : ''} ${
+                      isGamepad && idx === menuFocusIdx ? 'focused' : ''
+                    }`}
+                    onMouseEnter={() => setMenuFocusIdx(idx)}
+                    onClick={() => {
+                      if (!item.keepOpen) onSetOptionsMenuOpen(false);
+                      item.action();
+                    }}
+                  >
+                    <span>{item.label}</span>
+                    {item.meta && (
+                      <span className={`menu-item-meta ${item.metaTone ?? ''}`}>
+                        {item.meta}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              ))}
             </div>
           )}
 
           <button
             type="button"
-            className={`hud-bottom-menu-btn ornate-panel ${optionsMenuOpen ? 'open' : ''}`}
+            className={`hud-bottom-menu-btn ornate-panel ${optionsMenuOpen ? 'open' : ''} ${
+              hasMenuAlert ? 'has-alert' : ''
+            }`}
             aria-expanded={optionsMenuOpen}
             aria-haspopup="menu"
-            onClick={() => setOptionsMenuOpen((prev) => !prev)}
-            title="Game Options, Settings, Controls & Log"
+            onClick={() => onSetOptionsMenuOpen(!optionsMenuOpen)}
+            title="Game Options, Mastery, Quests, Settings & Controls"
           >
             <span className="menu-btn-gear">⚙</span>
             <span>Options</span>
+            {isGamepad && <span className="menu-btn-pad">LT</span>}
+            {hasMenuAlert && <span className="menu-btn-dot" aria-hidden="true" />}
             <span className="menu-btn-caret">{optionsMenuOpen ? '▾' : '▴'}</span>
           </button>
         </div>
       </div>
 
-      {/* Bottom-Center Ornate Skill Bar */}
+      {/* Bottom-Center Compact SVG Skill Bar */}
       <div className="hud-bottom">
         <div className="skill-bar ornate-panel">
           {snapshot.skills.map((skill) => {
             const onCd = skill.remainingCooldown > 0.01;
             const cdPct = onCd ? (skill.remainingCooldown / skill.cooldown) * 100 : 0;
+            const rawKey = isGamepad ? skill.xboxLabel : skill.keyLabel;
+            const compactKey =
+              rawKey === 'Q / RMB' ? 'Q' : rawKey === 'Space' ? 'Spc' : rawKey;
             return (
               <div
                 key={skill.id}
                 className={`skill-slot ${onCd ? 'on-cd' : ''}`}
                 style={{ '--skill-accent': skill.accentColor } as React.CSSProperties}
+                title={`${skill.name} (${rawKey}) · ${skill.cooldown}s CD`}
               >
-                <span className="skill-glyph">
-                  {isGamepad ? skill.xboxLabel : skill.keyLabel}
-                </span>
-                <span className="skill-name">{skill.name}</span>
+                <div className="skill-icon-wrap">
+                  <SkillIcon skillId={skill.id} color={skill.accentColor} size={28} />
+                </div>
+                <span className="skill-glyph">{compactKey}</span>
                 {onCd && (
                   <>
                     <div className="skill-cd-overlay" style={{ height: `${cdPct}%` }} />
@@ -714,6 +746,12 @@ export function GameHud({
                     </span>
                   </>
                 )}
+                <div className="skill-tooltip ornate-panel" role="tooltip">
+                  <strong>{skill.name}</strong>
+                  <span>
+                    {rawKey} · {skill.cooldown}s CD
+                  </span>
+                </div>
               </div>
             );
           })}

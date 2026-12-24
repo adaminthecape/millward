@@ -11,6 +11,7 @@ import {
   dispatchClassSelectNav,
   dispatchInventoryNav,
   dispatchNpcNav,
+  dispatchOptionsMenuNav,
   dispatchStashNav,
   dispatchWaygateNav,
   dispatchWelcomeNav,
@@ -31,6 +32,8 @@ export function App() {
   const setShowControls = useGameStore((s) => s.setShowControls);
   const showSettings = useGameStore((s) => s.showSettings);
   const setShowSettings = useGameStore((s) => s.setShowSettings);
+  const showOptionsMenu = useGameStore((s) => s.showOptionsMenu);
+  const setShowOptionsMenu = useGameStore((s) => s.setShowOptionsMenu);
   const appSettings = useGameStore((s) => s.appSettings);
   const updateAppSettings = useGameStore((s) => s.updateAppSettings);
   const resetAppSettings = useGameStore((s) => s.resetAppSettings);
@@ -131,6 +134,11 @@ export function App() {
             const nav = input.pollMenuNav(dt);
             if (nav.cancel) {
               useGameStore.getState().setShowSettings(false);
+            }
+          } else if (useGameStore.getState().showOptionsMenu && gameEngine.screen === 'playing') {
+            const nav = input.pollMenuNav(dt);
+            if (nav.up || nav.down || nav.confirm || nav.cancel) {
+              dispatchOptionsMenuNav(nav);
             }
           } else if (useGameStore.getState().showControls) {
             const nav = input.pollMenuNav(dt);
@@ -281,12 +289,16 @@ export function App() {
           }
         } else {
           const intent = input.pollGameplay();
-          if (intent.zoomReset) {
-            useGameStore.getState().resetCameraZoom();
-          } else if (intent.zoomDelta !== 0) {
-            useGameStore.getState().adjustCameraZoom(intent.zoomDelta);
+          if (intent.toggleOptionsMenuPressed) {
+            useGameStore.getState().setShowOptionsMenu(true);
+          } else {
+            if (intent.zoomReset) {
+              useGameStore.getState().resetCameraZoom();
+            } else if (intent.zoomDelta !== 0) {
+              useGameStore.getState().adjustCameraZoom(intent.zoomDelta);
+            }
+            gameEngine.step(dt, intent);
           }
-          gameEngine.step(dt, intent);
         }
 
         renderer.setTargetZoom(useGameStore.getState().cameraZoom);
@@ -434,6 +446,8 @@ export function App() {
           mapRunsCount={mapRuns.length}
           cameraZoom={cameraZoom}
           showControlHints={appSettings.showControlHints}
+          optionsMenuOpen={showOptionsMenu}
+          onSetOptionsMenuOpen={setShowOptionsMenu}
           onZoomIn={() => adjustCameraZoom(1)}
           onZoomOut={() => adjustCameraZoom(-1)}
           onResetZoom={resetCameraZoom}

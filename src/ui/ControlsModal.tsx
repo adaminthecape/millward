@@ -14,6 +14,7 @@ const CONTROL_ROWS: Array<{ action: string; mk: string; pad: string }> = [
   { action: 'Interact / Loot / Open Chest', mk: 'F (or Click)', pad: 'A' },
   { action: 'Enter Area Exit Portal', mk: 'G (or Hold F)', pad: 'Hold A' },
   { action: 'Bag & Gear Dock', mk: 'I (live / non-pausing)', pad: 'Menu (pauses combat)' },
+  { action: 'Quick Options Menu', mk: 'Click Options (bottom-left)', pad: 'LT' },
   { action: 'Switch Dock Tab', mk: 'Click Bag / Gear', pad: 'LB / RB' },
   { action: 'World Map', mk: 'M', pad: '—' },
   { action: 'Camera Zoom', mk: 'Mouse Wheel / + / -', pad: '—' },

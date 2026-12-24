@@ -795,6 +795,7 @@ export interface InputIntent {
   returnToSanctuaryPressed: boolean;
   toggleInventoryPressed: boolean;
   toggleMinimapPressed: boolean;
+  toggleOptionsMenuPressed: boolean;
   /** Positive = zoom in, negative = zoom out, 0 = unchanged */
   zoomDelta: number;
   zoomReset: boolean;

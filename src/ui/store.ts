@@ -41,6 +41,7 @@ let activeStashNavHandler: MenuNavHandler | null = null;
 let activeNpcNavHandler: MenuNavHandler | null = null;
 let activeWelcomeNavHandler: MenuNavHandler | null = null;
 let activeClassSelectNavHandler: MenuNavHandler | null = null;
+let activeOptionsMenuNavHandler: MenuNavHandler | null = null;
 
 export function registerInventoryNavHandler(handler: MenuNavHandler | null): void {
   activeMenuNavHandler = handler;
@@ -90,6 +91,14 @@ export function dispatchClassSelectNav(events: MenuNavEvents): void {
   activeClassSelectNavHandler?.(events);
 }
 
+export function registerOptionsMenuNavHandler(handler: MenuNavHandler | null): void {
+  activeOptionsMenuNavHandler = handler;
+}
+
+export function dispatchOptionsMenuNav(events: MenuNavEvents): void {
+  activeOptionsMenuNavHandler?.(events);
+}
+
 export const MIN_CAMERA_ZOOM = 0.6;
 export const MAX_CAMERA_ZOOM = 1.8;
 export const DEFAULT_CAMERA_ZOOM = 1.0;
@@ -102,6 +111,7 @@ interface GameStore {
   showMapStats: boolean;
   showControls: boolean;
   showSettings: boolean;
+  showOptionsMenu: boolean;
   appSettings: AppSettings;
   tabPaused: boolean;
   confirmDialogOpen: boolean;
@@ -115,6 +125,7 @@ interface GameStore {
   setShowMapStats: (show: boolean) => void;
   setShowControls: (show: boolean) => void;
   setShowSettings: (show: boolean) => void;
+  setShowOptionsMenu: (show: boolean) => void;
   updateAppSettings: (patch: Partial<AppSettings>) => void;
   resetAppSettings: () => void;
   deleteAllAppData: () => Promise<void>;
@@ -185,6 +196,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   showMapStats: false,
   showControls: false,
   showSettings: false,
+  showOptionsMenu: false,
   appSettings: initialAppSettings,
   tabPaused: false,
   confirmDialogOpen: false,
@@ -228,6 +240,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setShowMapStats: (showMapStats) => set({ showMapStats }),
   setShowControls: (showControls) => set({ showControls }),
   setShowSettings: (showSettings) => set({ showSettings }),
+  setShowOptionsMenu: (showOptionsMenu) => set({ showOptionsMenu }),
   updateAppSettings: (patch) =>
     set((state) => {
       const next: AppSettings = { ...state.appSettings, ...patch };
