@@ -243,6 +243,7 @@ export class GameEngine {
     null;
   private regionBannerSeq = 1;
   private onboarding: OnboardingProgress = createFreshOnboarding();
+  private salvageWarningDismissed = false;
 
   private nextEntityId = 1;
   private lastDamagedEnemyId: number | null = null;
@@ -465,6 +466,7 @@ export class GameEngine {
       slainBounties: Array.from(this.slainBounties),
       claimedBounties: Array.from(this.claimedBounties),
       onboarding: cloneOnboarding(this.onboarding),
+      salvageWarningDismissed: this.salvageWarningDismissed,
     };
   }
 
@@ -580,6 +582,7 @@ export class GameEngine {
     this.onboarding = save.onboarding
       ? normalizeOnboarding(save.onboarding)
       : createLegacyCompletedOnboarding();
+    this.salvageWarningDismissed = Boolean(save.salvageWarningDismissed);
     this.player.level = Math.max(1, save.level ?? 1);
     this.player.xp = Math.max(0, save.xp ?? 0);
     this.evaluateMilestones(true);
@@ -667,6 +670,7 @@ export class GameEngine {
       this.showWaygate = false;
       this.craftFeedback = null;
       this.onboarding = createFreshOnboarding();
+      this.salvageWarningDismissed = false;
       this.launchCampaign(1);
       return;
     }
@@ -1019,6 +1023,13 @@ export class GameEngine {
   dismissOnboardingTracker(): void {
     if (this.onboarding.trackerDismissed) return;
     this.onboarding.trackerDismissed = true;
+    this.emitSnapshot();
+    this.schedulePersist();
+  }
+
+  dismissSalvageWarning(): void {
+    if (this.salvageWarningDismissed) return;
+    this.salvageWarningDismissed = true;
     this.emitSnapshot();
     this.schedulePersist();
   }
@@ -4614,6 +4625,7 @@ export class GameEngine {
       showMinimap: this.showMinimap,
       dockCollapsed: this.dockCollapsed,
       dockControllerFocused: this.dockControllerFocused,
+      salvageWarningDismissed: this.salvageWarningDismissed,
       showWaygate: this.showWaygate,
       showStash: this.showStash,
       showWorldMap: this.showWorldMap,

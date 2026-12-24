@@ -943,6 +943,7 @@ export interface UiSnapshot {
   showMinimap: boolean;
   dockCollapsed: boolean;
   dockControllerFocused: boolean;
+  salvageWarningDismissed: boolean;
   showWaygate: boolean;
   showStash: boolean;
   showWorldMap: boolean;

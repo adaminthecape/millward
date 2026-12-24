@@ -1208,6 +1208,24 @@ kbd {
   border: 1px solid rgba(124, 96, 60, 0.35);
 }
 
+.dock-currency-header-slot {
+  position: relative;
+}
+
+.craft-armed-banner.inline-currency-banner {
+  position: absolute;
+  inset: -3px -4px;
+  padding: 2px 7px;
+  margin: 0;
+  font-size: 11px;
+  z-index: 2;
+}
+
+.craft-armed-banner.inline-currency-banner button {
+  padding: 1px 7px;
+  font-size: 10px;
+}
+
 .dock-char-panel {
   display: flex;
   flex-direction: column;
@@ -2426,6 +2444,24 @@ kbd {
   font-size: 13px;
   line-height: 1.55;
   color: #cbd5e1;
+}
+
+.confirm-checkbox-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.confirm-checkbox-row input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: #c59f63;
+  cursor: pointer;
 }
 
 .confirm-actions {

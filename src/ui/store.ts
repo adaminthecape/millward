@@ -191,6 +191,7 @@ interface GameStore {
   launchPinnacle: () => void;
   dismissWelcome: (alsoHideTracker?: boolean) => void;
   dismissOnboardingTracker: () => void;
+  dismissSalvageWarning: () => void;
 }
 
 const initialAppSettings = loadAppSettings();
@@ -383,6 +384,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   launchPinnacle: () => gameEngine.launchPinnacle(),
   dismissWelcome: (alsoHideTracker = false) => gameEngine.dismissWelcome(alsoHideTracker),
   dismissOnboardingTracker: () => gameEngine.dismissOnboardingTracker(),
+  dismissSalvageWarning: () => gameEngine.dismissSalvageWarning(),
 }));
 
 gameEngine.subscribe((snapshot) => {

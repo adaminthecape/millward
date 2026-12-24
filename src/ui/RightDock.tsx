@@ -22,7 +22,7 @@ import type {
 } from '../sim/types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ItemIcon } from './ItemIcon';
-import { registerInventoryNavHandler } from './store';
+import { registerInventoryNavHandler, useGameStore } from './store';
 
 export type DockTab = 'backpack' | 'gear' | 'stats';
 
@@ -89,6 +89,8 @@ export function RightDock({
   const [armedCurrency, setArmedCurrency] = useState<CurrencyId | null>(null);
   const [salvageMode, setSalvageMode] = useState(false);
   const [confirmEnableSalvageMode, setConfirmEnableSalvageMode] = useState(false);
+  const [dontAskSalvageAgain, setDontAskSalvageAgain] = useState(false);
+  const dismissSalvageWarning = useGameStore((s) => s.dismissSalvageWarning);
   const [salvagePending, setSalvagePending] = useState<EquipmentItem | null>(null);
   const [hoveredTarget, setHoveredTarget] = useState<FocusTarget | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<FocusTarget | null>(null);
@@ -597,21 +599,6 @@ export function RightDock({
                 </div>
               )}
 
-              {/* Active Currency Banner (persists across Bag & Gear tabs) */}
-              {armedCurrency && (
-                <div className="craft-armed-banner">
-                  <span>
-                    Using{' '}
-                    <strong style={{ color: CURRENCY_BY_ID[armedCurrency].color }}>
-                      {CURRENCY_BY_ID[armedCurrency].name}
-                    </strong>
-                  </span>
-                  <button type="button" onClick={() => setArmedCurrency(null)}>
-                    {isGamepad ? 'B · Cancel' : 'Cancel'}
-                  </button>
-                </div>
-              )}
-
               {/* Tab Panel: Backpack (4x6 OSRS Grid + Quick Salvage Mode Toggle) */}
               {activeTab === 'backpack' ? (
                 <div className="dock-tab-panel" role="tabpanel" aria-label="Backpack">
@@ -626,7 +613,11 @@ export function RightDock({
                         releasePadFocusOnMouse();
                         if (salvageMode) {
                           setSalvageMode(false);
+                        } else if (snapshot.salvageWarningDismissed) {
+                          setArmedCurrency(null);
+                          setSalvageMode(true);
                         } else {
+                          setDontAskSalvageAgain(false);
                           setConfirmEnableSalvageMode(true);
                         }
                       }}
@@ -862,13 +853,28 @@ export function RightDock({
 
               {/* Dedicated Icon-Centric Currency Pouch (scalable for future currencies) */}
               <div className="dock-currency-section">
-                <div
-                  className={`inv-section-title ${
-                    isPadFocused && padFocus.section === 'currency' ? 'active-sec' : ''
-                  }`}
-                >
-                  <span>CURRENCIES</span>
-                  <span>{isPadFocused ? 'Y · Jump' : 'HOVER FOR INFO'}</span>
+                <div className="dock-currency-header-slot">
+                  <div
+                    className={`inv-section-title ${
+                      isPadFocused && padFocus.section === 'currency' ? 'active-sec' : ''
+                    }`}
+                  >
+                    <span>CURRENCIES</span>
+                    <span>{isPadFocused ? 'Y · Jump' : 'HOVER FOR INFO'}</span>
+                  </div>
+                  {armedCurrency && (
+                    <div className="craft-armed-banner inline-currency-banner">
+                      <span>
+                        Using{' '}
+                        <strong style={{ color: CURRENCY_BY_ID[armedCurrency].color }}>
+                          {CURRENCY_BY_ID[armedCurrency].name}
+                        </strong>
+                      </span>
+                      <button type="button" onClick={() => setArmedCurrency(null)}>
+                        {isGamepad ? 'B · Cancel' : 'Cancel'}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="dock-currency-grid">
@@ -937,7 +943,13 @@ export function RightDock({
           confirmLabel={isGamepad ? 'Enable (Y)' : 'Enable Salvage Mode'}
           cancelLabel={isGamepad ? 'Cancel (B)' : 'Cancel (Esc)'}
           danger
+          checkboxLabel="Don't ask again for this character"
+          checkboxChecked={dontAskSalvageAgain}
+          onCheckboxChange={setDontAskSalvageAgain}
           onConfirm={() => {
+            if (dontAskSalvageAgain) {
+              dismissSalvageWarning();
+            }
             setArmedCurrency(null);
             setSalvageMode(true);
             setConfirmEnableSalvageMode(false);

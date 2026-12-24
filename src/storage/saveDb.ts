@@ -56,6 +56,8 @@ export interface RunSaveData {
   claimedBounties?: string[];
   /** New-player onboarding progress (optional for backward compatibility) */
   onboarding?: OnboardingProgress;
+  /** Whether the user permanently dismissed the Salvage Mode warning for this character */
+  salvageWarningDismissed?: boolean;
 }
 
 export interface GlobalStashData {

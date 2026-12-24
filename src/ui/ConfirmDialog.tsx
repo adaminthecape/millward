@@ -6,6 +6,9 @@ interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  checkboxLabel?: string;
+  checkboxChecked?: boolean;
+  onCheckboxChange?: (checked: boolean) => void;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -20,6 +23,9 @@ export function ConfirmDialog({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   danger = true,
+  checkboxLabel,
+  checkboxChecked = false,
+  onCheckboxChange,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -49,6 +55,16 @@ export function ConfirmDialog({
       >
         <h3 id="confirm-dialog-title">{title}</h3>
         <p>{message}</p>
+        {checkboxLabel && onCheckboxChange && (
+          <label className="confirm-checkbox-row">
+            <input
+              type="checkbox"
+              checked={checkboxChecked}
+              onChange={(e) => onCheckboxChange(e.target.checked)}
+            />
+            <span>{checkboxLabel}</span>
+          </label>
+        )}
         <div className="confirm-actions">
           <button
             type="button"
