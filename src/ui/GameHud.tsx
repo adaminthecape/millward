@@ -565,34 +565,83 @@ export function GameHud({
         </div>
       )}
 
-      {/* Top-Center PoE-style Enemy Target Frame */}
-      {target && !snapshot.playerDead && (
-        <div className={`hud-target-card ornate-panel tier-${target.tier}`}>
-          <div className="target-header">
-            <span className="target-name">{target.name}</span>
-            <span className="target-hp-num">
-              {target.hp} / {target.maxHp}
+      {/* Top-Center XP Bar & Compact Stylized Enemy Target Frame */}
+      <div className="hud-top-center">
+        <div className="hud-xp-bar-wrap ornate-panel">
+          <span className="xp-level-badge">LV.{snapshot.playerLevel}</span>
+          <div
+            className="xp-track"
+            title={`${snapshot.playerXp.toLocaleString()} / ${snapshot.playerXpToNext.toLocaleString()} XP (${xpPct}%)${
+              nextLevelMilestone
+                ? ` · Next Milestone: Lv.${nextLevelMilestone.levelReq} (${nextLevelMilestone.rewardSummary})`
+                : ''
+            }`}
+          >
+            <div className="xp-fill" style={{ width: `${xpPct}%` }} />
+            <div className="xp-ticks" aria-hidden="true" />
+            <span className="xp-label">
+              {snapshot.playerXp.toLocaleString()} / {snapshot.playerXpToNext.toLocaleString()} XP (
+              {xpPct}%)
             </span>
           </div>
-          <div className="target-hp-track">
-            <div
-              className="target-hp-fill"
-              style={{
-                width: `${Math.max(0, Math.min(100, (target.hp / target.maxHp) * 100))}%`,
-              }}
-            />
-          </div>
-          {target.modifiers.length > 0 && (
-            <div className="target-mods">
-              {target.modifiers.map((mod) => (
-                <span key={mod} className="target-mod-pill">
-                  {mod}
-                </span>
-              ))}
-            </div>
-          )}
+          <button
+            type="button"
+            className={`xp-milestone-pill ${snapshot.unspentMasteryPoints > 0 ? 'has-points' : ''}`}
+            onClick={() => {
+              setMasteryInitialTab(snapshot.unspentMasteryPoints > 0 ? 'masteries' : 'milestones');
+              if (!snapshot.showMastery) onToggleMastery();
+            }}
+            title={
+              snapshot.unspentMasteryPoints > 0
+                ? 'Open Masteries to spend Mastery Points (K)'
+                : 'View Progression Milestones (K)'
+            }
+          >
+            {snapshot.unspentMasteryPoints > 0
+              ? `+${snapshot.unspentMasteryPoints} Mastery`
+              : nextLevelMilestone
+                ? `Next: Lv.${nextLevelMilestone.levelReq}`
+                : `Milestones ${claimedSet.size}/${PROGRESSION_MILESTONES.length}`}
+          </button>
         </div>
-      )}
+
+        {target && !snapshot.playerDead && (
+          <div className={`hud-target-card ornate-panel tier-${target.tier}`}>
+            <div className="target-header">
+              <span className="target-name">
+                {target.tier === 'boss'
+                  ? '♛ '
+                  : target.tier === 'rare'
+                    ? '✦ '
+                    : target.tier === 'magic'
+                      ? '❖ '
+                      : ''}
+                {target.name}
+              </span>
+              <span className="target-hp-num">
+                {target.hp.toLocaleString()} / {target.maxHp.toLocaleString()}
+              </span>
+            </div>
+            <div className="target-hp-track">
+              <div
+                className="target-hp-fill"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (target.hp / target.maxHp) * 100))}%`,
+                }}
+              />
+            </div>
+            {target.modifiers.length > 0 && (
+              <div className="target-mods">
+                {target.modifiers.map((mod) => (
+                  <span key={mod} className="target-mod-pill">
+                    {mod}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Top-Right Always-Visible Minimap, Camera Zoom & Input Mode */}
       <div className="hud-top-right">
@@ -940,45 +989,6 @@ export function GameHud({
               </span>
             </div>
           )}
-        {/* First-Class Bottom XP Progress Bar */}
-        <div className="hud-xp-bar-wrap ornate-panel">
-          <span className="xp-level-badge">LV.{snapshot.playerLevel}</span>
-          <div
-            className="xp-track"
-            title={`${snapshot.playerXp.toLocaleString()} / ${snapshot.playerXpToNext.toLocaleString()} XP (${xpPct}%)${
-              nextLevelMilestone
-                ? ` · Next Milestone: Lv.${nextLevelMilestone.levelReq} (${nextLevelMilestone.rewardSummary})`
-                : ''
-            }`}
-          >
-            <div className="xp-fill" style={{ width: `${xpPct}%` }} />
-            <div className="xp-ticks" aria-hidden="true" />
-            <span className="xp-label">
-              {snapshot.playerXp.toLocaleString()} / {snapshot.playerXpToNext.toLocaleString()} XP (
-              {xpPct}%)
-            </span>
-          </div>
-          <button
-            type="button"
-            className={`xp-milestone-pill ${snapshot.unspentMasteryPoints > 0 ? 'has-points' : ''}`}
-            onClick={() => {
-              setMasteryInitialTab(snapshot.unspentMasteryPoints > 0 ? 'masteries' : 'milestones');
-              if (!snapshot.showMastery) onToggleMastery();
-            }}
-            title={
-              snapshot.unspentMasteryPoints > 0
-                ? 'Open Masteries to spend Mastery Points (K)'
-                : 'View Progression Milestones (K)'
-            }
-          >
-            {snapshot.unspentMasteryPoints > 0
-              ? `+${snapshot.unspentMasteryPoints} Mastery`
-              : nextLevelMilestone
-                ? `Next: Lv.${nextLevelMilestone.levelReq}`
-                : `Milestones ${claimedSet.size}/${PROGRESSION_MILESTONES.length}`}
-          </button>
-        </div>
-
         <div className="skill-bar ornate-panel">
           {snapshot.skills.map((skill) => {
             const onCd = skill.remainingCooldown > 0.01;
