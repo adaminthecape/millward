@@ -7,7 +7,7 @@
  */
 
 /** Global multiplier applied to all monster HP across every mode. */
-export const HIDDEN_GLOBAL_MONSTER_HP_MULT = 3.0;
+export const HIDDEN_GLOBAL_MONSTER_HP_MULT = 4.0;
 
 /** Global multiplier applied to all monster damage across every mode. */
 export const HIDDEN_GLOBAL_MONSTER_DMG_MULT = 1.0;
