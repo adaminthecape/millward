@@ -573,14 +573,19 @@ export function RightDock({
                       const item = snapshot.backpack[idx];
                       const isFocused =
                         isPadFocused && padFocus.section === 'backpack' && padFocus.index === idx;
+                      const isEquippable = item
+                        ? canClassEquipItem(snapshot.selectedClassId, item)
+                        : false;
+                      const slotVerdict =
+                        item && isEquippable
+                          ? getItemComparisonVerdict(item, snapshot.equipped[item.slot])
+                          : null;
                       return (
                         <button
                           key={idx}
                           type="button"
                           className={`bp-cell ${item ? `has-item rarity-${item.rarity}` : ''} ${
-                            item && !canClassEquipItem(snapshot.selectedClassId, item)
-                              ? 'wrong-class'
-                              : ''
+                            item && !isEquippable ? 'wrong-class' : ''
                           } ${armedCurrency && item ? 'craft-target' : ''} ${
                             salvageMode && item ? 'salvage-target' : ''
                           } ${isFocused ? 'pad-focused' : ''}`}
@@ -603,6 +608,14 @@ export function RightDock({
                           {item && (
                             <>
                               <ItemIcon item={item} size="sm" />
+                              {slotVerdict && (
+                                <span
+                                  className={`bag-verdict-badge tone-${slotVerdict}`}
+                                  aria-hidden="true"
+                                >
+                                  {slotVerdict === 'up' ? '▲' : slotVerdict === 'down' ? '▼' : '◆'}
+                                </span>
+                              )}
                               {item.enhancementLevel > 0 && (
                                 <span className="enhance-badge">+{item.enhancementLevel}</span>
                               )}
@@ -937,6 +950,19 @@ function computeItemScore(item: EquipmentItem): number {
   return score;
 }
 
+function getItemComparisonVerdict(
+  item: EquipmentItem,
+  equipped: EquipmentItem | null | undefined,
+): 'up' | 'down' | 'side' {
+  if (!equipped) return 'up';
+  const diff = computeItemScore(item) - computeItemScore(equipped);
+  const base = Math.max(1, computeItemScore(equipped));
+  const pct = diff / base;
+  if (pct >= 0.04) return 'up';
+  if (pct <= -0.04) return 'down';
+  return 'side';
+}
+
 export interface ItemTooltipProps {
   item: EquipmentItem;
   isEquipped: boolean;
@@ -970,12 +996,12 @@ export function ItemTooltip({
   const verdict: { label: string; tone: 'up' | 'down' | 'side' } | null = (() => {
     if (compareRole === 'candidate') {
       if (!compareWith) return { label: '▲ EMPTY SLOT', tone: 'up' };
-      const diff = computeItemScore(item) - computeItemScore(compareWith);
-      const base = Math.max(1, computeItemScore(compareWith));
-      const pct = diff / base;
-      if (pct >= 0.04) return { label: '▲ UPGRADE', tone: 'up' };
-      if (pct <= -0.04) return { label: '▼ DOWNGRADE', tone: 'down' };
-      return { label: '◆ SIDEGRADE', tone: 'side' };
+      const tone = getItemComparisonVerdict(item, compareWith);
+      return {
+        label:
+          tone === 'up' ? '▲ UPGRADE' : tone === 'down' ? '▼ DOWNGRADE' : '◆ SIDEGRADE',
+        tone,
+      };
     }
     return null;
   })();

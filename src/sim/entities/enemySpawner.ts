@@ -264,7 +264,8 @@ export function spawnMapEncounters(
   const mod = map.modSummary;
   const modeScaling = getModeScaling(map, depth);
   const waystoneTier = map.mode === 'waystone' ? (map.waystoneTier ?? map.mapIndex) : undefined;
-  const diff = computeDifficultyScaling(userDifficultyMult, waystoneTier);
+  const earlyTier = map.mode === 'campaign' || map.mode === 'descent' ? depth + 1 : undefined;
+  const diff = computeDifficultyScaling(userDifficultyMult, waystoneTier, earlyTier);
 
   const hpScale = modeScaling.hpScale * mod.enemyHpMult * diff.hpMult;
   const dmgScale = modeScaling.dmgScale * mod.enemyDamageMult * diff.dmgMult;
@@ -547,7 +548,7 @@ export function spawnOverworldCamp(
 ): EnemyState[] {
   const spawned: EnemyState[] = [];
   const all = [...existingEnemies];
-  const diff = computeDifficultyScaling(userDifficultyMult);
+  const diff = computeDifficultyScaling(userDifficultyMult, undefined, camp.difficultyTier);
   const tierScale = (1 + (camp.difficultyTier - 1) * 0.25) * diff.hpMult;
 
   const campThemes: EnemyArchetype[][] =

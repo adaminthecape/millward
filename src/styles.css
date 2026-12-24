@@ -1380,6 +1380,41 @@ kbd {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
 }
 
+.bag-verdict-badge {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: rgba(9, 10, 14, 0.88);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+}
+
+.bag-verdict-badge.tone-up {
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.65);
+}
+
+.bag-verdict-badge.tone-down {
+  color: #f87171;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  opacity: 0.82;
+}
+
+.bag-verdict-badge.tone-side {
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  opacity: 0.85;
+}
+
 .has-item.rarity-common { background: rgba(34, 36, 42, 0.9); border-color: #6b7280; }
 .has-item.rarity-magic  { background: rgba(20, 34, 58, 0.9); border-color: #60a5fa; }
 .has-item.rarity-rare   { background: rgba(54, 42, 16, 0.92); border-color: #eab308; }
@@ -3063,6 +3098,39 @@ kbd {
   text-overflow: ellipsis;
 }
 
+.wm-node-markers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.wm-marker {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  line-height: 1.3;
+}
+
+.wm-marker.turnin {
+  color: #fef08a;
+  background: rgba(234, 179, 8, 0.22);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+}
+
+.wm-marker.quest {
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+}
+
+.wm-marker.bounty {
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+
 .wm-unknown-label {
   font-family: var(--font-display);
   font-size: 11px;
@@ -4352,4 +4420,42 @@ kbd {
   border: 1px solid rgba(74, 222, 128, 0.4);
   color: #bbf7d0;
   font-size: 12px;
+}
+
+/* Run Summary Strip inside Victory / Death Overlays */
+.run-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 6px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(11, 14, 22, 0.72);
+  border: 1px solid rgba(197, 159, 99, 0.28);
+}
+
+.run-summary-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.run-summary-stat span {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.run-summary-stat strong {
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: #f8fafc;
+}
+
+.run-summary-tip {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #fde047;
 }

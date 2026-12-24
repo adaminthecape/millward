@@ -1,4 +1,4 @@
-import type { QuestId, QuestProgressMap } from '../types';
+import type { OverworldZoneId, QuestId, QuestProgressMap, Vec2 } from '../types';
 
 export interface QuestDefinition {
   id: QuestId;
@@ -115,3 +115,72 @@ export function getQuestForNpc(npcId: string): QuestDefinition | null {
 export function getQuestStatus(progress: QuestProgressMap, id: QuestId) {
   return progress[id]?.status ?? 'available';
 }
+
+export interface QuestWayfindingMeta {
+  objectiveZoneId: OverworldZoneId;
+  objectivePos: Vec2;
+  turnInZoneId: OverworldZoneId;
+}
+
+export const QUEST_WAYFINDING: Record<QuestId, QuestWayfindingMeta> = {
+  stolen_millstone: {
+    objectiveZoneId: 'ruined_watchpost',
+    objectivePos: { x: 236.0, y: 130.0 },
+    turnInZoneId: 'havenbrook',
+  },
+  mistfen_remedies: {
+    objectiveZoneId: 'mistfen_bog',
+    objectivePos: { x: 42.0, y: 108.0 },
+    turnInZoneId: 'havenbrook',
+  },
+  watchmans_ledger: {
+    objectiveZoneId: 'ruined_watchpost',
+    objectivePos: { x: 224.0, y: 91.5 },
+    turnInZoneId: 'ruined_watchpost',
+  },
+  echoes_of_cragspire: {
+    objectiveZoneId: 'cragspire_pass',
+    objectivePos: { x: 136.0, y: 42.0 },
+    turnInZoneId: 'havenbrook',
+  },
+};
+
+export interface BountyWayfindingMeta {
+  id: string;
+  name: string;
+  zoneId: OverworldZoneId;
+  pos: Vec2;
+}
+
+export const BOUNTY_WAYFINDING: BountyWayfindingMeta[] = [
+  {
+    id: 'bounty-grimfang',
+    name: 'Grimfang, Timberstalker',
+    zoneId: 'ashwood_road',
+    pos: { x: 184.0, y: 131.0 },
+  },
+  {
+    id: 'bounty-morrik',
+    name: 'Captain Morrik, Ironclad',
+    zoneId: 'ruined_watchpost',
+    pos: { x: 236.0, y: 130.0 },
+  },
+  {
+    id: 'bounty-vex',
+    name: 'Broodmother Vex',
+    zoneId: 'mistfen_bog',
+    pos: { x: 20.0, y: 130.0 },
+  },
+  {
+    id: 'bounty-kaelgor',
+    name: 'Kaelgor, Runestone Colossus',
+    zoneId: 'sunken_causeway',
+    pos: { x: 116.0, y: 184.0 },
+  },
+  {
+    id: 'bounty-varkor',
+    name: 'Varkor, Cragbreaker',
+    zoneId: 'cragspire_pass',
+    pos: { x: 136.0, y: 42.0 },
+  },
+];

@@ -926,6 +926,9 @@ export function GameHud({
                 ? `You have vanquished The Ashen Sovereign (${snapshot.pinnacleClears} total clears)! Return to the Sanctuary to forge your spoils and challenge deeper tiers.`
                 : 'You have conquered the Ashen Ruins, Sunken Crypt, and Obsidian Citadel! Return to the Sanctuary to delve the Sunken Descent, craft Waystones, and gather Boss Fragments.'}
             </p>
+            {snapshot.currentRunSummary && (
+              <RunSummaryStrip run={snapshot.currentRunSummary} />
+            )}
             <div className="death-actions">
               <button type="button" className="primary-btn" onClick={onContinueEndless}>
                 Return to Sanctuary
@@ -969,6 +972,16 @@ export function GameHud({
               The guardians of {snapshot.mapName} overwhelmed you. Your gear and currencies
               are safe — respawn and try again.
             </p>
+            {snapshot.currentRunSummary && (
+              <RunSummaryStrip run={snapshot.currentRunSummary} />
+            )}
+            {snapshot.unspentMasteryPoints > 0 && (
+              <p className="run-summary-tip">
+                Tip: You have {snapshot.unspentMasteryPoints} unspent Mastery{' '}
+                {snapshot.unspentMasteryPoints === 1 ? 'point' : 'points'} — press{' '}
+                <kbd>{isGamepad ? 'RB / Mastery' : 'K'}</kbd> after respawning!
+              </p>
+            )}
             <div className="death-actions">
               <button type="button" className="primary-btn" onClick={onRespawn}>
                 Respawn
@@ -982,6 +995,43 @@ export function GameHud({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function RunSummaryStrip({ run }: { run: NonNullable<UiSnapshot['currentRunSummary']> }) {
+  const totalKills =
+    run.killsByTier.normal + run.killsByTier.magic + run.killsByTier.rare + run.killsByTier.boss;
+  const totalCurrencies = Object.values(run.currencyGained).reduce((a, b) => a + b, 0);
+  const secs = Math.max(0, Math.round(run.unpausedSeconds));
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  const timeStr = `${mins}:${String(rem).padStart(2, '0')}`;
+
+  return (
+    <div className="run-summary-grid" aria-label="Run Summary">
+      <div className="run-summary-stat">
+        <span>Time</span>
+        <strong>{timeStr}</strong>
+      </div>
+      <div className="run-summary-stat">
+        <span>Foes Slain</span>
+        <strong>{totalKills}</strong>
+      </div>
+      <div className="run-summary-stat">
+        <span>XP Gained</span>
+        <strong>+{run.xpGained}</strong>
+      </div>
+      <div className="run-summary-stat">
+        <span>Chests</span>
+        <strong>
+          {run.chestsOpened}/{run.chestsTotal}
+        </strong>
+      </div>
+      <div className="run-summary-stat">
+        <span>Orbs Found</span>
+        <strong>+{totalCurrencies}</strong>
+      </div>
     </div>
   );
 }

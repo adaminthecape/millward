@@ -74,6 +74,39 @@ class SfxEngine {
     this.playTone(heavy ? 160 : 210, 65, heavy ? 0.12 : 0.07, 'square', heavy ? 0.07 : 0.045);
   }
 
+  playCrit(): void {
+    this.playTone(340, 120, 0.11, 'triangle', 0.075);
+    this.playTone(680, 960, 0.09, 'sine', 0.05, 0.015);
+  }
+
+  playLevelUp(): void {
+    this.playTone(523.25, 523.25, 0.14, 'triangle', 0.095, 0);
+    this.playTone(659.25, 659.25, 0.14, 'triangle', 0.095, 0.08);
+    this.playTone(783.99, 783.99, 0.16, 'triangle', 0.1, 0.16);
+    this.playTone(1046.5, 1046.5, 0.34, 'sine', 0.11, 0.24);
+  }
+
+  playQuestComplete(): void {
+    this.playTone(392.0, 392.0, 0.13, 'triangle', 0.09, 0);
+    this.playTone(493.88, 493.88, 0.13, 'triangle', 0.09, 0.09);
+    this.playTone(587.33, 587.33, 0.15, 'triangle', 0.095, 0.18);
+    this.playTone(783.99, 783.99, 0.32, 'sine', 0.11, 0.27);
+  }
+
+  playShrine(): void {
+    this.playTone(330, 495, 0.24, 'sine', 0.085, 0);
+    this.playTone(495, 740, 0.28, 'triangle', 0.075, 0.06);
+  }
+
+  playBossAlert(): void {
+    this.playTone(130, 98, 0.32, 'sawtooth', 0.09, 0);
+    this.playTone(196, 147, 0.38, 'triangle', 0.08, 0.08);
+  }
+
+  playUiClick(): void {
+    this.playTone(640, 480, 0.045, 'sine', 0.04);
+  }
+
   playEnemyDeath(isEliteOrBoss = false): void {
     if (isEliteOrBoss) {
       this.playTone(260, 520, 0.18, 'triangle', 0.1);

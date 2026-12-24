@@ -62,10 +62,15 @@ export function getHiddenWaystoneTierTuning(tier: number): WaystoneTierTuning {
  *
  * Above 1.0x, user difficulty scales HP 1:1 while scaling damage at 25% slope
  * (e.g., 4.0x difficulty = 4.0x HP, 1.75x damage) to preserve tankability.
+ *
+ * `earlyTier` (optional 1-based tier/stage for overworld camps or early Campaign/Descent)
+ * eases Tier 1–2 HP (0.60x at Tier 1, 0.80x at Tier 2, 1.00x at Tier 3+) so brand-new
+ * characters get snappy early combat while preserving full endgame toughness.
  */
 export function computeDifficultyScaling(
   userDifficultyMult: number,
   waystoneTier?: number,
+  earlyTier?: number,
 ): { hpMult: number; dmgMult: number; extraDr: number } {
   const u = Math.max(0.25, Math.min(4, Math.round(userDifficultyMult * 4) / 4));
   const userHpMult = u;
@@ -76,8 +81,14 @@ export function computeDifficultyScaling(
       ? getHiddenWaystoneTierTuning(waystoneTier)
       : { hpMult: 1.0, dmgMult: 1.0, extraDr: 0.0 };
 
+  let earlyHpRamp = 1.0;
+  if (typeof earlyTier === 'number' && typeof waystoneTier !== 'number') {
+    if (earlyTier <= 1) earlyHpRamp = 0.6;
+    else if (earlyTier === 2) earlyHpRamp = 0.8;
+  }
+
   return {
-    hpMult: userHpMult * HIDDEN_GLOBAL_MONSTER_HP_MULT * tierTuning.hpMult,
+    hpMult: userHpMult * HIDDEN_GLOBAL_MONSTER_HP_MULT * tierTuning.hpMult * earlyHpRamp,
     dmgMult: userDmgMult * HIDDEN_GLOBAL_MONSTER_DMG_MULT * tierTuning.dmgMult,
     extraDr: tierTuning.extraDr,
   };

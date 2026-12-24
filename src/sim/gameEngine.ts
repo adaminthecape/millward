@@ -14,7 +14,7 @@ import {
 import { CLASS_BY_ID } from './data/classes';
 import { MASTERY_BY_ID } from './data/masteries';
 import { getRegionForMapIndex } from './data/regions';
-import { QUEST_BY_ID } from './quests/quests';
+import { BOUNTY_WAYFINDING, QUEST_BY_ID, QUEST_LIST, QUEST_WAYFINDING } from './quests/quests';
 import { updateEnemies } from './entities/enemyAi';
 import { computeDifficultyScaling } from './entities/difficultyTuning';
 import { createEnemy, spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
@@ -2247,7 +2247,11 @@ export class GameEngine {
       if (!this.player.isDead && this.modifiers.lifeOnHit > 0) {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + this.modifiers.lifeOnHit);
       }
-      sfx.playHit(isCrit || mitigated >= this.player.power * 1.6);
+      if (isCrit) {
+        sfx.playCrit();
+      } else {
+        sfx.playHit(mitigated >= this.player.power * 1.6);
+      }
       if (isCrit) {
         this.hitStopTimer = Math.max(this.hitStopTimer, 0.022);
         this.screenShake = Math.max(this.screenShake, 0.16);
@@ -2865,8 +2869,8 @@ export class GameEngine {
     }
     if (leveledUp) {
       this.recomputePlayerStats(true);
-      sfx.playCraft(true);
-      this.particles.push(...createBurstParticles(this.player.pos, 0xfacc15, 22, 4.2));
+      sfx.playLevelUp();
+      this.particles.push(...createBurstParticles(this.player.pos, 0xfacc15, 28, 4.6));
       this.floatingTexts.push({
         id: this.allocateId(),
         pos: { x: this.player.pos.x, y: this.player.pos.y },
@@ -3458,7 +3462,7 @@ export class GameEngine {
       maxAge: 1.5,
       scale: 1.25,
     });
-    sfx.playCraft(true);
+    sfx.playShrine();
     this.emitSnapshot();
   }
 
@@ -3763,7 +3767,7 @@ export class GameEngine {
       maxAge: 2.0,
       scale: 1.25,
     });
-    sfx.playCraft(true);
+    sfx.playUiClick();
     this.emitSnapshot();
     this.schedulePersist();
   }
@@ -3823,7 +3827,7 @@ export class GameEngine {
       maxAge: 2.2,
       scale: 1.35,
     });
-    sfx.playLootDrop(true);
+    sfx.playQuestComplete();
     this.emitSnapshot();
     this.schedulePersist();
   }
@@ -4116,6 +4120,35 @@ export class GameEngine {
     return this.showNoticeBoard;
   }
 
+  getWayfindingTargets(): Array<{ pos: Vec2; kind: 'quest-ready' | 'quest-active' | 'bounty' }> {
+    if (this.map.mode !== 'overworld') return [];
+    const targets: Array<{ pos: Vec2; kind: 'quest-ready' | 'quest-active' | 'bounty' }> = [];
+
+    for (const q of QUEST_LIST) {
+      const status = this.questProgress[q.id]?.status ?? 'available';
+      if (status === 'ready') {
+        const npc = this.map.npcs?.find((n) => n.id === q.giverNpcId);
+        if (npc) {
+          targets.push({ pos: npc.pos, kind: 'quest-ready' });
+        }
+      } else if (status === 'active') {
+        const meta = QUEST_WAYFINDING[q.id];
+        if (meta) {
+          targets.push({ pos: meta.objectivePos, kind: 'quest-active' });
+        }
+      }
+    }
+
+    for (const b of BOUNTY_WAYFINDING) {
+      if (this.slainBounties.has(b.id)) continue;
+      if (b.zoneId === this.map.overworldZoneId) {
+        targets.push({ pos: b.pos, kind: 'bounty' });
+      }
+    }
+
+    return targets;
+  }
+
   closeNoticeBoard(): void {
     if (!this.showNoticeBoard) return;
     this.showNoticeBoard = false;
@@ -4177,7 +4210,7 @@ export class GameEngine {
       maxAge: 2.0,
       scale: 1.2,
     });
-    sfx.playLootDrop(true);
+    sfx.playQuestComplete();
     this.emitSnapshot();
     this.schedulePersist();
   }
@@ -4245,6 +4278,7 @@ export class GameEngine {
       mapCurrencyBonus: this.map.modSummary.currencyBonus,
       mapPackSizeBonus: this.map.modSummary.packSizeBonus,
       runVictory: this.runVictory,
+      currentRunSummary: this.currentMapRun ? structuredClone(this.currentMapRun) : null,
       sfxMuted: sfx.muted,
       skills,
       showMinimap: this.showMinimap,

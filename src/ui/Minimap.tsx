@@ -269,12 +269,20 @@ function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): voi
     const ey = map.exitTile.y;
     if (explored[ey]?.[ex]) {
       const p = toMini(ex + 0.5, ey + 0.5);
-      ctx.strokeStyle = '#c4b5fd';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
-      ctx.stroke();
+      drawWayfindingPip(ctx, p.x, p.y, w, h, centerX, centerY, '#c4b5fd', 'portal');
     }
+  }
+
+  // Quest & current-zone Bounty wayfinding pins (edge-clamped directional arrows when off-radar)
+  for (const target of gameEngine.getWayfindingTargets()) {
+    const p = toMini(target.pos.x, target.pos.y);
+    const color =
+      target.kind === 'quest-ready'
+        ? '#fde047'
+        : target.kind === 'quest-active'
+          ? '#38bdf8'
+          : '#f87171';
+    drawWayfindingPip(ctx, p.x, p.y, w, h, centerX, centerY, color, target.kind);
   }
 
   // Player center marker
@@ -285,4 +293,68 @@ function renderMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): voi
   ctx.arc(centerX, centerY, 3.6, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+}
+
+function drawWayfindingPip(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  w: number,
+  h: number,
+  cx: number,
+  cy: number,
+  color: string,
+  kind: 'quest-ready' | 'quest-active' | 'bounty' | 'portal',
+): void {
+  const pad = 9;
+  const offRadar = px < pad || px > w - pad || py < pad || py > h - pad;
+
+  if (!offRadar) {
+    if (kind === 'portal') {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      return;
+    }
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(px, py - 5);
+    ctx.lineTo(px + 4.5, py);
+    ctx.lineTo(px, py + 5);
+    ctx.lineTo(px - 4.5, py);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    return;
+  }
+
+  // Clamp along radar border as a directional chevron pointing toward the objective
+  const dx = px - cx;
+  const dy = py - cy;
+  const halfW = w / 2 - pad;
+  const halfH = h / 2 - pad;
+  const scale = Math.max(Math.abs(dx) / halfW, Math.abs(dy) / halfH, 1);
+  const ex = cx + dx / scale;
+  const ey = cy + dy / scale;
+  const angle = Math.atan2(dy, dx);
+
+  ctx.save();
+  ctx.translate(ex, ey);
+  ctx.rotate(angle);
+  ctx.fillStyle = color;
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(5.5, 0);
+  ctx.lineTo(-4, -4);
+  ctx.lineTo(-2.2, 0);
+  ctx.lineTo(-4, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
 }

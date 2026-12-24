@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { OverworldBiomeId, OverworldZoneId, UiSnapshot } from '../sim/types';
+import { BOUNTY_WAYFINDING, QUEST_LIST, QUEST_WAYFINDING } from '../sim/quests/quests';
 import { OVERWORLD_ZONE_LIST, OVERWORLD_ZONES } from '../sim/world/overworld';
 
 interface WorldMapModalProps {
@@ -19,6 +20,7 @@ export function WorldMapModal({ snapshot, onClose, onFastTravel }: WorldMapModal
   const isGamepad = snapshot.inputMode === 'gamepad';
   const discovered = new Set<OverworldZoneId>(snapshot.discoveredOverworldZones);
   const waypoints = new Set<OverworldZoneId>(snapshot.discoveredWaypoints);
+  const slainBounties = new Set<string>(snapshot.slainBounties);
   const travelableZones = OVERWORLD_ZONE_LIST.filter((z) => waypoints.has(z.id));
 
   const [selectedZoneId, setSelectedZoneId] = useState<OverworldZoneId>(
@@ -214,6 +216,29 @@ export function WorldMapModal({ snapshot, onClose, onFastTravel }: WorldMapModal
                       {z.sideDungeonName && (
                         <div className="wm-node-dungeon">◈ {z.sideDungeonName}</div>
                       )}
+                      {(() => {
+                        const hasReadyTurnIn = QUEST_LIST.some(
+                          (q) =>
+                            snapshot.questProgress[q.id]?.status === 'ready' &&
+                            QUEST_WAYFINDING[q.id]?.turnInZoneId === z.id,
+                        );
+                        const hasActiveQuest = QUEST_LIST.some(
+                          (q) =>
+                            snapshot.questProgress[q.id]?.status === 'active' &&
+                            QUEST_WAYFINDING[q.id]?.objectiveZoneId === z.id,
+                        );
+                        const hasBounty = BOUNTY_WAYFINDING.some(
+                          (b) => b.zoneId === z.id && !slainBounties.has(b.id),
+                        );
+                        if (!hasReadyTurnIn && !hasActiveQuest && !hasBounty) return null;
+                        return (
+                          <div className="wm-node-markers">
+                            {hasReadyTurnIn && <span className="wm-marker turnin">★ Turn In</span>}
+                            {hasActiveQuest && <span className="wm-marker quest">✦ Quest</span>}
+                            {hasBounty && <span className="wm-marker bounty">☠ Bounty</span>}
+                          </div>
+                        );
+                      })()}
                     </>
                   ) : (
                     <div className="wm-unknown-label">? Unexplored</div>

@@ -877,6 +877,7 @@ export interface UiSnapshot {
   mapCurrencyBonus: number;
   mapPackSizeBonus: number;
   runVictory: boolean;
+  currentRunSummary: MapRunRecord | null;
   sfxMuted: boolean;
   skills: UiSkillState[];
   showMinimap: boolean;
