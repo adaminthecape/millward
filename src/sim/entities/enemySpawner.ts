@@ -1,5 +1,10 @@
 import { getRegionForMapIndex } from '../data/regions';
-import { computeDifficultyScaling } from './difficultyTuning';
+import {
+  computeDifficultyScaling,
+  HIDDEN_DESCENT_DMG_BASE,
+  HIDDEN_DESCENT_HP_BASE,
+  HIDDEN_DESCENT_HP_MULT,
+} from './difficultyTuning';
 import type {
   ChestState,
   EnemyArchetype,
@@ -447,8 +452,8 @@ interface ModeScalingProfile {
 function getModeScaling(map: WorldMap, depth: number): ModeScalingProfile {
   if (map.mode === 'descent') {
     return {
-      hpScale: Math.pow(1.27, depth),
-      dmgScale: Math.pow(1.125, depth),
+      hpScale: Math.pow(HIDDEN_DESCENT_HP_BASE, depth) * HIDDEN_DESCENT_HP_MULT,
+      dmgScale: Math.pow(HIDDEN_DESCENT_DMG_BASE, depth),
       baseDr: Math.min(0.36, depth * 0.022),
       bossHpMult: 1.9,
       bossDmgMult: 1.38,

@@ -7,10 +7,19 @@
  */
 
 /** Global multiplier applied to all monster HP across every mode. */
-export const HIDDEN_GLOBAL_MONSTER_HP_MULT = 1.45;
+export const HIDDEN_GLOBAL_MONSTER_HP_MULT = 3.0;
 
 /** Global multiplier applied to all monster damage across every mode. */
 export const HIDDEN_GLOBAL_MONSTER_DMG_MULT = 1.0;
+
+/**
+ * Sunken Descent endless endgame tuning:
+ * Aggressive HP scaling to challenge 1-hour+ geared builds while keeping
+ * damage scaling conservative enough to remain tankable.
+ */
+export const HIDDEN_DESCENT_HP_BASE = 1.4;
+export const HIDDEN_DESCENT_HP_MULT = 1.5;
+export const HIDDEN_DESCENT_DMG_BASE = 1.11;
 
 export interface WaystoneTierTuning {
   hpMult: number;
