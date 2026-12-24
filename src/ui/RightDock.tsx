@@ -876,6 +876,8 @@ const BOOLEAN_MOD_KINDS = new Set<ModifierKind>([
 const PERCENT_MOD_KINDS = new Set<ModifierKind>([
   'aoePercent',
   'damagePercent',
+  'itemPowerPercent',
+  'attackSpeedPercent',
   'moveSpeedPercent',
   'dashCooldownPercent',
   'lootRarityPercent',
@@ -903,10 +905,17 @@ function computeItemScore(item: EquipmentItem): number {
   for (const m of mods) {
     switch (m.kind) {
       case 'flatPower':
-        score += m.value * 4.5;
+        if (!item.isWeapon) score += m.value * 4.5;
+        break;
+      case 'weaponFlatPower':
+      case 'itemPowerPercent':
+        // Already folded into stats.power via getEnhancedBaseStats
         break;
       case 'damagePercent':
         score += m.value * 2.2;
+        break;
+      case 'attackSpeedPercent':
+        score += m.value * 2.5;
         break;
       case 'extraProjectile':
         score += m.value * 26;

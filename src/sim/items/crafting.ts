@@ -72,6 +72,7 @@ export function applyCurrencyToItem(
         new Set(),
         item.itemLevel ?? 1,
         item.isWeapon,
+        item.isWeapon,
       );
       return {
         consumed: true,
@@ -90,15 +91,14 @@ export function applyCurrencyToItem(
       }
       pouch.transmutationStone -= 1;
       const itemLevel = item.itemLevel ?? 1;
-      const r = Math.random();
-      const count = r < 0.2 ? 4 : r < 0.6 ? 3 : 2;
+      const count = Math.random() < 0.3 ? 4 : 3;
       if (item.isWeapon) {
-        const dmgMod = rollModifiersForSlot(item.slot, 1, 'damage', new Set(), itemLevel, true);
+        const dmgMod = rollModifiersForSlot(item.slot, 1, 'damage', new Set(), itemLevel, true, true);
         const used = new Set(dmgMod.map((m) => m.kind));
-        const rest = rollModifiersForSlot(item.slot, count - 1, undefined, used, itemLevel, true);
+        const rest = rollModifiersForSlot(item.slot, count - 1, undefined, used, itemLevel, true, true);
         item.modifiers = [...dmgMod, ...rest];
       } else {
-        item.modifiers = rollModifiersForSlot(item.slot, count, undefined, new Set(), itemLevel);
+        item.modifiers = rollModifiersForSlot(item.slot, count, undefined, new Set(), itemLevel, false, false);
       }
       return {
         consumed: true,
@@ -139,6 +139,8 @@ export function applyCurrencyToItem(
         'damage',
         used,
         item.itemLevel ?? 1,
+        true,
+        item.isWeapon,
       );
       item.modifiers = [...newDamage, ...nonDamage];
       return {

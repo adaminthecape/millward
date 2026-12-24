@@ -175,6 +175,8 @@ export interface ModifierTemplate {
   kind: ModifierKind;
   category: ModCategory;
   slots: EquipSlot[];
+  weaponOnly?: boolean;
+  nonWeaponOnly?: boolean;
   weight: number;
   minValue: number;
   maxValue: number;
@@ -239,7 +241,7 @@ export const MODIFIER_POOL: ModifierTemplate[] = [
   {
     kind: 'aoePercent',
     category: 'damage',
-    slots: ['gloves'],
+    slots: ['gloves', 'helmet', 'body'],
     weight: 45,
     minValue: 12,
     maxValue: 45,
@@ -254,7 +256,8 @@ export const MODIFIER_POOL: ModifierTemplate[] = [
   {
     kind: 'flatPower',
     category: 'damage',
-    slots: ['leftHand', 'rightHand', 'gloves', 'ring', 'amulet'],
+    slots: ['rightHand', 'gloves', 'ring', 'amulet'],
+    nonWeaponOnly: true,
     weight: 100,
     minValue: 3,
     maxValue: 22,
@@ -265,6 +268,38 @@ export const MODIFIER_POOL: ModifierTemplate[] = [
       { tier: 4, minItemLevel: 85, minValue: 17, maxValue: 22 },
     ],
     format: (v) => `+${v} to Skill Power`,
+  },
+  {
+    kind: 'weaponFlatPower',
+    category: 'damage',
+    slots: ['leftHand', 'rightHand'],
+    weaponOnly: true,
+    weight: 110,
+    minValue: 8,
+    maxValue: 60,
+    tiers: [
+      { tier: 1, minItemLevel: 1, minValue: 8, maxValue: 15 },
+      { tier: 2, minItemLevel: 25, minValue: 16, maxValue: 28 },
+      { tier: 3, minItemLevel: 55, minValue: 29, maxValue: 43 },
+      { tier: 4, minItemLevel: 85, minValue: 44, maxValue: 60 },
+    ],
+    format: (v) => `+${v} to Skill Power`,
+  },
+  {
+    kind: 'itemPowerPercent',
+    category: 'damage',
+    slots: ['leftHand', 'rightHand'],
+    weaponOnly: true,
+    weight: 110,
+    minValue: 15,
+    maxValue: 70,
+    tiers: [
+      { tier: 1, minItemLevel: 1, minValue: 15, maxValue: 24 },
+      { tier: 2, minItemLevel: 25, minValue: 25, maxValue: 38 },
+      { tier: 3, minItemLevel: 55, minValue: 39, maxValue: 53 },
+      { tier: 4, minItemLevel: 85, minValue: 54, maxValue: 70 },
+    ],
+    format: (v) => `+${v}% Item Skill Power`,
   },
   {
     kind: 'damagePercent',
@@ -280,6 +315,22 @@ export const MODIFIER_POOL: ModifierTemplate[] = [
       { tier: 4, minItemLevel: 85, minValue: 34, maxValue: 42 },
     ],
     format: (v) => `+${v}% Increased Damage`,
+  },
+  {
+    kind: 'attackSpeedPercent',
+    category: 'damage',
+    slots: ['leftHand', 'rightHand'],
+    weaponOnly: true,
+    weight: 90,
+    minValue: 6,
+    maxValue: 30,
+    tiers: [
+      { tier: 1, minItemLevel: 1, minValue: 6, maxValue: 10 },
+      { tier: 2, minItemLevel: 25, minValue: 11, maxValue: 16 },
+      { tier: 3, minItemLevel: 55, minValue: 17, maxValue: 22 },
+      { tier: 4, minItemLevel: 85, minValue: 23, maxValue: 30 },
+    ],
+    format: (v) => `+${v}% Increased Attack/Cast Speed`,
   },
   {
     kind: 'applyBurn',
@@ -313,7 +364,7 @@ export const MODIFIER_POOL: ModifierTemplate[] = [
   {
     kind: 'lifeOnKill',
     category: 'utility',
-    slots: ['body', 'gloves', 'ring', 'amulet', 'helmet'],
+    slots: ['body', 'gloves', 'ring', 'amulet', 'helmet', 'boots', 'pants'],
     weight: 90,
     minValue: 4,
     maxValue: 32,
@@ -343,7 +394,7 @@ export const MODIFIER_POOL: ModifierTemplate[] = [
   {
     kind: 'dashCooldownPercent',
     category: 'utility',
-    slots: ['boots', 'pants', 'amulet'],
+    slots: ['boots', 'pants', 'amulet', 'body'],
     weight: 85,
     minValue: 10,
     maxValue: 36,
@@ -367,7 +418,7 @@ export const MODIFIER_POOL: ModifierTemplate[] = [
   {
     kind: 'lootRarityPercent',
     category: 'utility',
-    slots: ['helmet', 'ring', 'amulet'],
+    slots: ['helmet', 'ring', 'amulet', 'body'],
     weight: 55,
     minValue: 15,
     maxValue: 55,
@@ -384,7 +435,7 @@ export const MODIFIER_POOL: ModifierTemplate[] = [
   {
     kind: 'lifeOnHit',
     category: 'defense',
-    slots: ['leftHand', 'rightHand', 'gloves', 'ring', 'amulet'],
+    slots: ['leftHand', 'rightHand', 'gloves', 'ring', 'amulet', 'body'],
     weight: 80,
     minValue: 10,
     maxValue: 105,

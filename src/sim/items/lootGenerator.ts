@@ -52,10 +52,13 @@ export function rollModifiersForSlot(
   excludeKinds = new Set<string>(),
   itemLevel = 1,
   favorDamage = false,
+  isWeapon = false,
 ): ItemModifier[] {
   const pool = MODIFIER_POOL.filter(
     (m) =>
       m.slots.includes(slot) &&
+      (!m.weaponOnly || isWeapon) &&
+      (!m.nonWeaponOnly || !isWeapon) &&
       (!categoryFilter || m.category === categoryFilter) &&
       !excludeKinds.has(m.kind),
   );
@@ -136,21 +139,28 @@ export function generateEquipmentItem(
     const suf = MAGIC_SUFFIXES[Math.floor(Math.random() * MAGIC_SUFFIXES.length)];
     name = Math.random() < 0.5 ? `${pre} ${tpl.baseType}` : `${tpl.baseType} ${suf}`;
     const modCount = Math.random() < 0.35 ? 2 : 1;
-    modifiers = rollModifiersForSlot(tpl.slot, modCount, undefined, new Set(), itemLevel, tpl.isWeapon);
+    modifiers = rollModifiersForSlot(
+      tpl.slot,
+      modCount,
+      undefined,
+      new Set(),
+      itemLevel,
+      tpl.isWeapon,
+      tpl.isWeapon,
+    );
   } else if (rarity === 'rare') {
     const a = RARE_FIRST[Math.floor(Math.random() * RARE_FIRST.length)];
     const b = RARE_SECOND[Math.floor(Math.random() * RARE_SECOND.length)];
     name = `${a} ${b}`;
-    const r = Math.random();
-    const modCount = r < 0.2 ? 4 : r < 0.6 ? 3 : 2;
+    const modCount = Math.random() < 0.3 ? 4 : 3;
     // Guarantee at least 1 damage mod on Rare weapons so Prayer Stone always has something fun to target
     if (tpl.isWeapon) {
-      const dmgMod = rollModifiersForSlot(tpl.slot, 1, 'damage', new Set(), itemLevel, true);
+      const dmgMod = rollModifiersForSlot(tpl.slot, 1, 'damage', new Set(), itemLevel, true, true);
       const used = new Set(dmgMod.map((m) => m.kind));
-      const rest = rollModifiersForSlot(tpl.slot, modCount - 1, undefined, used, itemLevel, true);
+      const rest = rollModifiersForSlot(tpl.slot, modCount - 1, undefined, used, itemLevel, true, true);
       modifiers = [...dmgMod, ...rest];
     } else {
-      modifiers = rollModifiersForSlot(tpl.slot, modCount, undefined, new Set(), itemLevel);
+      modifiers = rollModifiersForSlot(tpl.slot, modCount, undefined, new Set(), itemLevel, false, false);
     }
   } else if (rarity === 'unique') {
     return generateUniqueItem(floorLevel, itemLevel);
@@ -328,19 +338,27 @@ function generateUniqueItem(floorLevel: number, itemLevel: number): EquipmentIte
   recentUniqueNames.push(pick.name);
   if (recentUniqueNames.length > 3) recentUniqueNames.shift();
 
-  // Roll bonus slot-appropriate modifiers on drop, capped at 5 total modifiers
-  const targetMods = Math.min(5, Math.random() < 0.45 ? 5 : 4);
+  // Roll bonus slot-appropriate modifiers on drop so Uniques always have 5 or 6 affixes
+  const targetMods = Math.random() < 0.45 ? 6 : 5;
   const extraCount = Math.max(0, targetMods - pick.modifiers.length);
   const usedKinds = new Set<string>(pick.modifiers.map((m) => m.kind));
   const extraMods =
     extraCount > 0
-      ? rollModifiersForSlot(pick.slot, extraCount, undefined, usedKinds, itemLevel, pick.isWeapon)
+      ? rollModifiersForSlot(
+          pick.slot,
+          extraCount,
+          undefined,
+          usedKinds,
+          itemLevel,
+          pick.isWeapon,
+          pick.isWeapon,
+        )
       : [];
 
   return {
     ...pick,
     id: itemId,
-    modifiers: [...pick.modifiers, ...extraMods].slice(0, 5),
+    modifiers: [...pick.modifiers, ...extraMods].slice(0, 6),
   };
 }
 
