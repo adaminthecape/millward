@@ -60,7 +60,7 @@ export function ClassSelect({
     kind: 'ok' | 'err';
     text: string;
   } | null>(null);
-  const [focusSection, setFocusSection] = useState<'saves' | 'new-char'>(
+  const [activeTab, setActiveTab] = useState<'saves' | 'new-char'>(
     savedRuns.length > 0 ? 'saves' : 'new-char',
   );
   const [selectedSaveIndex, setSelectedSaveIndex] = useState(0);
@@ -68,20 +68,32 @@ export function ClassSelect({
   const [renamingSaveId, setRenamingSaveId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [pendingDeleteSave, setPendingDeleteSave] = useState<RunSaveData | null>(null);
+  const prevSavesCountRef = useRef(savedRuns.length);
+  const selectedSaveRowRef = useRef<HTMLDivElement | null>(null);
 
   const isGamepad = inputMode === 'gamepad';
   const hasSaves = savedRuns.length > 0;
   const clampedSaveIndex = hasSaves ? Math.min(selectedSaveIndex, savedRuns.length - 1) : 0;
-  const activeSection: 'saves' | 'new-char' = hasSaves ? focusSection : 'new-char';
+  const resolvedTab: 'saves' | 'new-char' = hasSaves ? activeTab : 'new-char';
 
   useEffect(() => {
     if (savedRuns.length === 0) {
-      setFocusSection('new-char');
+      setActiveTab('new-char');
+      setSelectedSaveIndex(0);
+    } else if (prevSavesCountRef.current === 0) {
+      setActiveTab('saves');
       setSelectedSaveIndex(0);
     } else if (selectedSaveIndex >= savedRuns.length) {
       setSelectedSaveIndex(savedRuns.length - 1);
     }
+    prevSavesCountRef.current = savedRuns.length;
   }, [savedRuns.length, selectedSaveIndex]);
+
+  useEffect(() => {
+    if (resolvedTab === 'saves') {
+      selectedSaveRowRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [clampedSaveIndex, resolvedTab]);
 
   useEffect(() => {
     registerClassSelectNavHandler((nav) => {
@@ -107,19 +119,15 @@ export function ClassSelect({
       }
 
       if ((nav.lb || nav.rb) && savedRuns.length > 0) {
-        setFocusSection((prev) => (prev === 'saves' ? 'new-char' : 'saves'));
+        setActiveTab((prev) => (prev === 'saves' ? 'new-char' : 'saves'));
         return;
       }
 
-      if (activeSection === 'saves' && savedRuns.length > 0) {
+      if (resolvedTab === 'saves' && savedRuns.length > 0) {
         if (nav.up) {
           setSelectedSaveIndex((i) => Math.max(0, i - 1));
         } else if (nav.down) {
-          if (clampedSaveIndex < savedRuns.length - 1) {
-            setSelectedSaveIndex(clampedSaveIndex + 1);
-          } else {
-            setFocusSection('new-char');
-          }
+          setSelectedSaveIndex((i) => Math.min(savedRuns.length - 1, i + 1));
         } else if (nav.confirm) {
           const target = savedRuns[clampedSaveIndex];
           if (target) onContinueSave(target.id);
@@ -128,10 +136,7 @@ export function ClassSelect({
           if (target) setPendingDeleteSave(target);
         }
       } else {
-        if (nav.up && savedRuns.length > 0) {
-          setFocusSection('saves');
-          setSelectedSaveIndex(savedRuns.length - 1);
-        } else if (nav.left || nav.right) {
+        if (nav.left || nav.right) {
           const idx = CLASS_LIST.findIndex((c) => c.id === selectedClassId);
           const delta = nav.right ? 1 : -1;
           const next = CLASS_LIST[(idx + delta + CLASS_LIST.length) % CLASS_LIST.length];
@@ -144,7 +149,7 @@ export function ClassSelect({
 
     return () => registerClassSelectNavHandler(null);
   }, [
-    activeSection,
+    resolvedTab,
     clampedSaveIndex,
     newCharName,
     onConfirm,
@@ -209,7 +214,7 @@ export function ClassSelect({
         return;
       }
       const count = onImportSaves(result.saves);
-      setFocusSection('saves');
+      setActiveTab('saves');
       setSelectedSaveIndex(0);
       setTransferFeedback({
         kind: 'ok',
@@ -221,6 +226,8 @@ export function ClassSelect({
   };
 
   const selectedClassDef = CLASS_LIST.find((c) => c.id === selectedClassId) ?? CLASS_LIST[0];
+  const selectedSave = hasSaves ? savedRuns[clampedSaveIndex] : null;
+  const selectedSaveCls = selectedSave ? CLASS_BY_ID[selectedSave.classId] : null;
 
   return (
     <div className="class-select-backdrop">
@@ -235,259 +242,284 @@ export function ClassSelect({
         </header>
 
         {hasSaves && (
-          <section
-            className={`saved-runs-section ornate-panel ${activeSection === 'saves' ? 'section-focused' : ''}`}
-            aria-label="Saved Characters"
-          >
-            <div className="saved-runs-header">
-              <div className="saved-run-eyebrow">
-                SAVED CHARACTERS ({savedRuns.length}) · STORED LOCALLY
-              </div>
-              <div className="saved-runs-tools">
-                {isGamepad && (
-                  <div className="saved-runs-hint">
-                    <kbd>LB / RB</kbd> Switch · <kbd>A</kbd> Continue · <kbd>X</kbd> Delete
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className="hud-small-btn"
-                  onClick={() => void handleExportAll()}
-                >
-                  Export All
-                </button>
-                <button
-                  type="button"
-                  className="hud-small-btn"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  Import JSON
-                </button>
-              </div>
-            </div>
-
-            <div className="saved-runs-list" role="listbox" aria-label="Saved Characters">
-              {savedRuns.map((save, idx) => {
-                const cls = CLASS_BY_ID[save.classId];
-                if (!cls) return null;
-                const equipCount = Object.values(save.equipped).filter(Boolean).length;
-                const stoneCount = Object.values(save.currencies).reduce(
-                  (sum, n) => sum + (n ?? 0),
-                  0,
-                );
-                const isSelected = activeSection === 'saves' && idx === clampedSaveIndex;
-                const isRenaming = renamingSaveId === save.id;
-
-                return (
-                  <div
-                    key={save.id}
-                    role="option"
-                    aria-selected={isSelected}
-                    className={`saved-run-row ${isSelected ? 'selected' : ''}`}
-                    style={{ '--accent': cls.accentColor } as React.CSSProperties}
-                    onClick={() => {
-                      setFocusSection('saves');
-                      setSelectedSaveIndex(idx);
-                    }}
-                    onDoubleClick={() => {
-                      if (!isRenaming) onContinueSave(save.id);
-                    }}
-                  >
-                    <div className="saved-run-info">
-                      <div className="saved-run-title">
-                        <span className="saved-run-dot" style={{ background: cls.accentColor }} />
-                        {isRenaming ? (
-                          <input
-                            type="text"
-                            className="saved-run-rename-input"
-                            value={renameDraft}
-                            maxLength={24}
-                            autoFocus
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => setRenameDraft(e.target.value)}
-                            onBlur={() => commitRename(save.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                commitRename(save.id);
-                              } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                setRenamingSaveId(null);
-                              }
-                            }}
-                          />
-                        ) : (
-                          <strong>{save.name || cls.name}</strong>
-                        )}
-                        <span className="saved-run-class-tag" style={{ color: cls.accentColor }}>
-                          Lv.{save.level ?? 1} {cls.name}
-                        </span>
-                        <span className="saved-run-time">{formatRelativeTime(save.savedAt)}</span>
-                      </div>
-                      <div className="saved-run-meta">
-                        {save.regionName} ({save.mapName}) · Floor {save.mapIndex} · {equipCount}{' '}
-                        Equipped · {save.backpack.length} Bag · {stoneCount} Stones
-                      </div>
-                    </div>
-
-                    <div className="saved-run-actions" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        className="primary-btn saved-run-continue-btn"
-                        onClick={() => onContinueSave(save.id)}
-                      >
-                        Continue
-                        {idx === 0 && <span className="btn-glyph">Y</span>}
-                      </button>
-                      <button
-                        type="button"
-                        className="hud-small-btn"
-                        title="Export character JSON"
-                        onClick={() => handleExportSingle(save)}
-                      >
-                        Export
-                      </button>
-                      <button
-                        type="button"
-                        className="hud-small-btn"
-                        title="Rename character"
-                        onClick={() => {
-                          setRenamingSaveId(save.id);
-                          setRenameDraft(save.name || cls.name);
-                        }}
-                      >
-                        Rename
-                      </button>
-                      <button
-                        type="button"
-                        className="hud-small-btn saved-run-delete-btn"
-                        title="Delete save"
-                        onClick={() => setPendingDeleteSave(save)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {transferFeedback && (
-          <div className={`save-transfer-feedback ${transferFeedback.kind}`} role="status">
-            <span>{transferFeedback.text}</span>
+          <div className="class-select-tabs" role="tablist" aria-label="Character Screen">
             <button
               type="button"
-              className="hud-small-btn"
-              onClick={() => setTransferFeedback(null)}
+              role="tab"
+              aria-selected={resolvedTab === 'saves'}
+              className={`class-select-tab-btn ${resolvedTab === 'saves' ? 'active' : ''}`}
+              onClick={() => setActiveTab('saves')}
             >
-              ×
+              Saved Characters ({savedRuns.length})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={resolvedTab === 'new-char'}
+              className={`class-select-tab-btn ${resolvedTab === 'new-char' ? 'active' : ''}`}
+              onClick={() => setActiveTab('new-char')}
+            >
+              + New Character
+            </button>
+            {isGamepad && (
+              <span className="class-select-tab-hint">
+                <kbd>LB / RB</kbd> Switch Tab
+              </span>
+            )}
           </div>
         )}
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="application/json,.json"
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            const file = e.target.files?.[0] ?? null;
-            void handleImportFile(file);
-            e.target.value = '';
-          }}
-        />
-
-        <div className="new-char-header">
-          <div className="saved-run-eyebrow">NEW CHARACTER</div>
-          <label className="char-name-field">
-            <span>Name</span>
-            <input
-              type="text"
-              className="char-name-input"
-              maxLength={24}
-              placeholder={`Optional (defaults to ${selectedClassDef.name})`}
-              value={newCharName}
-              onFocus={() => setFocusSection('new-char')}
-              onChange={(e) => setNewCharName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  startNewCharacter(selectedClassId);
-                }
-              }}
-            />
-          </label>
-        </div>
-
-        <div
-          className={`class-grid ${activeSection === 'new-char' ? 'section-focused' : ''}`}
-          role="radiogroup"
-          aria-label="Choose Class"
-        >
-          {CLASS_LIST.map((cls) => {
-            const isSelected = cls.id === selectedClassId && activeSection === 'new-char';
-            const isChosenClass = cls.id === selectedClassId;
-            return (
-              <button
-                key={cls.id}
-                type="button"
-                className={`class-card ${isSelected ? 'selected' : ''} ${isChosenClass && !isSelected ? 'chosen-dim' : ''}`}
-                style={{ '--accent': cls.accentColor } as React.CSSProperties}
-                onClick={() => {
-                  setFocusSection('new-char');
-                  onSelect(cls.id);
-                }}
-                onDoubleClick={() => startNewCharacter(cls.id)}
-              >
-                <div className="class-card-top">
-                  <span className="class-badge" style={{ background: cls.accentColor }} />
-                  <div>
-                    <h2>{cls.name}</h2>
-                    <span className="class-title">{cls.title}</span>
-                  </div>
+        <div className="class-select-body">
+          {hasSaves && resolvedTab === 'saves' && (
+            <section
+              className="saved-runs-section ornate-panel section-focused"
+              aria-label="Saved Characters"
+            >
+              <div className="saved-runs-header">
+                <div className="saved-run-eyebrow">
+                  SAVED CHARACTERS ({savedRuns.length}) · STORED LOCALLY
                 </div>
-
-                <p className="class-desc">{cls.description}</p>
-
-                <div className="stat-row">
-                  <div>
-                    <span>HP</span>
-                    <strong>{cls.baseStats.maxHp}</strong>
-                  </div>
-                  <div>
-                    <span>ARMOR</span>
-                    <strong>{cls.baseStats.armor}</strong>
-                  </div>
-                  <div>
-                    <span>POWER</span>
-                    <strong>{cls.baseStats.power}</strong>
-                  </div>
-                  <div>
-                    <span>SPEED</span>
-                    <strong>{cls.baseStats.moveSpeed.toFixed(1)}</strong>
-                  </div>
-                </div>
-
-                <div className="class-skills-preview">
-                  {Object.values(cls.skills).map((skill) => (
-                    <div key={skill.id} className="skill-pill">
-                      <span className="skill-pill-name">{skill.name}</span>
-                      <span className="skill-pill-tags">{skill.tags.join(' · ')}</span>
+                <div className="saved-runs-tools">
+                  {isGamepad && (
+                    <div className="saved-runs-hint">
+                      <kbd>A</kbd> Continue · <kbd>X</kbd> Delete
                     </div>
-                  ))}
+                  )}
+                  <button
+                    type="button"
+                    className="hud-small-btn"
+                    onClick={() => void handleExportAll()}
+                  >
+                    Export All
+                  </button>
+                  <button
+                    type="button"
+                    className="hud-small-btn"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    Import JSON
+                  </button>
                 </div>
+              </div>
+
+              <div className="saved-runs-list" role="listbox" aria-label="Saved Characters">
+                {savedRuns.map((save, idx) => {
+                  const cls = CLASS_BY_ID[save.classId];
+                  if (!cls) return null;
+                  const equipCount = Object.values(save.equipped).filter(Boolean).length;
+                  const stoneCount = Object.values(save.currencies).reduce(
+                    (sum, n) => sum + (n ?? 0),
+                    0,
+                  );
+                  const isSelected = idx === clampedSaveIndex;
+                  const isRenaming = renamingSaveId === save.id;
+
+                  return (
+                    <div
+                      key={save.id}
+                      ref={isSelected ? selectedSaveRowRef : null}
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`saved-run-row ${isSelected ? 'selected' : ''}`}
+                      style={{ '--accent': cls.accentColor } as React.CSSProperties}
+                      onClick={() => setSelectedSaveIndex(idx)}
+                      onDoubleClick={() => {
+                        if (!isRenaming) onContinueSave(save.id);
+                      }}
+                    >
+                      <div className="saved-run-info">
+                        <div className="saved-run-title">
+                          <span className="saved-run-dot" style={{ background: cls.accentColor }} />
+                          {isRenaming ? (
+                            <input
+                              type="text"
+                              className="saved-run-rename-input"
+                              value={renameDraft}
+                              maxLength={24}
+                              autoFocus
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              onBlur={() => commitRename(save.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  commitRename(save.id);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setRenamingSaveId(null);
+                                }
+                              }}
+                            />
+                          ) : (
+                            <strong>{save.name || cls.name}</strong>
+                          )}
+                          <span className="saved-run-class-tag" style={{ color: cls.accentColor }}>
+                            Lv.{save.level ?? 1} {cls.name}
+                          </span>
+                          <span className="saved-run-time">{formatRelativeTime(save.savedAt)}</span>
+                        </div>
+                        <div className="saved-run-meta">
+                          {save.regionName} ({save.mapName}) · Floor {save.mapIndex} · {equipCount}{' '}
+                          Equipped · {save.backpack.length} Bag · {stoneCount} Stones
+                        </div>
+                      </div>
+
+                      <div className="saved-run-actions" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className="primary-btn saved-run-continue-btn"
+                          onClick={() => onContinueSave(save.id)}
+                        >
+                          Continue
+                          {idx === 0 && <span className="btn-glyph">Y</span>}
+                        </button>
+                        <button
+                          type="button"
+                          className="hud-small-btn"
+                          title="Export character JSON"
+                          onClick={() => handleExportSingle(save)}
+                        >
+                          Export
+                        </button>
+                        <button
+                          type="button"
+                          className="hud-small-btn"
+                          title="Rename character"
+                          onClick={() => {
+                            setRenamingSaveId(save.id);
+                            setRenameDraft(save.name || cls.name);
+                          }}
+                        >
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          className="hud-small-btn saved-run-delete-btn"
+                          title="Delete save"
+                          onClick={() => setPendingDeleteSave(save)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {transferFeedback && (
+            <div className={`save-transfer-feedback ${transferFeedback.kind}`} role="status">
+              <span>{transferFeedback.text}</span>
+              <button
+                type="button"
+                className="hud-small-btn"
+                onClick={() => setTransferFeedback(null)}
+              >
+                ×
               </button>
-            );
-          })}
+            </div>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0] ?? null;
+              void handleImportFile(file);
+              e.target.value = '';
+            }}
+          />
+
+          {resolvedTab === 'new-char' && (
+            <section className="new-char-section" aria-label="New Character">
+              <div className="new-char-header">
+                <div className="saved-run-eyebrow">NEW CHARACTER</div>
+                <label className="char-name-field">
+                  <span>Name</span>
+                  <input
+                    type="text"
+                    className="char-name-input"
+                    maxLength={24}
+                    placeholder={`Optional (defaults to ${selectedClassDef.name})`}
+                    value={newCharName}
+                    onChange={(e) => setNewCharName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        startNewCharacter(selectedClassId);
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div className="class-grid section-focused" role="radiogroup" aria-label="Choose Class">
+                {CLASS_LIST.map((cls) => {
+                  const isSelected = cls.id === selectedClassId;
+                  return (
+                    <button
+                      key={cls.id}
+                      type="button"
+                      className={`class-card ${isSelected ? 'selected' : ''}`}
+                      style={{ '--accent': cls.accentColor } as React.CSSProperties}
+                      onClick={() => onSelect(cls.id)}
+                      onDoubleClick={() => startNewCharacter(cls.id)}
+                    >
+                      <div className="class-card-top">
+                        <span className="class-badge" style={{ background: cls.accentColor }} />
+                        <div>
+                          <h2>{cls.name}</h2>
+                          <span className="class-title">{cls.title}</span>
+                        </div>
+                      </div>
+
+                      <p className="class-desc">{cls.description}</p>
+
+                      <div className="stat-row">
+                        <div>
+                          <span>HP</span>
+                          <strong>{cls.baseStats.maxHp}</strong>
+                        </div>
+                        <div>
+                          <span>ARMOR</span>
+                          <strong>{cls.baseStats.armor}</strong>
+                        </div>
+                        <div>
+                          <span>POWER</span>
+                          <strong>{cls.baseStats.power}</strong>
+                        </div>
+                        <div>
+                          <span>SPEED</span>
+                          <strong>{cls.baseStats.moveSpeed.toFixed(1)}</strong>
+                        </div>
+                      </div>
+
+                      <div className="class-skills-preview">
+                        {Object.values(cls.skills).map((skill) => (
+                          <div key={skill.id} className="skill-pill">
+                            <span className="skill-pill-name">{skill.name}</span>
+                            <span className="skill-pill-tags">{skill.tags.join(' · ')}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
 
         <footer className="class-select-footer">
           <div className="control-hints">
             {isGamepad ? (
               <span>
-                <kbd>D-Pad / Stick</kbd> Navigate &nbsp;·&nbsp; <kbd>A</kbd> Confirm
+                <kbd>{resolvedTab === 'saves' ? 'D-Pad ↑ / ↓' : 'D-Pad ← / →'}</kbd> Navigate
+                &nbsp;·&nbsp; <kbd>A</kbd>{' '}
+                {resolvedTab === 'saves' ? 'Continue' : 'Create'}
                 {hasSaves ? (
                   <>
                     {' '}
@@ -497,7 +529,8 @@ export function ClassSelect({
               </span>
             ) : (
               <span>
-                <kbd>↑ / ↓ / ← / →</kbd> Navigate &nbsp;·&nbsp; <kbd>Enter</kbd> Confirm
+                <kbd>{resolvedTab === 'saves' ? '↑ / ↓' : '← / →'}</kbd> Navigate &nbsp;·&nbsp;{' '}
+                <kbd>Enter</kbd> {resolvedTab === 'saves' ? 'Continue' : 'Create'}
               </span>
             )}
             {gamepadConnected && <span className="pad-pill">Controller Connected</span>}
@@ -523,14 +556,25 @@ export function ClassSelect({
             )}
           </div>
 
-          <button
-            type="button"
-            className="primary-btn"
-            onClick={() => startNewCharacter(selectedClassId)}
-          >
-            Create {newCharName.trim() || selectedClassDef.name}
-            <span className="btn-glyph">{isGamepad ? 'A' : 'Enter'}</span>
-          </button>
+          {resolvedTab === 'saves' && selectedSave && selectedSaveCls ? (
+            <button
+              type="button"
+              className="primary-btn"
+              onClick={() => onContinueSave(selectedSave.id)}
+            >
+              Continue {selectedSave.name || selectedSaveCls.name}
+              <span className="btn-glyph">{isGamepad ? 'A' : 'Enter'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="primary-btn"
+              onClick={() => startNewCharacter(selectedClassId)}
+            >
+              Create {newCharName.trim() || selectedClassDef.name}
+              <span className="btn-glyph">{isGamepad ? 'A' : 'Enter'}</span>
+            </button>
+          )}
         </footer>
       </div>
 
