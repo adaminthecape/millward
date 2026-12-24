@@ -1,5 +1,7 @@
 import type {
+  ClassId,
   CurrencyId,
+  EquipmentItem,
   EquipSlot,
   GearClassId,
   ItemBaseStats,
@@ -8,7 +10,7 @@ import type {
   ModCategory,
   ModifierKind,
 } from '../types';
-import { GEAR_CLASS_LIST, TIERS_BY_ARCHETYPE } from './materialTiers';
+import { GEAR_CLASS_LIST, resolveGearVisuals, TIERS_BY_ARCHETYPE } from './materialTiers';
 
 export const CURRENCY_MAX_STACK = 1000;
 
@@ -105,6 +107,26 @@ export const SLOT_LABELS: Record<EquipSlot, string> = {
   ring: 'Ring',
   amulet: 'Amulet',
 };
+
+export const CLASS_ALLOWED_HAND_GEAR: Record<ClassId, Set<GearClassId>> = {
+  ranger: new Set(['shortbow', 'longbow', 'quiver']),
+  mage: new Set(['battlestaff', 'spellbook']),
+  warrior: new Set(['scimitar', 'longsword', 'battleaxe', 'kite_shield', 'sq_shield']),
+};
+
+export function getRequiredClassForItem(item: EquipmentItem): ClassId | null {
+  if (item.slot !== 'leftHand' && item.slot !== 'rightHand') return null;
+  const gc = item.gearClass ?? resolveGearVisuals(item).gearClass;
+  for (const classId of ['ranger', 'mage', 'warrior'] as const) {
+    if (CLASS_ALLOWED_HAND_GEAR[classId].has(gc)) return classId;
+  }
+  return null;
+}
+
+export function canClassEquipItem(classId: ClassId, item: EquipmentItem): boolean {
+  const req = getRequiredClassForItem(item);
+  return req === null || req === classId;
+}
 
 export interface BaseItemTemplate {
   baseType: string;

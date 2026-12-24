@@ -20,7 +20,12 @@ import { computeDifficultyScaling } from './entities/difficultyTuning';
 import { createEnemy, spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
 import { spawnOverworldWildlife, updateWildlife } from './entities/wildlife';
 import { applyCurrencyToItem } from './items/crafting';
-import { CURRENCY_BY_ID, CURRENCY_MAX_STACK } from './items/itemData';
+import {
+  canClassEquipItem,
+  CURRENCY_BY_ID,
+  CURRENCY_MAX_STACK,
+  getRequiredClassForItem,
+} from './items/itemData';
 import { computePlayerBuild } from './items/itemStats';
 import {
   createItemId,
@@ -488,6 +493,19 @@ export class GameEngine {
       ...structuredClone(save.equipped),
     };
     this.backpack = structuredClone(save.backpack);
+    // Migrate any legacy saves where a class had an incompatible weapon/offhand equipped
+    for (const handSlot of ['leftHand', 'rightHand'] as const) {
+      const equippedHand = this.equipped[handSlot];
+      if (equippedHand && !canClassEquipItem(save.classId, equippedHand)) {
+        this.equipped[handSlot] = null;
+        if (this.backpack.length < 24) {
+          this.backpack.push(equippedHand);
+        } else {
+          this.stashTabs[0].push(equippedHand);
+          this.persistGlobalStash();
+        }
+      }
+    }
     const repairedDuplicateIds = this.deduplicateItemIds();
     this.currencies = {
       ...createStarterCurrencies(),
@@ -1326,6 +1344,18 @@ export class GameEngine {
     const idx = this.backpack.findIndex((i) => i.id === itemId);
     if (idx === -1) return;
     const item = this.backpack[idx];
+    if (!canClassEquipItem(this.player.classId, item)) {
+      const req = getRequiredClassForItem(item);
+      const reqLabel = req ? req.charAt(0).toUpperCase() + req.slice(1) : 'another class';
+      this.craftFeedback = {
+        text: `Only ${reqLabel} can equip ${item.name}`,
+        success: false,
+        seq: this.craftSeq++,
+      };
+      sfx.playCraft(false);
+      this.emitSnapshot();
+      return;
+    }
     const current = this.equipped[item.slot];
     this.backpack.splice(idx, 1);
     if (current) {

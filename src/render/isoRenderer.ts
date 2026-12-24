@@ -1874,6 +1874,41 @@ export class IsoRenderer {
             .ellipse(zIso.x, zIso.y - 6, rx * impactPct, ry * impactPct)
             .fill({ color: zone.color, alpha: 0.32 });
         }
+      } else if (zone.kind === 'cone' && zone.visualStyle === 'cleave') {
+        // Sweeping blade-slash crescent at torso height (-16px)
+        const segs = 12;
+        const startA = zone.angle - zone.coneHalfAngle;
+        const sweepEnd = startA + zone.coneHalfAngle * 2 * Math.min(1, progress * 1.35 + 0.15);
+        const outerPts: number[] = [];
+        const innerPts: number[] = [];
+        for (let s = 0; s <= segs; s++) {
+          const a = startA + (s / segs) * (sweepEnd - startA);
+          const pOut = tileToIso(
+            zone.pos.x + Math.cos(a) * zone.radius,
+            zone.pos.y + Math.sin(a) * zone.radius,
+          );
+          const pIn = tileToIso(
+            zone.pos.x + Math.cos(a) * (zone.radius * 0.52),
+            zone.pos.y + Math.sin(a) * (zone.radius * 0.52),
+          );
+          outerPts.push(pOut.x, pOut.y - 16);
+          innerPts.unshift(pIn.x, pIn.y - 16);
+        }
+        const alphaFade = Math.max(0, 1 - progress);
+        this.telegraphGraphics
+          .poly([...outerPts, ...innerPts])
+          .fill({ color: zone.color, alpha: alphaFade * 0.52 })
+          .stroke({ color: 0xfef3c7, width: 2.2, alpha: alphaFade * 0.95 });
+
+        // Bright steel leading edge at the current sweep tip
+        const tipX = outerPts[outerPts.length - 2];
+        const tipY = outerPts[outerPts.length - 1];
+        const baseX = innerPts[0];
+        const baseY = innerPts[1];
+        this.telegraphGraphics
+          .moveTo(baseX, baseY)
+          .lineTo(tipX, tipY)
+          .stroke({ color: 0xffffff, width: 2.6, alpha: alphaFade });
       } else if (zone.kind === 'cone') {
         // Draw isometric slash arc polygon
         const pts: number[] = [zIso.x, zIso.y - 6];
@@ -1921,20 +1956,97 @@ export class IsoRenderer {
     }
     for (const proj of engine.projectiles) {
       const pIso = tileToIso(proj.pos.x, proj.pos.y);
-      const tailIso = tileToIso(
-        proj.pos.x - proj.vel.x * 0.035,
-        proj.pos.y - proj.vel.y * 0.035,
+      const aheadIso = tileToIso(
+        proj.pos.x + proj.vel.x * 0.05,
+        proj.pos.y + proj.vel.y * 0.05,
       );
+      const sdx = aheadIso.x - pIso.x;
+      const sdy = aheadIso.y - pIso.y;
+      const sLen = Math.hypot(sdx, sdy) || 1;
+      const ux = sdx / sLen;
+      const uy = sdy / sLen;
+      const px = -uy;
+      const py = ux;
 
-      this.vfxGraphics
-        .moveTo(tailIso.x, tailIso.y - 18)
-        .lineTo(pIso.x, pIso.y - 18)
-        .stroke({ color: proj.color, width: proj.radius > 0.25 ? 5 : 3, alpha: 0.85 });
+      if (proj.visualStyle === 'arrow') {
+        const yOff = -18;
+        const tipX = pIso.x + ux * 8;
+        const tipY = pIso.y + yOff + uy * 8;
+        const tailX = pIso.x - ux * 11;
+        const tailY = pIso.y + yOff - uy * 11;
 
-      this.vfxGraphics
-        .circle(pIso.x, pIso.y - 18, proj.radius > 0.25 ? 5.5 : 4)
-        .fill(0xffffff)
-        .stroke({ color: proj.color, width: 2 });
+        // Subtle wind trail
+        this.vfxGraphics
+          .moveTo(tailX - ux * 10, tailY - uy * 10)
+          .lineTo(tailX, tailY)
+          .stroke({ color: proj.color, width: 1.8, alpha: 0.35 });
+
+        // Wooden arrow shaft
+        this.vfxGraphics
+          .moveTo(tailX, tailY)
+          .lineTo(tipX, tipY)
+          .stroke({ color: 0xd9b084, width: 2.2 });
+
+        // Fletching feathers at tail
+        this.vfxGraphics
+          .moveTo(tailX, tailY)
+          .lineTo(tailX - ux * 4 + px * 3.5, tailY - uy * 4 + py * 3.5)
+          .moveTo(tailX, tailY)
+          .lineTo(tailX - ux * 4 - px * 3.5, tailY - uy * 4 - py * 3.5)
+          .stroke({ color: 0x34d399, width: 1.8 });
+
+        // Sharp steel/emerald arrowhead
+        this.vfxGraphics
+          .poly([
+            tipX + ux * 4,
+            tipY + uy * 4,
+            tipX - ux * 3 + px * 3.2,
+            tipY - uy * 3 + py * 3.2,
+            tipX - ux * 3 - px * 3.2,
+            tipY - uy * 3 - py * 3.2,
+          ])
+          .fill(0xf8fafc)
+          .stroke({ color: proj.color, width: 1.1 });
+      } else if (proj.visualStyle === 'firebolt') {
+        const yOff = -18;
+        const cx = pIso.x;
+        const cy = pIso.y + yOff;
+        const tailX = cx - ux * 14;
+        const tailY = cy - uy * 14;
+
+        // Blazing flame wake
+        this.vfxGraphics
+          .poly([
+            cx + px * 5,
+            cy + py * 5,
+            tailX - ux * 4,
+            tailY - uy * 4,
+            cx - px * 5,
+            cy - py * 5,
+          ])
+          .fill({ color: 0xef4444, alpha: 0.72 });
+
+        this.vfxGraphics
+          .circle(cx, cy, 6.2)
+          .fill({ color: 0xf97316, alpha: 0.85 })
+          .circle(cx + ux * 1.5, cy + uy * 1.5, 3.4)
+          .fill(0xfef08a);
+      } else {
+        const tailIso = tileToIso(
+          proj.pos.x - proj.vel.x * 0.035,
+          proj.pos.y - proj.vel.y * 0.035,
+        );
+
+        this.vfxGraphics
+          .moveTo(tailIso.x, tailIso.y - 18)
+          .lineTo(pIso.x, pIso.y - 18)
+          .stroke({ color: proj.color, width: proj.radius > 0.25 ? 5 : 3, alpha: 0.85 });
+
+        this.vfxGraphics
+          .circle(pIso.x, pIso.y - 18, proj.radius > 0.25 ? 5.5 : 4)
+          .fill(0xffffff)
+          .stroke({ color: proj.color, width: 2 });
+      }
     }
 
     if (this.graphicsSettings.combatParticles !== 'off') {

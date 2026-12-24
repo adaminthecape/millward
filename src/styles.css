@@ -3995,6 +3995,23 @@ kbd {
   padding-left: 3px;
 }
 
+.bp-cell.wrong-class {
+  opacity: 0.52;
+  filter: saturate(0.7);
+}
+
+.tt-class-req {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.tt-class-req.mismatch {
+  color: #f87171;
+}
+
 /* ---------- Bottom-Left Collapsible Options Menu ---------- */
 .hud-bottom-menu-wrap {
   position: relative;

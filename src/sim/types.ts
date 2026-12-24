@@ -729,6 +729,7 @@ export interface ProjectileState {
   applyBurn?: boolean;
   applyChill?: boolean;
   knockback?: number;
+  visualStyle?: 'arrow' | 'firebolt' | 'orb';
 }
 
 export interface AoEZoneState {
@@ -748,6 +749,7 @@ export interface AoEZoneState {
   applyBurn?: boolean;
   applyChill?: boolean;
   knockback?: number;
+  visualStyle?: 'cleave' | 'default';
 }
 
 export interface FloatingText {

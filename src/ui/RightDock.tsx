@@ -2,14 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import type { MenuNavEvents } from '../sim/input/inputManager';
 import { getSpiritStoneRate } from '../sim/items/crafting';
 import {
+  canClassEquipItem,
   CURRENCY_BY_ID,
   CURRENCY_LIST,
   CURRENCY_MAX_STACK,
+  getRequiredClassForItem,
   SLOT_LABELS,
 } from '../sim/items/itemData';
 import { getEnhancedBaseStats, getEnhancedModifiers } from '../sim/items/itemStats';
 import { getSalvageYield } from '../sim/items/lootGenerator';
 import type {
+  ClassId,
   CurrencyId,
   EquipmentItem,
   EquipSlot,
@@ -424,6 +427,7 @@ export function RightDock({
                   armedCurrency={armedCurrency}
                   salvageMode={salvageMode && !focusedItemInfo.isEquipped}
                   isGamepad={isGamepad}
+                  playerClassId={snapshot.selectedClassId}
                 />
               </div>
             ) : focusedCurrency ? (
@@ -574,10 +578,12 @@ export function RightDock({
                           key={idx}
                           type="button"
                           className={`bp-cell ${item ? `has-item rarity-${item.rarity}` : ''} ${
-                            armedCurrency && item ? 'craft-target' : ''
-                          } ${salvageMode && item ? 'salvage-target' : ''} ${
-                            isFocused ? 'pad-focused' : ''
-                          }`}
+                            item && !canClassEquipItem(snapshot.selectedClassId, item)
+                              ? 'wrong-class'
+                              : ''
+                          } ${armedCurrency && item ? 'craft-target' : ''} ${
+                            salvageMode && item ? 'salvage-target' : ''
+                          } ${isFocused ? 'pad-focused' : ''}`}
                           style={item ? enhancementGlowStyle(item.enhancementLevel) : undefined}
                           onMouseEnter={() => setHoveredTarget({ section: 'backpack', index: idx })}
                           onMouseLeave={() => setHoveredTarget(null)}
@@ -940,6 +946,7 @@ export interface ItemTooltipProps {
   salvageMode?: boolean;
   isGamepad: boolean;
   actionHintOverride?: string;
+  playerClassId?: ClassId;
 }
 
 export function ItemTooltip({
@@ -951,7 +958,10 @@ export function ItemTooltip({
   salvageMode = false,
   isGamepad,
   actionHintOverride,
+  playerClassId,
 }: ItemTooltipProps) {
+  const requiredClass = getRequiredClassForItem(item);
+  const classMismatch = Boolean(playerClassId && requiredClass && requiredClass !== playerClassId);
   const stats = getEnhancedBaseStats(item);
   const enhancedMods = getEnhancedModifiers(item);
   const cmpStats = compareWith ? getEnhancedBaseStats(compareWith) : null;
@@ -1103,6 +1113,12 @@ export function ItemTooltip({
           </>
         )}
 
+        {requiredClass && (
+          <div className={`tt-class-req ${classMismatch ? 'mismatch' : ''}`}>
+            Class: {requiredClass.charAt(0).toUpperCase() + requiredClass.slice(1)} Only
+          </div>
+        )}
+
         {compareRole !== 'equipped' && (
           <>
             <div className="tt-divider" />
@@ -1116,13 +1132,17 @@ export function ItemTooltip({
                       })`
                     : isEquipped
                       ? `${isGamepad ? 'A' : 'Click'} to Unequip`
-                      : isGamepad
-                        ? `A to Equip · X to Salvage (+${getSalvageYield(item).amount} ${
+                      : classMismatch
+                        ? `Cannot Equip · Right-Click to Salvage (+${getSalvageYield(item).amount} ${
                             CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
                           })`
-                        : `Click to Equip · Right-Click to Salvage (+${getSalvageYield(item).amount} ${
-                            CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
-                          })`)}
+                        : isGamepad
+                          ? `A to Equip · X to Salvage (+${getSalvageYield(item).amount} ${
+                              CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
+                            })`
+                          : `Click to Equip · Right-Click to Salvage (+${getSalvageYield(item).amount} ${
+                              CURRENCY_BY_ID[getSalvageYield(item).currencyId].shortName
+                            })`)}
             </div>
           </>
         )}

@@ -140,7 +140,13 @@ export function executeSkill(
     damage: number,
     color: number,
     pierce: number,
-    opts?: { applyBurn?: boolean; knockback?: number; radius?: number; maxLife?: number },
+    opts?: {
+      applyBurn?: boolean;
+      knockback?: number;
+      radius?: number;
+      maxLife?: number;
+      visualStyle?: ProjectileState['visualStyle'];
+    },
   ) => {
     const total = Math.max(1, count + mods.extraProjectiles);
     for (let i = 0; i < total; i++) {
@@ -167,6 +173,7 @@ export function executeSkill(
         applyBurn: opts?.applyBurn || mods.hitsApplyBurn,
         applyChill: mods.hitsApplyChill,
         knockback: opts?.knockback ?? 2.0,
+        visualStyle: opts?.visualStyle,
       });
     }
   };
@@ -201,7 +208,10 @@ export function executeSkill(
   switch (skill.id) {
     // ---------- RANGER ----------
     case 'quick-shot': {
-      fireSpread(1, 0.14, 14.5, baseDmg * 1.0, 0x34d399, 0, { knockback: 1.8 });
+      fireSpread(1, 0.14, 14.5, baseDmg * 1.0, 0x34d399, 0, {
+        knockback: 1.8,
+        visualStyle: 'arrow',
+      });
       break;
     }
     case 'volley': {
@@ -244,6 +254,7 @@ export function executeSkill(
         triggered: false,
         tags: skill.tags,
         knockback: 3.6,
+        visualStyle: 'cleave',
       });
       break;
     }
@@ -305,6 +316,7 @@ export function executeSkill(
       fireSpread(1, 0.14, 14.0, baseDmg * 1.0, 0xf97316, 0, {
         applyBurn: true,
         knockback: 1.6,
+        visualStyle: 'firebolt',
       });
       break;
     }
