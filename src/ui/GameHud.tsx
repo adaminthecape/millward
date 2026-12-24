@@ -167,21 +167,48 @@ export function GameHud({
 
   const canFullscreen =
     typeof document !== 'undefined' &&
-    Boolean(document.documentElement?.requestFullscreen);
+    Boolean(
+      document.documentElement?.requestFullscreen ||
+        (document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> })
+          ?.webkitRequestFullscreen,
+    );
 
   useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFsChange = () =>
+      setIsFullscreen(
+        Boolean(
+          document.fullscreenElement ||
+            (document as Document & { webkitFullscreenElement?: Element | null })
+              .webkitFullscreenElement,
+        ),
+      );
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
   }, []);
 
   const toggleFullscreen = async () => {
     if (!canFullscreen) return;
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
+      const docEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void>;
+      };
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void>;
+      };
+      if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+        if (doc.exitFullscreen) await doc.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
       } else {
-        await document.documentElement.requestFullscreen();
+        if (docEl.requestFullscreen) {
+          await docEl.requestFullscreen({ navigationUI: 'hide' }).catch(() => docEl.requestFullscreen());
+        } else if (docEl.webkitRequestFullscreen) {
+          await docEl.webkitRequestFullscreen();
+        }
         if (isTouchDevice) {
           const ori = screen.orientation as ScreenOrientation & {
             lock?: (orientation: string) => Promise<void>;

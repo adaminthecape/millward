@@ -63,6 +63,7 @@ export class InputManager {
       this.keysJustPressed.add(code);
     }
     this.keysDown.add(code);
+    touchInputBridge.active = false;
     this.mode = 'keyboard';
   };
 
@@ -70,7 +71,15 @@ export class InputManager {
     this.keysDown.delete(e.code);
   };
 
-  private onMouseDown = (e: MouseEvent) => {
+  private onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') {
+      touchInputBridge.active = true;
+      this.mouseClientPos = null;
+      this.mouseLeftDown = false;
+      this.mouseRightDown = false;
+      return;
+    }
+    touchInputBridge.active = false;
     if (e.button === 0) {
       this.mouseLeftDown = true;
       this.mouseLeftJustPressed = true;
@@ -82,7 +91,8 @@ export class InputManager {
     this.mode = 'keyboard';
   };
 
-  private onMouseUp = (e: MouseEvent) => {
+  private onPointerUp = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') return;
     if (e.button === 0) {
       this.mouseLeftDown = false;
     } else if (e.button === 2) {
@@ -90,7 +100,8 @@ export class InputManager {
     }
   };
 
-  private onMouseMove = (e: MouseEvent) => {
+  private onPointerMove = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') return;
     this.mouseClientPos = { x: e.clientX, y: e.clientY };
   };
 
@@ -118,11 +129,11 @@ export class InputManager {
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
-    window.addEventListener('mouseup', this.onMouseUp);
+    window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('blur', this.onBlur);
 
-    canvas.addEventListener('mousedown', this.onMouseDown);
-    canvas.addEventListener('mousemove', this.onMouseMove);
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('contextmenu', this.onContextMenu);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
   }
@@ -130,12 +141,12 @@ export class InputManager {
   detach(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
-    window.removeEventListener('mouseup', this.onMouseUp);
+    window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('blur', this.onBlur);
 
     if (this.canvas) {
-      this.canvas.removeEventListener('mousedown', this.onMouseDown);
-      this.canvas.removeEventListener('mousemove', this.onMouseMove);
+      this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+      this.canvas.removeEventListener('pointermove', this.onPointerMove);
       this.canvas.removeEventListener('contextmenu', this.onContextMenu);
       this.canvas.removeEventListener('wheel', this.onWheel);
       this.canvas = null;
@@ -298,9 +309,10 @@ export class InputManager {
       }
     }
 
-    const mouseWorldPos = this.mouseClientPos
-      ? this.screenToTile(this.mouseClientPos.x, this.mouseClientPos.y)
-      : null;
+    const mouseWorldPos =
+      !touchInputBridge.active && this.mouseClientPos
+        ? this.screenToTile(this.mouseClientPos.x, this.mouseClientPos.y)
+        : null;
 
     const standStill = this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight');
 
