@@ -357,6 +357,36 @@ export function SettingsModal({
                   {settings.showControlHints ? 'On' : 'Off'}
                 </button>
               </div>
+
+              <div className="setting-row">
+                <div className="setting-info">
+                  <strong>Global Droprate ({settings.globalDropRate.toFixed(2)}×)</strong>
+                  <span>Scale item, currency, and waystone drop frequency (0.25× to 4.00×).</span>
+                </div>
+                <div className="setting-slider-wrap">
+                  <input
+                    type="range"
+                    min={0.25}
+                    max={4}
+                    step={0.25}
+                    value={settings.globalDropRate}
+                    onChange={(e) =>
+                      onUpdateSettings({ globalDropRate: Number(e.target.value) })
+                    }
+                    className="settings-slider"
+                    aria-label="Global Droprate"
+                  />
+                  {settings.globalDropRate !== 1 && (
+                    <button
+                      type="button"
+                      className="hud-small-btn"
+                      onClick={() => onUpdateSettings({ globalDropRate: 1 })}
+                    >
+                      1.00×
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 

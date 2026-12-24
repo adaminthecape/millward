@@ -26,6 +26,7 @@ import {
   createStarterWeapon,
   generateEquipmentItem,
   getSalvageYield,
+  HIDDEN_GLOBAL_DROPRATE_TUNING,
   rollRandomCurrency,
 } from './items/lootGenerator';
 import {
@@ -255,6 +256,7 @@ export class GameEngine {
   private campRespawnTimers = new Map<string, number>();
   private saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSaveId: string | null = null;
+  private globalDropRateMult = 1.0;
   private activeCharacterName = '';
   private activeSaveCreatedAt = 0;
   private onSaveUpdated: ((save: RunSaveData) => void) | null = null;
@@ -2660,10 +2662,27 @@ export class GameEngine {
     });
   }
 
+  setGlobalDropRate(mult: number): void {
+    const clamped = Math.max(0.25, Math.min(4, Math.round(mult * 4) / 4));
+    this.globalDropRateMult = clamped;
+  }
+
+  private getEffectiveDropRateMult(): number {
+    return this.globalDropRateMult * HIDDEN_GLOBAL_DROPRATE_TUNING;
+  }
+
+  private rollDropCount(expected: number): number {
+    if (expected <= 0) return 0;
+    const guaranteed = Math.floor(expected);
+    const frac = expected - guaranteed;
+    return guaranteed + (Math.random() < frac ? 1 : 0);
+  }
+
   private rollEnemyDrops(enemy: EnemyState): void {
     const rb = this.modifiers.lootRarityBonus;
-    const qtyMult = 1 + this.map.modSummary.quantityBonus / 100;
-    const curMult = 1 + this.map.modSummary.currencyBonus / 100;
+    const dropRate = this.getEffectiveDropRateMult();
+    const qtyMult = (1 + this.map.modSummary.quantityBonus / 100) * dropRate;
+    const curMult = (1 + this.map.modSummary.currencyBonus / 100) * dropRate;
 
     if (enemy.tier === 'boss') {
       // Pinnacle Sovereign: guaranteed Unique + high-tier Waystone + Currency shower!
@@ -2704,13 +2723,15 @@ export class GameEngine {
       const bossUniqueChance = Math.min(0.55, 0.25 + rb * 0.003);
       const topRarity = Math.random() < bossUniqueChance ? 'unique' : 'rare';
       this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, topRarity, rb, 5));
-      if (Math.random() < 0.55 * qtyMult) {
+      const bonusRares = this.rollDropCount(0.55 * qtyMult);
+      for (let i = 0; i < bonusRares; i++) {
         this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, 'rare', rb, 5));
       }
-      this.spawnGroundCurrency(enemy.pos, 'spiritStone', Math.round(2 * curMult));
+      this.spawnGroundCurrency(enemy.pos, 'spiritStone', Math.max(1, Math.round(2 * curMult)));
       this.spawnGroundCurrency(enemy.pos, 'prayerStone', 1);
-      if (Math.random() < 0.65 * curMult) {
-        this.spawnGroundCurrency(enemy.pos, 'transmutationStone', 1);
+      const bonusTransmute = this.rollDropCount(0.65 * curMult);
+      if (bonusTransmute > 0) {
+        this.spawnGroundCurrency(enemy.pos, 'transmutationStone', bonusTransmute);
       }
       sfx.playLootDrop(true);
       return;
@@ -2719,17 +2740,20 @@ export class GameEngine {
     if (enemy.tier === 'rare') {
       // Rare Elite: ~62% equipment drop + reliable Currency + 22% Waystone drop
       let dropped = false;
-      if (Math.random() < Math.min(0.95, 0.62 * qtyMult)) {
+      const itemDrops = this.rollDropCount(0.62 * qtyMult);
+      for (let i = 0; i < itemDrops; i++) {
         const uniqueChance = 0.04 + rb * 0.0008;
         const rarity = Math.random() < uniqueChance ? 'unique' : 'rare';
         this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb, 2));
         dropped = true;
       }
-      if (Math.random() < Math.min(0.95, 0.72 * curMult)) {
-        this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
+      const curDrops = this.rollDropCount(0.72 * curMult);
+      if (curDrops > 0) {
+        this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), curDrops);
         dropped = true;
       }
-      if (Math.random() < 0.22 * qtyMult) {
+      const wsDrops = this.rollDropCount(0.22 * qtyMult);
+      for (let i = 0; i < wsDrops; i++) {
         const wsTier = Math.min(16, Math.max(1, this.map.waystoneTier ?? this.map.mapIndex));
         this.spawnGroundWaystone(enemy.pos, generateWaystone(wsTier));
         dropped = true;
@@ -2741,13 +2765,15 @@ export class GameEngine {
     if (enemy.tier === 'magic') {
       // Magic pack: restrained equipment rate (~16%) + currency (~18%)
       let dropped = false;
-      if (Math.random() < 0.16 * qtyMult) {
+      const itemDrops = this.rollDropCount(0.16 * qtyMult);
+      for (let i = 0; i < itemDrops; i++) {
         const rarity = Math.random() < 0.28 ? 'rare' : 'magic';
         this.spawnGroundItem(enemy.pos, generateEquipmentItem(this.map.mapIndex, rarity, rb));
         dropped = true;
       }
-      if (Math.random() < 0.18 * curMult) {
-        this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), 1);
+      const curDrops = this.rollDropCount(0.18 * curMult);
+      if (curDrops > 0) {
+        this.spawnGroundCurrency(enemy.pos, rollRandomCurrency(), curDrops);
         dropped = true;
       }
       if (dropped) sfx.playLootDrop(false);
@@ -2844,25 +2870,36 @@ export class GameEngine {
       ),
     );
     const rb = this.modifiers.lootRarityBonus;
-    const curMult = 1 + this.map.modSummary.currencyBonus / 100;
+    const dropRate = this.getEffectiveDropRateMult();
+    const qtyMult = (1 + this.map.modSummary.quantityBonus / 100) * dropRate;
+    const curMult = (1 + this.map.modSummary.currencyBonus / 100) * dropRate;
     if (chest.tier === 'ornate') {
       // Ornate Cache: Rare item (~6% Unique) + Currency
       const ornateUnique = 0.06 + rb * 0.001;
-      this.spawnGroundItem(
-        chest.pos,
-        generateEquipmentItem(this.map.mapIndex, Math.random() < ornateUnique ? 'unique' : 'rare', rb, 3),
-      );
-      this.spawnGroundCurrency(chest.pos, 'spiritStone', Math.round(2 * curMult));
-      this.spawnGroundCurrency(chest.pos, rollRandomCurrency(), 1);
-      if (Math.random() < 0.35) {
+      const itemDrops = Math.max(1, this.rollDropCount(qtyMult));
+      for (let i = 0; i < itemDrops; i++) {
+        this.spawnGroundItem(
+          chest.pos,
+          generateEquipmentItem(this.map.mapIndex, Math.random() < ornateUnique ? 'unique' : 'rare', rb, 3),
+        );
+      }
+      this.spawnGroundCurrency(chest.pos, 'spiritStone', Math.max(1, Math.round(2 * curMult)));
+      const bonusCur = this.rollDropCount(curMult);
+      if (bonusCur > 0) {
+        this.spawnGroundCurrency(chest.pos, rollRandomCurrency(), bonusCur);
+      }
+      const wsDrops = this.rollDropCount(0.35 * qtyMult);
+      for (let i = 0; i < wsDrops; i++) {
         const wsTier = Math.min(16, Math.max(1, this.map.waystoneTier ?? this.map.mapIndex));
         this.spawnGroundWaystone(chest.pos, generateWaystone(wsTier));
       }
     } else {
-      if (Math.random() < 0.65) {
+      const itemDrops = this.rollDropCount(0.65 * qtyMult);
+      for (let i = 0; i < itemDrops; i++) {
         this.spawnGroundItem(chest.pos, generateEquipmentItem(this.map.mapIndex, 'magic', rb));
       }
-      this.spawnGroundCurrency(chest.pos, rollRandomCurrency(), 1);
+      const curDrops = Math.max(1, this.rollDropCount(curMult));
+      this.spawnGroundCurrency(chest.pos, rollRandomCurrency(), curDrops);
     }
     this.floatingTexts.push({
       id: this.allocateId(),

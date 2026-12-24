@@ -19,6 +19,7 @@ export interface AppSettings {
   // Gameplay & Interface
   autoPauseOnBlur: boolean;
   showControlHints: boolean;
+  globalDropRate: number; // 0.25 .. 4.00 in 0.25 steps
 }
 
 const SETTINGS_STORAGE_KEY = 'millward-app-settings-v1';
@@ -35,6 +36,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   masterVolume: 80,
   autoPauseOnBlur: true,
   showControlHints: true,
+  globalDropRate: 1,
 };
 
 export const LOW_SPEC_GRAPHICS_PRESET: Partial<AppSettings> = {
@@ -101,6 +103,10 @@ function sanitizeSettings(raw: unknown): AppSettings {
       typeof r.showControlHints === 'boolean'
         ? r.showControlHints
         : DEFAULT_APP_SETTINGS.showControlHints,
+    globalDropRate:
+      typeof r.globalDropRate === 'number' && Number.isFinite(r.globalDropRate)
+        ? Math.max(0.25, Math.min(4, Math.round(r.globalDropRate * 4) / 4))
+        : DEFAULT_APP_SETTINGS.globalDropRate,
   };
 }
 

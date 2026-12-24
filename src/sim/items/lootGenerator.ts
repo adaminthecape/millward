@@ -18,6 +18,13 @@ const MAGIC_SUFFIXES = ['of the Ember', 'of Splitting', 'of Vigor', 'of the Gale
 const RARE_FIRST = ['Dread', 'Cinder', 'Blight', 'Storm', 'Iron', 'Soul', 'Viper', 'Oath'];
 const RARE_SECOND = ['Fang', 'Bane', 'Crest', 'Veil', 'Ward', 'Grasp', 'Stride', 'Spire'];
 
+/**
+ * Hidden global droprate tuning multiplier applied on top of the user-facing
+ * global droprate setting. Adjust this value for balance tuning; it is never
+ * exposed in the UI or editable by players.
+ */
+export const HIDDEN_GLOBAL_DROPRATE_TUNING = 0.2;
+
 let nextItemUid = 1;
 const recentUniqueNames: string[] = [];
 
