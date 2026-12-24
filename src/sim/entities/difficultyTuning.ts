@@ -13,6 +13,13 @@ export const HIDDEN_GLOBAL_MONSTER_HP_MULT = 4.0;
 export const HIDDEN_GLOBAL_MONSTER_DMG_MULT = 1.0;
 
 /**
+ * Per-player-level exponential scaling above Level 1.
+ * Prevents geared/overleveled characters from trivializing campaign or earlier zones.
+ */
+export const HIDDEN_PLAYER_LEVEL_HP_BASE = 1.12;
+export const HIDDEN_PLAYER_LEVEL_DMG_BASE = 1.065;
+
+/**
  * Sunken Descent endless endgame tuning:
  * Aggressive HP scaling to challenge 1-hour+ geared builds while keeping
  * damage scaling conservative enough to remain tankable.
@@ -71,6 +78,7 @@ export function computeDifficultyScaling(
   userDifficultyMult: number,
   waystoneTier?: number,
   earlyTier?: number,
+  playerLevel = 1,
 ): { hpMult: number; dmgMult: number; extraDr: number } {
   const u = Math.max(0.25, Math.min(4, Math.round(userDifficultyMult * 4) / 4));
   const userHpMult = u;
@@ -87,9 +95,14 @@ export function computeDifficultyScaling(
     else if (earlyTier === 2) earlyHpRamp = 0.8;
   }
 
+  const levelsAbove1 = Math.max(0, Math.floor(playerLevel) - 1);
+  const levelHpMult = Math.pow(HIDDEN_PLAYER_LEVEL_HP_BASE, levelsAbove1);
+  const levelDmgMult = Math.pow(HIDDEN_PLAYER_LEVEL_DMG_BASE, levelsAbove1);
+
   return {
-    hpMult: userHpMult * HIDDEN_GLOBAL_MONSTER_HP_MULT * tierTuning.hpMult * earlyHpRamp,
-    dmgMult: userDmgMult * HIDDEN_GLOBAL_MONSTER_DMG_MULT * tierTuning.dmgMult,
+    hpMult:
+      userHpMult * HIDDEN_GLOBAL_MONSTER_HP_MULT * tierTuning.hpMult * earlyHpRamp * levelHpMult,
+    dmgMult: userDmgMult * HIDDEN_GLOBAL_MONSTER_DMG_MULT * tierTuning.dmgMult * levelDmgMult,
     extraDr: tierTuning.extraDr,
   };
 }

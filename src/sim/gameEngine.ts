@@ -738,7 +738,9 @@ export class GameEngine {
 
     this.enemies = [];
     for (const camp of this.map.overworldCamps ?? []) {
-      this.enemies.push(...spawnOverworldCamp(this.map, camp, this.enemies, this.difficultyMult));
+      this.enemies.push(
+        ...spawnOverworldCamp(this.map, camp, this.enemies, this.difficultyMult, this.player.level),
+      );
     }
     this.chests = (this.map.overworldCaches ?? []).map((c) => ({
       id: this.allocateId(),
@@ -824,7 +826,7 @@ export class GameEngine {
     this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
     this.recomputePlayerStats(true);
 
-    const encounters = spawnMapEncounters(this.map, this.difficultyMult);
+    const encounters = spawnMapEncounters(this.map, this.difficultyMult, this.player.level);
     this.enemies = encounters.enemies;
     this.chests = encounters.chests;
     this.initMapPois();
@@ -3172,7 +3174,13 @@ export class GameEngine {
           this.player.pos.y - camp.pos.y,
         );
         if (dist >= 7.0) {
-          const fresh = spawnOverworldCamp(this.map, camp, this.enemies, this.difficultyMult);
+          const fresh = spawnOverworldCamp(
+            this.map,
+            camp,
+            this.enemies,
+            this.difficultyMult,
+            this.player.level,
+          );
           this.enemies.push(...fresh);
           this.enemiesTotal = this.enemies.length;
           this.campRespawnTimers.delete(camp.id);
@@ -3549,7 +3557,12 @@ export class GameEngine {
     const depth = Math.max(0, this.map.mapIndex - 1);
     const waystoneTier =
       this.map.mode === 'waystone' ? (this.map.waystoneTier ?? this.map.mapIndex) : undefined;
-    const diff = computeDifficultyScaling(this.difficultyMult, waystoneTier);
+    const diff = computeDifficultyScaling(
+      this.difficultyMult,
+      waystoneTier,
+      undefined,
+      this.player.level,
+    );
     const hpScale = Math.pow(1.14, depth) * diff.hpMult;
     const dmgScale = Math.pow(1.07, depth) * diff.dmgMult;
     const pool: EnemyArchetype[] =

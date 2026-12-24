@@ -195,6 +195,7 @@ export function createEnemy(
 export function spawnMapEncounters(
   map: WorldMap,
   userDifficultyMult = 1.0,
+  playerLevel = 1,
 ): {
   enemies: EnemyState[];
   chests: ChestState[];
@@ -211,7 +212,7 @@ export function spawnMapEncounters(
 
   // Pinnacle Encounter: The Ashen Sovereign + 2 Honor Guards in the Crucible
   if (map.mode === 'pinnacle') {
-    const diff = computeDifficultyScaling(userDifficultyMult);
+    const diff = computeDifficultyScaling(userDifficultyMult, undefined, undefined, playerLevel);
     const center = { x: map.width / 2, y: map.height / 2 };
     const sovereign = createEnemy('boss', 'boss', center, ['nova', 'barrage', 'swift']);
     sovereign.name = 'The Ashen Sovereign';
@@ -265,7 +266,7 @@ export function spawnMapEncounters(
   const modeScaling = getModeScaling(map, depth);
   const waystoneTier = map.mode === 'waystone' ? (map.waystoneTier ?? map.mapIndex) : undefined;
   const earlyTier = map.mode === 'campaign' || map.mode === 'descent' ? depth + 1 : undefined;
-  const diff = computeDifficultyScaling(userDifficultyMult, waystoneTier, earlyTier);
+  const diff = computeDifficultyScaling(userDifficultyMult, waystoneTier, earlyTier, playerLevel);
 
   const hpScale = modeScaling.hpScale * mod.enemyHpMult * diff.hpMult;
   const dmgScale = modeScaling.dmgScale * mod.enemyDamageMult * diff.dmgMult;
@@ -545,10 +546,16 @@ export function spawnOverworldCamp(
   camp: OverworldCampDef,
   existingEnemies: EnemyState[],
   userDifficultyMult = 1.0,
+  playerLevel = 1,
 ): EnemyState[] {
   const spawned: EnemyState[] = [];
   const all = [...existingEnemies];
-  const diff = computeDifficultyScaling(userDifficultyMult, undefined, camp.difficultyTier);
+  const diff = computeDifficultyScaling(
+    userDifficultyMult,
+    undefined,
+    camp.difficultyTier,
+    playerLevel,
+  );
   const tierScale = (1 + (camp.difficultyTier - 1) * 0.25) * diff.hpMult;
 
   const campThemes: EnemyArchetype[][] =
