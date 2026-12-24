@@ -24,7 +24,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { ItemIcon } from './ItemIcon';
 import { registerInventoryNavHandler } from './store';
 
-export type DockTab = 'backpack' | 'gear';
+export type DockTab = 'backpack' | 'gear' | 'stats';
 
 interface RightDockProps {
   snapshot: UiSnapshot;
@@ -51,7 +51,7 @@ const EQUIP_NAV_ORDER: EquipSlot[] = [
   'gloves',   'pants',  'boots',
 ];
 
-type FocusSection = 'backpack' | 'gear' | 'currency';
+type FocusSection = 'backpack' | 'gear' | 'stats' | 'currency';
 
 interface FocusTarget {
   section: FocusSection;
@@ -212,9 +212,11 @@ export function RightDock({
         return;
       }
 
-      // LB / RB: Switch between Backpack and Worn Gear tabs
+      // LB / RB: Cycle between Bag, Gear, and Character tabs
       if (ev.lb || ev.rb) {
-        const nextTab: DockTab = tab === 'backpack' ? 'gear' : 'backpack';
+        const order: DockTab[] = ['backpack', 'gear', 'stats'];
+        const curIdx = order.indexOf(tab);
+        const nextTab = order[(curIdx + (ev.rb ? 1 : order.length - 1)) % order.length];
         setActiveTab(nextTab);
         setPadFocus({ section: nextTab, index: 0 });
         return;
@@ -476,6 +478,8 @@ export function RightDock({
               type="button"
               role="tab"
               aria-selected={!snapshot.dockCollapsed && activeTab === 'backpack'}
+              aria-label={`Bag (${snapshot.backpack.length}/${BACKPACK_SLOTS})`}
+              title={`Bag (${snapshot.backpack.length}/${BACKPACK_SLOTS})`}
               className={`dock-tab-btn ${
                 !snapshot.dockCollapsed && activeTab === 'backpack' ? 'active' : ''
               }`}
@@ -488,7 +492,7 @@ export function RightDock({
               <span className="dock-tab-icon" aria-hidden="true">
                 🎒
               </span>
-              <span>Bag</span>
+              {!snapshot.dockCollapsed && activeTab === 'backpack' && <span>Bag</span>}
               <span className="dock-tab-count">
                 {snapshot.backpack.length}/{BACKPACK_SLOTS}
               </span>
@@ -498,6 +502,8 @@ export function RightDock({
               type="button"
               role="tab"
               aria-selected={!snapshot.dockCollapsed && activeTab === 'gear'}
+              aria-label="Gear"
+              title="Worn Gear"
               className={`dock-tab-btn ${
                 !snapshot.dockCollapsed && activeTab === 'gear' ? 'active' : ''
               }`}
@@ -510,7 +516,28 @@ export function RightDock({
               <span className="dock-tab-icon" aria-hidden="true">
                 🛡
               </span>
-              <span>Gear</span>
+              {!snapshot.dockCollapsed && activeTab === 'gear' && <span>Gear</span>}
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!snapshot.dockCollapsed && activeTab === 'stats'}
+              aria-label="Character"
+              title="Character Stats"
+              className={`dock-tab-btn ${
+                !snapshot.dockCollapsed && activeTab === 'stats' ? 'active' : ''
+              }`}
+              onClick={() => {
+                releasePadFocusOnMouse();
+                setActiveTab('stats');
+                if (snapshot.dockCollapsed) onSetCollapsed(false);
+              }}
+            >
+              <span className="dock-tab-icon" aria-hidden="true">
+                👤
+              </span>
+              {!snapshot.dockCollapsed && activeTab === 'stats' && <span>Char</span>}
             </button>
 
             {optionsButton}
@@ -677,6 +704,123 @@ export function RightDock({
                     )}
                     {snapshot.activeModifiers.explodeOnDeath && (
                       <span className="mod-chip">5% Explode</span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Tab 3: Full Character Stats Breakdown */}
+              {activeTab === 'stats' && (
+                <div className="dock-char-panel" role="tabpanel" aria-label="Character Stats">
+                  <div className="char-stat-header">
+                    <strong>{snapshot.playerName}</strong>
+                    <span>Lv.{snapshot.playerLevel}</span>
+                  </div>
+
+                  <div className="char-stat-group">
+                    <div className="char-stat-title">OFFENSE</div>
+                    <div className="char-stat-grid">
+                      <div className="char-stat-row">
+                        <span>Power</span>
+                        <strong>{snapshot.playerPower}</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Damage Mult</span>
+                        <strong>{Math.round(snapshot.activeModifiers.damageMultiplier * 100)}%</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Crit Chance</span>
+                        <strong>{Math.round(snapshot.critChance * 100)}%</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Crit Damage</span>
+                        <strong>{Math.round(snapshot.critMultiplier * 100)}%</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Projectiles</span>
+                        <strong>{1 + snapshot.activeModifiers.extraProjectiles}</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Chain / Pierce</span>
+                        <strong>
+                          +{snapshot.activeModifiers.extraChain} / +{snapshot.activeModifiers.extraPierce}
+                        </strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Cooldown</span>
+                        <strong>{Math.round(snapshot.activeModifiers.cooldownMultiplier * 100)}%</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>AoE Size</span>
+                        <strong>{Math.round(snapshot.activeModifiers.aoeMultiplier * 100)}%</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="char-stat-group">
+                    <div className="char-stat-title">DEFENSE &amp; SUSTAIN</div>
+                    <div className="char-stat-grid">
+                      <div className="char-stat-row">
+                        <span>Health</span>
+                        <strong>
+                          {Math.round(snapshot.playerHp)} / {snapshot.playerMaxHp}
+                        </strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Armor</span>
+                        <strong>{snapshot.playerArmor}</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Life on Hit</span>
+                        <strong>+{snapshot.activeModifiers.lifeOnHit}</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Life on Kill</span>
+                        <strong>+{snapshot.activeModifiers.lifeOnKill}</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="char-stat-group">
+                    <div className="char-stat-title">UTILITY &amp; MOBILITY</div>
+                    <div className="char-stat-grid">
+                      <div className="char-stat-row">
+                        <span>Move Speed</span>
+                        <strong>{snapshot.playerMoveSpeed.toFixed(1)}</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Dash CD</span>
+                        <strong>{Math.round(snapshot.activeModifiers.dashCooldownMultiplier * 100)}%</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Loot Rarity</span>
+                        <strong>+{snapshot.activeModifiers.lootRarityBonus}%</strong>
+                      </div>
+                      <div className="char-stat-row">
+                        <span>Gathering</span>
+                        <strong>Lv.{snapshot.gatheringLevel}</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="char-effects-row">
+                    {snapshot.activeModifiers.forkProjectiles && (
+                      <span className="mod-chip">Fork</span>
+                    )}
+                    {snapshot.activeModifiers.dashFireTrail && (
+                      <span className="mod-chip">Fire Trail</span>
+                    )}
+                    {snapshot.activeModifiers.explodeOnDeath && (
+                      <span className="mod-chip">5% Explode</span>
+                    )}
+                    {snapshot.activeModifiers.triggerNovaOnHit && (
+                      <span className="mod-chip">Nova on Hit</span>
+                    )}
+                    {snapshot.activeModifiers.hitsApplyBurn && (
+                      <span className="mod-chip">Hits Burn</span>
+                    )}
+                    {snapshot.activeModifiers.hitsApplyChill && (
+                      <span className="mod-chip">Hits Chill</span>
                     )}
                   </div>
                 </div>
