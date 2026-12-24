@@ -39,6 +39,12 @@ import {
 } from '../sim/world/iso';
 import { isTileWalkable } from '../sim/world/pathfinding';
 import {
+  createEntityAnimState,
+  triggerOneShotAnim,
+  updateEntityAnim,
+  type EntityAnimState,
+} from './entityAnimations';
+import {
   getEnemySpriteTexture,
   getPlayerSpriteTexture,
   getSoftGlowTexture,
@@ -72,6 +78,7 @@ interface EnemyVisualNode {
   bodySprite: Sprite;
   auraSprite: Sprite | null;
   hpBar: Graphics;
+  anim: EntityAnimState;
 }
 
 interface AmbientMote {
@@ -133,8 +140,10 @@ export class IsoRenderer {
 
   private playerContainer: Container;
   private playerRig: Container;
+  private playerAnim: EntityAnimState = createEntityAnimState(0, false);
   private playerGearSignature: string | null = null;
   private enemyNodes = new Map<number, EnemyVisualNode>();
+  private dyingEnemies: EnemyVisualNode[] = [];
   private chestNodes = new Map<number, Graphics>();
   private chestLabels = new Map<number, { container: Container; bg: Graphics; label: Text }>();
   private shrineNodes = new Map<number, Graphics>();
@@ -334,6 +343,7 @@ export class IsoRenderer {
       }
     }
     this.enemyNodes.clear();
+    this.dyingEnemies = [];
     this.chestNodes.clear();
     for (const [, cl] of this.chestLabels) {
       this.textLayer.removeChild(cl.container);
@@ -1242,20 +1252,33 @@ export class IsoRenderer {
     container.addChild(hpBar);
 
     this.entityLayer.addChild(container);
-    const node: EnemyVisualNode = { container, rig, bodySprite, auraSprite, hpBar };
+    const anim = createEntityAnimState((enemy.id * 1.37) % (Math.PI * 2), true);
+    const node: EnemyVisualNode = { container, rig, bodySprite, auraSprite, hpBar, anim };
     this.enemyNodes.set(enemy.id, node);
     return node;
   }
 
-  private drawEnemyBody(node: EnemyVisualNode, enemy: EnemyState): void {
+  private drawEnemyBody(node: EnemyVisualNode, enemy: EnemyState, dt: number): void {
     const isBoss = enemy.tier === 'boss';
     const scale = isBoss ? 1.18 : enemy.tier === 'rare' ? 1.16 : enemy.tier === 'magic' ? 1.06 : 1.0;
 
-    // Horizontal facing & subtle walk stride tilt
+    // Horizontal facing & shared rig animation
     const faceDir = Math.cos(enemy.facingAngle) - Math.sin(enemy.facingAngle) >= 0 ? 1 : -1;
     const moving = Math.hypot(enemy.vel.x, enemy.vel.y) > 0.2;
-    node.rig.scale.x = faceDir;
-    node.rig.rotation = moving ? Math.sin(this.elapsed * 11 + enemy.id) * 0.04 : 0;
+    const windupProgress = enemy.telegraph
+      ? enemy.telegraph.elapsed / Math.max(0.01, enemy.telegraph.duration)
+      : null;
+    const pose = updateEntityAnim(node.anim, dt, {
+      moving,
+      windupProgress,
+      chilled: enemy.chillTimer > 0,
+      trigger: enemy.animTrigger,
+      strideSpeed: 11,
+    });
+    node.rig.scale.set(faceDir * pose.scaleX, pose.scaleY);
+    node.rig.rotation = pose.rotation;
+    node.rig.position.set(faceDir * pose.offsetX, pose.offsetY);
+    node.rig.alpha = pose.alpha;
 
     // Hit flash / Chill / Burn tint feedback
     if (enemy.hitFlashTimer > 0) {
@@ -1328,20 +1351,28 @@ export class IsoRenderer {
       this.playerGearSignature = gearSig;
     }
 
-    // Flip player rig horizontally + subtle walk stride tilt
+    // Flip player rig horizontally + shared rig animation
     const moving = Math.hypot(engine.player.vel.x, engine.player.vel.y) > 0.2;
     const playerScreenDir =
       Math.cos(engine.player.facingAngle) - Math.sin(engine.player.facingAngle);
-    this.playerRig.scale.x = playerScreenDir >= 0 ? 1 : -1;
-    this.playerRig.rotation = moving ? Math.sin(this.elapsed * 14) * 0.045 : 0;
+    const playerFaceDir = playerScreenDir >= 0 ? 1 : -1;
+    const playerPose = updateEntityAnim(this.playerAnim, dt, {
+      moving,
+      chilled: engine.player.chillTimer > 0,
+      trigger: engine.player.animTrigger,
+      strideSpeed: 14,
+    });
+    this.playerRig.scale.set(playerFaceDir * playerPose.scaleX, playerPose.scaleY);
+    this.playerRig.rotation = playerPose.rotation;
+    this.playerRig.position.set(playerFaceDir * playerPose.offsetX, playerPose.offsetY);
 
     // Update player position, hit flash, & depth sorting
     const playerIso = tileToIso(engine.player.pos.x, engine.player.pos.y);
-    const bob = moving ? Math.abs(Math.sin(this.elapsed * 14)) * 3.5 : 0;
 
     this.playerContainer.visible = !engine.player.isDead;
-    this.playerContainer.alpha = engine.player.hitFlashTimer > 0 ? 0.55 : 1.0;
-    this.playerContainer.position.set(playerIso.x, playerIso.y - 6 - bob);
+    this.playerContainer.alpha =
+      (engine.player.hitFlashTimer > 0 ? 0.55 : 1.0) * playerPose.alpha;
+    this.playerContainer.position.set(playerIso.x, playerIso.y - 6);
     this.playerContainer.zIndex = isoDepth(engine.player.pos.x, engine.player.pos.y, 10);
 
     if (this.playerLightSprite) {
@@ -1714,18 +1745,38 @@ export class IsoRenderer {
       }
       const node = this.getOrCreateEnemyNode(enemy);
       node.container.visible = true;
-      const eMoving = Math.hypot(enemy.vel.x, enemy.vel.y) > 0.2;
-      const eBob = eMoving ? Math.abs(Math.sin(this.elapsed * 11 + enemy.id)) * 2.5 : 0;
-      node.container.position.set(eIso.x, eIso.y - 6 - eBob);
+      node.container.position.set(eIso.x, eIso.y - 6);
       node.container.zIndex = isoDepth(enemy.pos.x, enemy.pos.y, 10);
-      this.drawEnemyBody(node, enemy);
+      this.drawEnemyBody(node, enemy, dt);
     }
 
     for (const [id, node] of this.enemyNodes) {
       if (!aliveIds.has(id)) {
-        this.entityLayer.removeChild(node.container);
-        node.container.destroy({ children: true });
         this.enemyNodes.delete(id);
+        if (node.container.visible) {
+          node.hpBar.visible = false;
+          triggerOneShotAnim(node.anim, 'death');
+          this.dyingEnemies.push(node);
+        } else {
+          this.entityLayer.removeChild(node.container);
+          node.container.destroy({ children: true });
+        }
+      }
+    }
+
+    // Advance dying enemy collapse/fade animations before cleanup
+    for (let i = this.dyingEnemies.length - 1; i >= 0; i--) {
+      const dying = this.dyingEnemies[i];
+      const pose = updateEntityAnim(dying.anim, dt, { moving: false });
+      const faceDir = dying.rig.scale.x >= 0 ? 1 : -1;
+      dying.rig.scale.set(faceDir * pose.scaleX, pose.scaleY);
+      dying.rig.rotation = pose.rotation;
+      dying.rig.position.set(faceDir * pose.offsetX, pose.offsetY);
+      dying.container.alpha = pose.alpha;
+      if (dying.anim.oneShotTime >= dying.anim.oneShotDuration) {
+        this.entityLayer.removeChild(dying.container);
+        dying.container.destroy({ children: true });
+        this.dyingEnemies.splice(i, 1);
       }
     }
 

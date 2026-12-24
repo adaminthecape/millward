@@ -630,6 +630,23 @@ export interface WorldMap {
   sectors: SectorInfo[];
 }
 
+export type EntityAnimName =
+  | 'idle'
+  | 'walk'
+  | 'windup'
+  | 'attack_lunge'
+  | 'cast'
+  | 'dash'
+  | 'hit_stagger'
+  | 'knockback'
+  | 'spawn'
+  | 'death';
+
+export interface AnimTrigger {
+  clip: EntityAnimName;
+  seq: number;
+}
+
 export interface PlayerState {
   classId: ClassId;
   level: number;
@@ -652,6 +669,7 @@ export interface PlayerState {
   isDead: boolean;
   path: Vec2[];
   clickTarget: Vec2 | null;
+  animTrigger?: AnimTrigger;
 }
 
 export type EnemyTier = 'normal' | 'magic' | 'rare' | 'boss';
@@ -712,6 +730,7 @@ export interface EnemyState {
   wanderTimer: number;
   /** Per-enemy lateral weave bias (-1 or +1) for natural movement */
   strafeDir: number;
+  animTrigger?: AnimTrigger;
 }
 
 export interface ProjectileState {

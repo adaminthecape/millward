@@ -47,6 +47,7 @@ import type {
   AoEZoneState,
   BossFragmentId,
   BossFragmentPouch,
+  AnimTrigger,
   ChestState,
   ClassId,
   CombatModifiers,
@@ -55,6 +56,7 @@ import type {
   DungeonEntrance,
   EnemyArchetype,
   EnemyState,
+  EntityAnimName,
   EquipmentItem,
   EquipSlot,
   FloatingText,
@@ -1713,6 +1715,9 @@ export class GameEngine {
             dashMove: (dx, dy, dist) => this.performDashMove(dx, dy, dist),
           });
           this.skillCooldowns[slot] = cd;
+          const animClip: EntityAnimName =
+            slot === 'dash' ? 'dash' : slot === 'primary' ? 'attack_lunge' : 'cast';
+          this.triggerAnim(this.player, animClip);
           if (!this.onboarding.steps.castSkill) {
             this.onboarding.steps.castSkill = true;
             this.schedulePersist();
@@ -2044,6 +2049,13 @@ export class GameEngine {
     }
   }
 
+  private triggerAnim(entity: { animTrigger?: AnimTrigger }, clip: EntityAnimName): void {
+    entity.animTrigger = {
+      clip,
+      seq: (entity.animTrigger?.seq ?? 0) + 1,
+    };
+  }
+
   private performDashMove(dx: number, dy: number, distance: number): void {
     const steps = 14;
     for (let i = 0; i < steps; i++) {
@@ -2252,6 +2264,8 @@ export class GameEngine {
     if (!isBurn) {
       this.outOfCombatTimer = 0;
       enemy.hitFlashTimer = isCrit ? 0.14 : 0.1;
+      const kbMag = Math.hypot(enemy.knockbackVel.x, enemy.knockbackVel.y);
+      this.triggerAnim(enemy, kbMag > 2.0 ? 'knockback' : 'hit_stagger');
       if (!this.player.isDead && this.modifiers.lifeOnHit > 0) {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + this.modifiers.lifeOnHit);
       }
@@ -2395,6 +2409,7 @@ export class GameEngine {
     }
     this.player.invulnTimer = 0.45;
     this.player.hitFlashTimer = 0.14;
+    this.triggerAnim(this.player, 'hit_stagger');
     this.activeGather = null;
     this.outOfCombatTimer = 0;
     this.screenShake = Math.max(this.screenShake, 0.28);

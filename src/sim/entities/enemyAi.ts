@@ -1,5 +1,6 @@
 import type {
   EnemyState,
+  EntityAnimName,
   PlayerState,
   ProjectileState,
   Vec2,
@@ -16,6 +17,13 @@ export interface EnemyAiContext {
   damagePlayer: (amount: number, sourcePos: Vec2) => void;
   damageEnemy: (enemy: EnemyState, amount: number, isBurn?: boolean) => void;
   spawnBurst: (pos: Vec2, color: number, count: number, speed?: number) => void;
+}
+
+function triggerEnemyAnim(enemy: EnemyState, clip: EntityAnimName): void {
+  enemy.animTrigger = {
+    clip,
+    seq: (enemy.animTrigger?.seq ?? 0) + 1,
+  };
 }
 
 function canEnemyStandAt(map: WorldMap, x: number, y: number, r: number): boolean {
@@ -156,6 +164,7 @@ export function updateEnemies(dt: number, ctx: EnemyAiContext): void {
         if (hitDist <= tg.radius + player.radius) {
           ctx.damagePlayer(tg.damage, tg.targetPos);
         }
+        triggerEnemyAnim(enemy, 'attack_lunge');
         enemy.telegraph = null;
         enemy.attackTimer = enemy.attackCooldown;
       }
@@ -355,6 +364,7 @@ function performEnemyAttack(
           tags: ['projectile'],
         });
       }
+      triggerEnemyAnim(enemy, 'cast');
       enemy.attackTimer = enemy.attackCooldown;
     }
     return;
@@ -420,11 +430,13 @@ function performEnemyAttack(
         tags: ['projectile'],
       });
     }
+    triggerEnemyAnim(enemy, isCultist ? 'cast' : 'attack_lunge');
     enemy.attackTimer = enemy.attackCooldown;
     return;
   }
 
   // Shambler quick melee swipe
   ctx.damagePlayer(enemy.damage, enemy.pos);
+  triggerEnemyAnim(enemy, 'attack_lunge');
   enemy.attackTimer = enemy.attackCooldown;
 }
