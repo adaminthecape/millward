@@ -585,6 +585,8 @@ export interface WorldMap {
   tiles: TileKind[][];
   /** Deterministic 0..1 spatial noise per tile for organic height/tone variation */
   noise: number[][];
+  /** Quantized terrain elevation levels (0..3) for terraced heightmaps */
+  elevation?: number[][];
   /** Non-blocking environmental props (braziers, rubble, moss, cracks, crystals) */
   props: MapProp[];
   /** Interactive hub stations (Sanctuary hideout & settlements) */

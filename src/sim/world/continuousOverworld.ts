@@ -1,4 +1,5 @@
 import { EMPTY_MAP_MOD_SUMMARY } from '../data/mapMods';
+import { buildElevationGrid } from './iso';
 import type {
   BuildingDef,
   DungeonEntrance,
@@ -1075,6 +1076,7 @@ export function buildContinuousOverworld(initialZoneId: OverworldZoneId = 'haven
     height,
     tiles,
     noise,
+    elevation: buildElevationGrid(tiles, noise),
     props,
     stations,
     npcs,

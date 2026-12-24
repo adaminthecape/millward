@@ -7,6 +7,7 @@ import {
   type CombatParticlesSetting,
   type FpsCapSetting,
   type ResolutionScaleSetting,
+  type TerrainDetailSetting,
   type TouchControlsSetting,
 } from '../storage/appSettings';
 import {
@@ -171,6 +172,33 @@ export function SettingsModal({
                       type="button"
                       className={`seg-btn ${settings.resolutionScale === val ? 'active' : ''}`}
                       onClick={() => onUpdateSettings({ resolutionScale: val })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-info">
+                  <strong>Terrain &amp; Elevation Detail</strong>
+                  <span>
+                    Base uses flat tiles with step shading; Rounded adds curved transitions; Full adds 3D terrain height.
+                  </span>
+                </div>
+                <div className="setting-segmented">
+                  {(
+                    [
+                      ['base', 'Base'],
+                      ['rounded', 'Rounded'],
+                      ['full', 'Full 3D'],
+                    ] as Array<[TerrainDetailSetting, string]>
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`seg-btn ${settings.terrainDetail === val ? 'active' : ''}`}
+                      onClick={() => onUpdateSettings({ terrainDetail: val })}
                     >
                       {label}
                     </button>

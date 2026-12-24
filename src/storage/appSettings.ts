@@ -1,4 +1,5 @@
 export type ResolutionScaleSetting = 'native' | '1x' | '0.75x';
+export type TerrainDetailSetting = 'base' | 'rounded' | 'full';
 export type CombatParticlesSetting = 'full' | 'reduced' | 'off';
 export type FpsCapSetting = 'uncapped' | '60' | '30';
 export type TouchControlsSetting = 'auto' | 'on' | 'off';
@@ -6,6 +7,7 @@ export type TouchControlsSetting = 'auto' | 'on' | 'off';
 export interface AppSettings {
   // Graphics & Performance
   resolutionScale: ResolutionScaleSetting;
+  terrainDetail: TerrainDetailSetting;
   ambientLighting: boolean;
   ambientParticles: boolean;
   combatParticles: CombatParticlesSetting;
@@ -30,6 +32,7 @@ const SETTINGS_STORAGE_KEY = 'millward-app-settings-v1';
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   resolutionScale: 'native',
+  terrainDetail: 'full',
   ambientLighting: true,
   ambientParticles: true,
   combatParticles: 'full',
@@ -48,6 +51,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 
 export const LOW_SPEC_GRAPHICS_PRESET: Partial<AppSettings> = {
   resolutionScale: '0.75x',
+  terrainDetail: 'base',
   ambientLighting: false,
   ambientParticles: false,
   combatParticles: 'reduced',
@@ -58,6 +62,7 @@ export const LOW_SPEC_GRAPHICS_PRESET: Partial<AppSettings> = {
 
 export const HIGH_QUALITY_GRAPHICS_PRESET: Partial<AppSettings> = {
   resolutionScale: 'native',
+  terrainDetail: 'full',
   ambientLighting: true,
   ambientParticles: true,
   combatParticles: 'full',
@@ -79,6 +84,10 @@ function sanitizeSettings(raw: unknown): AppSettings {
       r.resolutionScale === 'native' || r.resolutionScale === '1x' || r.resolutionScale === '0.75x'
         ? r.resolutionScale
         : DEFAULT_APP_SETTINGS.resolutionScale,
+    terrainDetail:
+      r.terrainDetail === 'base' || r.terrainDetail === 'rounded' || r.terrainDetail === 'full'
+        ? r.terrainDetail
+        : DEFAULT_APP_SETTINGS.terrainDetail,
     ambientLighting:
       typeof r.ambientLighting === 'boolean'
         ? r.ambientLighting

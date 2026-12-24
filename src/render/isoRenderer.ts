@@ -31,6 +31,8 @@ import type {
   WorldMap,
 } from '../sim/types';
 import {
+  ELEVATION_STEP_PX,
+  getTileElevation,
   HALF_TILE_H,
   HALF_TILE_W,
   isoDepth,
@@ -49,7 +51,7 @@ import {
   getPlayerSpriteTexture,
   getSoftGlowTexture,
 } from './entityTextures';
-import { getRegionTextureAtlas } from './terrainTextures';
+import { getRegionTextureAtlas, type EdgeDir } from './terrainTextures';
 
 function tileKindToAssetId(kind: TileKind): string {
   switch (kind) {
@@ -160,6 +162,7 @@ export class IsoRenderer {
   private zoom = 1;
   private targetZoom = 1;
   private builtMapId: string | null = null;
+  private currentMap: WorldMap | null = null;
   private activePalette: RegionPalette = getRegionForMapIndex(1).region.palette;
   private elapsed = 0;
   private initialized = false;
@@ -207,7 +210,11 @@ export class IsoRenderer {
   }
 
   applySettings(settings: AppSettings): void {
+    const terrainChanged = this.graphicsSettings.terrainDetail !== settings.terrainDetail;
     this.graphicsSettings = settings;
+    if (terrainChanged) {
+      this.builtMapId = null;
+    }
     this.ambientLightLayer.visible = settings.ambientLighting;
     if (!settings.ambientParticles) {
       this.ambientMotesGraphics.clear();
@@ -280,6 +287,14 @@ export class IsoRenderer {
     this.targetZoom = Math.max(0.6, Math.min(1.8, zoom));
   }
 
+  private projectPos(x: number, y: number): Vec2 {
+    const z =
+      this.graphicsSettings.terrainDetail === 'full' && this.currentMap
+        ? getTileElevation(this.currentMap, x, y)
+        : 0;
+    return tileToIso(x, y, z);
+  }
+
   screenToTile(clientX: number, clientY: number): Vec2 | null {
     const rect = this.app.canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return null;
@@ -288,10 +303,25 @@ export class IsoRenderer {
 
     const worldIsoX = (localX - this.worldContainer.x) / this.zoom;
     const worldIsoY = (localY - this.worldContainer.y) / this.zoom;
-    return isoToTile(worldIsoX, worldIsoY);
+    if (this.graphicsSettings.terrainDetail === 'full' && this.currentMap) {
+      for (let z = 3; z >= 1; z--) {
+        const cand = isoToTile(worldIsoX, worldIsoY, z);
+        if (
+          cand.x >= 0 &&
+          cand.x < this.currentMap.width &&
+          cand.y >= 0 &&
+          cand.y < this.currentMap.height &&
+          getTileElevation(this.currentMap, cand.x, cand.y) === z
+        ) {
+          return cand;
+        }
+      }
+    }
+    return isoToTile(worldIsoX, worldIsoY, 0);
   }
 
   private buildMapVisuals(map: WorldMap): void {
+    this.currentMap = map;
     const region = map.biomeId
       ? OVERWORLD_BIOMES[map.biomeId]
       : getRegionForMapIndex(map.mapIndex).region;
@@ -427,6 +457,16 @@ export class IsoRenderer {
       }
     }
 
+    const detail = this.graphicsSettings.terrainDetail;
+    const isFull3d = detail === 'full';
+    const isRounded = detail === 'rounded' || isFull3d;
+    const cardinalDirs: Array<{ dir: EdgeDir; dx: number; dy: number }> = [
+      { dir: 'n', dx: 0, dy: -1 },
+      { dir: 'e', dx: 1, dy: 0 },
+      { dir: 's', dx: 0, dy: 1 },
+      { dir: 'w', dx: -1, dy: 0 },
+    ];
+
     // Pass 2: Textured ground floor, worn stone path, start/portal dais, & solid structures
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
@@ -435,20 +475,40 @@ export class IsoRenderer {
 
         const tileAtlas = atlasFor(x, y);
         const chunk = getChunk(x, y);
-        const iso = tileToIso(x + 0.5, y + 0.5);
+        const elev = getTileElevation(map, x, y);
+        const zRender = isFull3d ? elev : 0;
+        const iso = tileToIso(x + 0.5, y + 0.5, zRender);
         const h = tileHash(x, y);
         const n = map.noise?.[y]?.[x] ?? 0.5;
         const isSolid = kind === 'wall' || kind === 'pillar' || kind === 'blocker';
+        const effectiveKind = isSolid ? 'floor' : kind;
 
         // Floor base (honors external ASSET_MANIFEST spriteUrl if present, else procedural atlas)
-        const floorAssetId = tileKindToAssetId(isSolid ? 'floor' : kind);
+        const floorAssetId = tileKindToAssetId(effectiveKind);
         const overrideTex = getLoadedTexture(floorAssetId);
         let floorSprite: Sprite;
+        let placedInEntityLayer = false;
         if (overrideTex) {
           const entry = ASSET_MANIFEST[floorAssetId];
           floorSprite = new Sprite(overrideTex);
           floorSprite.anchor.set(entry.anchor.x, entry.anchor.y);
           if (entry.scale) floorSprite.scale.set(entry.scale);
+        } else if (
+          isFull3d &&
+          elev > 0 &&
+          effectiveKind !== 'start' &&
+          effectiveKind !== 'portal'
+        ) {
+          const tex =
+            effectiveKind === 'path'
+              ? tileAtlas.terracePath[elev - 1][h % tileAtlas.terracePath[elev - 1].length]
+              : tileAtlas.terraceFloor[elev - 1][h % tileAtlas.terraceFloor[elev - 1].length];
+          floorSprite = new Sprite(tex);
+          floorSprite.anchor.set(0.5, 18 / (48 + elev * ELEVATION_STEP_PX));
+          const tone = Math.round(230 + n * 16 + elev * 3);
+          floorSprite.tint = (tone << 16) | (tone << 8) | tone;
+          floorSprite.zIndex = isoDepth(x + 0.5, y + 0.5, -50);
+          placedInEntityLayer = true;
         } else {
           const tex =
             kind === 'start'
@@ -460,12 +520,64 @@ export class IsoRenderer {
                   : tileAtlas.floorVariants[h % tileAtlas.floorVariants.length];
           floorSprite = new Sprite(tex);
           floorSprite.anchor.set(0.5, 18 / 48);
-          // Subtle organic tonal shading from map noise to break up repetition
-          const tone = Math.round(236 + n * 19);
+          // Subtle organic tonal shading from map noise + elevation level
+          const tone = Math.round(224 + n * 16 + elev * 5);
           floorSprite.tint = (tone << 16) | (tone << 8) | tone;
         }
         floorSprite.position.set(iso.x, iso.y);
-        chunk.floorContainer.addChild(floorSprite);
+        if (placedInEntityLayer) {
+          chunk.staticEntities.push(floorSprite);
+        } else {
+          chunk.floorContainer.addChild(floorSprite);
+        }
+
+        // Heightmap contours & rounded edge/corner transitions
+        for (const { dir, dx, dy } of cardinalDirs) {
+          const nx = x + dx;
+          const ny = y + dy;
+          const nKind =
+            ny >= 0 && ny < map.height && nx >= 0 && nx < map.width
+              ? map.tiles[ny][nx]
+              : 'void';
+          const nElev =
+            ny >= 0 && ny < map.height && nx >= 0 && nx < map.width
+              ? getTileElevation(map, nx, ny)
+              : 0;
+
+          // Elevation step indicator for Base (crisp step line) & Rounded (soft contour shadow)
+          if (!isFull3d && elev > nElev && nKind !== 'void') {
+            const stepTex =
+              detail === 'base' ? tileAtlas.stepLines[dir] : tileAtlas.roundedEdges.contour[dir];
+            const stepSprite = new Sprite(stepTex);
+            stepSprite.anchor.set(0.5, 18 / 48);
+            stepSprite.position.set(iso.x, iso.y);
+            chunk.floorContainer.addChild(stepSprite);
+          }
+
+          // Rounded edge transition overlap between floor/path/hazard borders (Rounded & Full 3D)
+          if (isRounded && !isSolid && (effectiveKind === 'floor' || effectiveKind === 'path')) {
+            const nEffective =
+              nKind === 'wall' || nKind === 'pillar' || nKind === 'blocker' ? 'floor' : nKind;
+            const shouldBlend =
+              (effectiveKind === 'path' && nEffective === 'floor' && elev >= nElev) ||
+              (effectiveKind === 'floor' && nEffective === 'hazard');
+            if (shouldBlend) {
+              const blendTex =
+                effectiveKind === 'path'
+                  ? tileAtlas.roundedEdges.path[dir]
+                  : tileAtlas.roundedEdges.floor[dir];
+              const blendSprite = new Sprite(blendTex);
+              blendSprite.anchor.set(0.5, 18 / 48);
+              blendSprite.position.set(iso.x, iso.y);
+              if (placedInEntityLayer) {
+                blendSprite.zIndex = isoDepth(x + 0.5, y + 0.5, -45);
+                chunk.staticEntities.push(blendSprite);
+              } else {
+                chunk.floorContainer.addChild(blendSprite);
+              }
+            }
+          }
+        }
 
         // Ambient occlusion shadow on walkable floor bordering walls/pillars
         if (isTileWalkable(kind)) {
@@ -480,7 +592,12 @@ export class IsoRenderer {
             ao.anchor.set(0.5, 0.5);
             ao.position.set(iso.x, iso.y + (wallNW ? -2 : 2));
             ao.alpha = wallNW ? 0.58 : 0.32;
-            chunk.floorContainer.addChild(ao);
+            if (placedInEntityLayer) {
+              ao.zIndex = isoDepth(x + 0.5, y + 0.5, -42);
+              chunk.staticEntities.push(ao);
+            } else {
+              chunk.floorContainer.addChild(ao);
+            }
           }
         }
 
@@ -533,7 +650,7 @@ export class IsoRenderer {
     this.playerLightSprite = pLight;
     for (const prop of map.props ?? []) {
       const propChunk = getChunk(Math.floor(prop.x), Math.floor(prop.y));
-      const iso = tileToIso(prop.x, prop.y);
+      const iso = this.projectPos(prop.x, prop.y);
       if (prop.kind === 'brazier') {
         const bSprite = new Sprite(atlas.brazierBase);
         bSprite.anchor.set(0.5, 44 / 56);
@@ -742,7 +859,7 @@ export class IsoRenderer {
 
     // Pass 4: Interactive Sanctuary Hub Stations (Waygate, Forge, Ashen Altar)
     for (const station of map.stations ?? []) {
-      const iso = tileToIso(station.pos.x, station.pos.y);
+      const iso = this.projectPos(station.pos.x, station.pos.y);
       this.stationVisuals.push({ station, iso });
 
       const g = new Graphics();
@@ -862,7 +979,7 @@ export class IsoRenderer {
 
     // Pass 4b: Interactive Non-Combat NPCs (tracked dynamically so patrolling NPCs move smoothly)
     for (const npc of map.npcs ?? []) {
-      const iso = tileToIso(npc.pos.x, npc.pos.y);
+      const iso = this.projectPos(npc.pos.x, npc.pos.y);
       const beaconIdx = this.overworldBeacons.length;
       this.overworldBeacons.push({ iso, color: npc.accentColor, radius: 18 });
 
@@ -915,7 +1032,7 @@ export class IsoRenderer {
 
     // Pass 5: Overworld Zone Exits (roadside border signposts & pulsing threshold beacons)
     for (const exit of map.zoneExits ?? []) {
-      const iso = tileToIso(exit.markerPos.x, exit.markerPos.y);
+      const iso = this.projectPos(exit.markerPos.x, exit.markerPos.y);
       this.overworldBeacons.push({ iso, color: 0x34d399, radius: 26 });
 
       const post = new Graphics();
@@ -952,7 +1069,7 @@ export class IsoRenderer {
 
     // Pass 6: Overworld World-Space Dungeon Entrances (launching procedural dungeons)
     for (const entrance of map.dungeonEntrances ?? []) {
-      const iso = tileToIso(entrance.pos.x, entrance.pos.y);
+      const iso = this.projectPos(entrance.pos.x, entrance.pos.y);
       this.overworldBeacons.push({ iso, color: entrance.color, radius: 32 });
 
       const g = new Graphics();
@@ -992,7 +1109,7 @@ export class IsoRenderer {
     // Pass 7: Overworld Waypoint Pedestals (supports single or multi-region continuous frontier)
     const mapWaypoints = map.waypoints ?? (map.waypoint ? [map.waypoint] : []);
     for (const wp of mapWaypoints) {
-      const iso = tileToIso(wp.pos.x, wp.pos.y);
+      const iso = this.projectPos(wp.pos.x, wp.pos.y);
       this.overworldBeacons.push({ iso, color: 0x38bdf8, radius: 28 });
 
       const g = new Graphics();
@@ -1028,7 +1145,7 @@ export class IsoRenderer {
     // Pass 7b: Havenbrook Notice Board & Roadside Signposts
     for (const ins of map.inspectables ?? []) {
       if (ins.kind !== 'notice_board' && ins.kind !== 'signpost') continue;
-      const iso = tileToIso(ins.pos.x, ins.pos.y);
+      const iso = this.projectPos(ins.pos.x, ins.pos.y);
       const g = new Graphics();
       if (ins.kind === 'notice_board') {
         g.ellipse(0, 3, 22, 11).fill({ color: 0x000000, alpha: 0.42 });
@@ -1321,7 +1438,7 @@ export class IsoRenderer {
 
     if (this.builtMapId !== engine.map.id) {
       this.buildMapVisuals(engine.map);
-      const startIso = tileToIso(engine.player.pos.x, engine.player.pos.y);
+      const startIso = this.projectPos(engine.player.pos.x, engine.player.pos.y);
       this.cameraIso = { ...startIso };
     }
 
@@ -1367,7 +1484,7 @@ export class IsoRenderer {
     this.playerRig.position.set(playerFaceDir * playerPose.offsetX, playerPose.offsetY);
 
     // Update player position, hit flash, & depth sorting
-    const playerIso = tileToIso(engine.player.pos.x, engine.player.pos.y);
+    const playerIso = this.projectPos(engine.player.pos.x, engine.player.pos.y);
 
     this.playerContainer.visible = !engine.player.isDead;
     this.playerContainer.alpha =
@@ -1442,7 +1559,7 @@ export class IsoRenderer {
     const activeChestLabelIds = new Set<number>();
     for (const chest of engine.chests) {
       activeChestIds.add(chest.id);
-      const cIso = tileToIso(chest.pos.x, chest.pos.y);
+      const cIso = this.projectPos(chest.pos.x, chest.pos.y);
       const inView =
         cIso.x >= viewMinX && cIso.x <= viewMaxX && cIso.y >= viewMinY && cIso.y <= viewMaxY;
       let g = this.chestNodes.get(chest.id);
@@ -1523,7 +1640,7 @@ export class IsoRenderer {
     const activeShrineIds = new Set<number>();
     for (const shrine of engine.shrines) {
       activeShrineIds.add(shrine.id);
-      const sIso = tileToIso(shrine.pos.x, shrine.pos.y);
+      const sIso = this.projectPos(shrine.pos.x, shrine.pos.y);
       const inView =
         sIso.x >= viewMinX && sIso.x <= viewMaxX && sIso.y >= viewMinY && sIso.y <= viewMaxY;
       let g = this.shrineNodes.get(shrine.id);
@@ -1553,7 +1670,7 @@ export class IsoRenderer {
     const activeObeliskIds = new Set<number>();
     for (const obelisk of engine.obelisks) {
       activeObeliskIds.add(obelisk.id);
-      const oIso = tileToIso(obelisk.pos.x, obelisk.pos.y);
+      const oIso = this.projectPos(obelisk.pos.x, obelisk.pos.y);
       const inView =
         oIso.x >= viewMinX && oIso.x <= viewMaxX && oIso.y >= viewMinY && oIso.y <= viewMaxY;
       let g = this.obeliskNodes.get(obelisk.id);
@@ -1598,7 +1715,7 @@ export class IsoRenderer {
     for (const npc of engine.map.npcs ?? []) {
       const node = this.npcNodes.get(npc.id);
       if (!node) continue;
-      const nIso = tileToIso(npc.pos.x, npc.pos.y);
+      const nIso = this.projectPos(npc.pos.x, npc.pos.y);
       const inView =
         nIso.x >= viewMinX && nIso.x <= viewMaxX && nIso.y >= viewMinY && nIso.y <= viewMaxY;
       node.body.visible = inView;
@@ -1616,7 +1733,7 @@ export class IsoRenderer {
     const activeWildlifeIds = new Set<number>();
     for (const w of engine.wildlife) {
       activeWildlifeIds.add(w.id);
-      const wIso = tileToIso(w.pos.x, w.pos.y);
+      const wIso = this.projectPos(w.pos.x, w.pos.y);
       const inView =
         wIso.x >= viewMinX && wIso.x <= viewMaxX && wIso.y >= viewMinY && wIso.y <= viewMaxY;
       let g = this.wildlifeNodes.get(w.id);
@@ -1675,7 +1792,7 @@ export class IsoRenderer {
         node = { container, bg, label };
         this.barkNodes.set(key, node);
       }
-      const bIso = tileToIso(bark.pos.x, bark.pos.y);
+      const bIso = this.projectPos(bark.pos.x, bark.pos.y);
       const pct = bark.age / bark.maxAge;
       node.container.position.set(bIso.x, bIso.y - 84);
       node.container.alpha = pct < 0.12 ? pct / 0.12 : pct > 0.8 ? (1 - pct) / 0.2 : 1;
@@ -1692,7 +1809,7 @@ export class IsoRenderer {
     const activeResIds = new Set<number>();
     for (const node of engine.resourceNodes) {
       activeResIds.add(node.id);
-      const rIso = tileToIso(node.pos.x, node.pos.y);
+      const rIso = this.projectPos(node.pos.x, node.pos.y);
       const inView =
         rIso.x >= viewMinX && rIso.x <= viewMaxX && rIso.y >= viewMinY && rIso.y <= viewMaxY;
       let g = this.resourceGraphicsNodes.get(node.id);
@@ -1735,7 +1852,7 @@ export class IsoRenderer {
     const aliveIds = new Set<number>();
     for (const enemy of engine.enemies) {
       aliveIds.add(enemy.id);
-      const eIso = tileToIso(enemy.pos.x, enemy.pos.y);
+      const eIso = this.projectPos(enemy.pos.x, enemy.pos.y);
       const inView =
         eIso.x >= viewMinX && eIso.x <= viewMaxX && eIso.y >= viewMinY && eIso.y <= viewMaxY;
       if (!inView) {
@@ -1800,20 +1917,20 @@ export class IsoRenderer {
     if (engine.player.path.length > 0) {
       this.pathGraphics.moveTo(playerIso.x, playerIso.y - 6);
       for (const wp of engine.player.path) {
-        const p = tileToIso(wp.x, wp.y);
+        const p = this.projectPos(wp.x, wp.y);
         this.pathGraphics.lineTo(p.x, p.y - 6);
       }
       this.pathGraphics.stroke({ color: 0x34d399, width: 2, alpha: 0.45 });
 
       const last = engine.player.path[engine.player.path.length - 1];
-      const lastIso = tileToIso(last.x, last.y);
+      const lastIso = this.projectPos(last.x, last.y);
       this.pathGraphics
         .ellipse(lastIso.x, lastIso.y - 6, 10, 5)
         .stroke({ color: 0x6ee7b7, width: 2, alpha: 0.8 });
     }
 
     if (engine.clickRipplePos && engine.clickRippleAge < 1) {
-      const rIso = tileToIso(engine.clickRipplePos.x, engine.clickRipplePos.y);
+      const rIso = this.projectPos(engine.clickRipplePos.x, engine.clickRipplePos.y);
       const scale = 0.4 + engine.clickRippleAge * 1.4;
       const alpha = (1 - engine.clickRippleAge) * 0.85;
       this.pathGraphics
@@ -1858,7 +1975,7 @@ export class IsoRenderer {
           .stroke({ color: b.color, width: 1.8, alpha: 0.78 });
       }
     } else {
-      const portalIso = tileToIso(engine.map.exitTile.x + 0.5, engine.map.exitTile.y + 0.5);
+      const portalIso = this.projectPos(engine.map.exitTile.x + 0.5, engine.map.exitTile.y + 0.5);
       const portalStatus = engine.getPortalStatus();
       const pulse = 0.78 + Math.sin(this.elapsed * 3.5) * 0.22;
       if (portalStatus.locked && portalStatus.stabilizeProgress <= 0) {
@@ -1904,7 +2021,7 @@ export class IsoRenderer {
     for (const enemy of engine.enemies) {
       if (!enemy.telegraph) continue;
       const tg = enemy.telegraph;
-      const tIso = tileToIso(tg.targetPos.x, tg.targetPos.y);
+      const tIso = this.projectPos(tg.targetPos.x, tg.targetPos.y);
       const rx = tg.radius * HALF_TILE_W * 1.35;
       const ry = tg.radius * HALF_TILE_H * 1.35;
       const progress = Math.min(1, tg.elapsed / tg.duration);
@@ -1922,7 +2039,7 @@ export class IsoRenderer {
     }
 
     for (const zone of engine.aoeZones) {
-      const zIso = tileToIso(zone.pos.x, zone.pos.y);
+      const zIso = this.projectPos(zone.pos.x, zone.pos.y);
       const progress = Math.min(1, zone.elapsed / zone.duration);
       const rx = zone.radius * HALF_TILE_W * 1.35;
       const ry = zone.radius * HALF_TILE_H * 1.35;
@@ -2019,8 +2136,8 @@ export class IsoRenderer {
         .fill({ color: 0xfef08a, alpha: 0.95 });
     }
     for (const proj of engine.projectiles) {
-      const pIso = tileToIso(proj.pos.x, proj.pos.y);
-      const aheadIso = tileToIso(
+      const pIso = this.projectPos(proj.pos.x, proj.pos.y);
+      const aheadIso = this.projectPos(
         proj.pos.x + proj.vel.x * 0.05,
         proj.pos.y + proj.vel.y * 0.05,
       );
@@ -2117,7 +2234,7 @@ export class IsoRenderer {
       const step = this.graphicsSettings.combatParticles === 'reduced' ? 2 : 1;
       for (let i = 0; i < engine.particles.length; i += step) {
         const part = engine.particles[i];
-        const pIso = tileToIso(part.pos.x, part.pos.y);
+        const pIso = this.projectPos(part.pos.x, part.pos.y);
         const alpha = Math.max(0, 1 - part.age / part.maxAge);
         this.vfxGraphics
           .circle(pIso.x, pIso.y - 6 - part.z, part.size * alpha)
@@ -2130,7 +2247,7 @@ export class IsoRenderer {
     const activeLootIds = new Set<number>();
     for (const loot of engine.groundLoot) {
       activeLootIds.add(loot.id);
-      const lIso = tileToIso(loot.pos.x, loot.pos.y);
+      const lIso = this.projectPos(loot.pos.x, loot.pos.y);
       const isHighlighted = nearestLoot?.id === loot.id;
 
       // Ground sparkle + vertical rarity light beam for Rare / Unique / Currency / Waystone / Fragment
@@ -2240,7 +2357,7 @@ export class IsoRenderer {
           this.textLayer.addChild(txt);
           this.textNodes.set(ft.id, txt);
         }
-        const fIso = tileToIso(ft.pos.x, ft.pos.y);
+        const fIso = this.projectPos(ft.pos.x, ft.pos.y);
         const progress = ft.age / ft.maxAge;
         txt.position.set(fIso.x, fIso.y - 38 - progress * 28);
         txt.alpha = progress > 0.65 ? Math.max(0, 1 - (progress - 0.65) / 0.35) : 1;

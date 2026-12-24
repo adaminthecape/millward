@@ -12,6 +12,7 @@ import type {
   Vec2,
   WorldMap,
 } from '../types';
+import { buildElevationGrid } from './iso';
 import { isTileWalkable } from './pathfinding';
 
 export interface MapGenOptions {
@@ -635,6 +636,7 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
     height,
     tiles,
     noise,
+    elevation: buildElevationGrid(tiles, noise),
     props,
     stations: [],
     shrines,
@@ -742,6 +744,7 @@ function generatePinnacleArena(mapIndex: number): WorldMap {
     height: size,
     tiles,
     noise,
+    elevation: buildElevationGrid(tiles, noise),
     props,
     stations: [],
     mapMods: [],

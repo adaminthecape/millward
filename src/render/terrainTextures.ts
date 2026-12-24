@@ -1,6 +1,8 @@
 import { Texture } from 'pixi.js';
 import type { RegionDefinition, RegionPalette } from '../sim/data/regions';
-import { HALF_TILE_H, HALF_TILE_W } from '../sim/world/iso';
+import { ELEVATION_STEP_PX, HALF_TILE_H, HALF_TILE_W } from '../sim/world/iso';
+
+export type EdgeDir = 'n' | 'e' | 's' | 'w';
 
 export interface RegionTextureAtlas {
   floorVariants: Texture[];
@@ -20,6 +22,17 @@ export interface RegionTextureAtlas {
     crystal: Texture[];
   };
   aoShadow: Texture;
+  /** Rounded edge transition patches along each cardinal edge */
+  roundedEdges: {
+    floor: Record<EdgeDir, Texture>;
+    path: Record<EdgeDir, Texture>;
+    contour: Record<EdgeDir, Texture>;
+  };
+  /** Crisp step-line indicators for Base (low-spec) heightmap shading */
+  stepLines: Record<EdgeDir, Texture>;
+  /** Extruded terrace blocks (levels 1..3) for Full 3D elevation mode */
+  terraceFloor: Texture[][];
+  terracePath: Texture[][];
 }
 
 const atlasCache = new Map<string, RegionTextureAtlas>();
@@ -838,6 +851,167 @@ function buildAoShadowTexture(): Texture {
  * Returns (and lazily caches) the full procedural isometric terrain texture atlas
  * for a given RegionDefinition.
  */
+function getEdgeEndpoints(
+  cx: number,
+  cy: number,
+  hw: number,
+  hh: number,
+  dir: EdgeDir,
+): [number, number, number, number, number, number] {
+  // Returns [x1, y1, x2, y2, outNx, outNy] where (outNx, outNy) points outward across the edge
+  switch (dir) {
+    case 'n':
+      return [cx, cy - hh, cx + hw, cy, 0.5, -0.5];
+    case 'e':
+      return [cx + hw, cy, cx, cy + hh, 0.5, 0.5];
+    case 's':
+      return [cx, cy + hh, cx - hw, cy, -0.5, 0.5];
+    case 'w':
+      return [cx - hw, cy, cx, cy - hh, -0.5, -0.5];
+  }
+}
+
+function buildRoundedEdgeTexture(
+  colorHex: number,
+  accentHex: number,
+  dir: EdgeDir,
+  isShadow: boolean,
+  seed: number,
+): Texture {
+  const W = 68;
+  const H = 48;
+  const cx = 34;
+  const cy = 18;
+  const hw = HALF_TILE_W;
+  const hh = HALF_TILE_H;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const rng = createRng(seed);
+  const [x1, y1, x2, y2, nx, ny] = getEdgeEndpoints(cx, cy, hw, hh, dir);
+
+  if (isShadow) {
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(mx + nx * 11, my + ny * 9, x2, y2);
+    ctx.quadraticCurveTo(mx - nx * 3, my - ny * 2.5, x1, y1);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(7, 10, 18, 0.42)';
+    ctx.fill();
+    return Texture.from(canvas);
+  }
+
+  // Organic overlapping rounded scallops along the diamond edge
+  const [r, g, b] = hexToRgb(colorHex);
+  const [ar, ag, ab] = hexToRgb(accentHex);
+  const lobes = 4;
+  for (let i = 0; i < lobes; i++) {
+    const t = (i + 0.5) / lobes;
+    const px = x1 + (x2 - x1) * t + nx * (1.2 + rng() * 2.2);
+    const py = y1 + (y2 - y1) * t + ny * (0.8 + rng() * 1.5);
+    const rx = 6.5 + rng() * 3.5;
+    const ry = 3.5 + rng() * 2.0;
+    ctx.beginPath();
+    ctx.ellipse(px, py, rx, ry, dir === 'n' || dir === 's' ? 0.42 : -0.42, 0, Math.PI * 2);
+    ctx.fillStyle = i % 2 === 0 ? rgbStr(r, g, b, 0.92) : rgbStr(ar, ag, ab, 0.78);
+    ctx.fill();
+  }
+  return Texture.from(canvas);
+}
+
+function buildStepLineTexture(dir: EdgeDir): Texture {
+  const W = 68;
+  const H = 48;
+  const cx = 34;
+  const cy = 18;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const [x1, y1, x2, y2] = getEdgeEndpoints(cx, cy, HALF_TILE_W, HALF_TILE_H, dir);
+
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.strokeStyle = 'rgba(7, 10, 18, 0.58)';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(x1, y1 - 1);
+  ctx.lineTo(x2, y2 - 1);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.lineWidth = 1.0;
+  ctx.stroke();
+
+  return Texture.from(canvas);
+}
+
+function buildTerraceTileTexture(
+  pal: RegionPalette,
+  elevLevel: number,
+  isPath: boolean,
+  variant: number,
+  seed: number,
+): Texture {
+  const elevPx = elevLevel * ELEVATION_STEP_PX;
+  const W = 68;
+  const H = 48 + elevPx;
+  const cx = 34;
+  const cy = 18;
+  const hw = HALF_TILE_W + 0.8;
+  const hh = HALF_TILE_H + 0.5;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const rng = createRng(seed);
+
+  // Extruded SE/SW cliff skirt faces below the top diamond
+  const [lr, lg, lb] = hexToRgb(pal.wallLeft);
+  const [rr, rg, rb] = hexToRgb(pal.wallRight);
+
+  ctx.beginPath();
+  ctx.moveTo(cx - hw, cy);
+  ctx.lineTo(cx, cy + hh);
+  ctx.lineTo(cx, cy + hh + elevPx);
+  ctx.lineTo(cx - hw, cy + elevPx);
+  ctx.closePath();
+  ctx.fillStyle = rgbStr(lr, lg, lb);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(cx + hw, cy);
+  ctx.lineTo(cx, cy + hh);
+  ctx.lineTo(cx, cy + hh + elevPx);
+  ctx.lineTo(cx + hw, cy + elevPx);
+  ctx.closePath();
+  ctx.fillStyle = rgbStr(rr, rg, rb);
+  ctx.fill();
+
+  // Subtle horizontal strata line on the cliff skirt
+  if (elevPx >= 14) {
+    const midY = cy + hh + elevPx * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - hw + 2, cy + elevPx * 0.5);
+    ctx.lineTo(cx, midY);
+    ctx.lineTo(cx + hw - 2, cy + elevPx * 0.5);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // Top floor/path surface (drawn from cached 2D floor generator into top diamond)
+  const topTex = buildFloorTileTexture(pal, variant, isPath, seed + 13);
+  const srcCanvas = topTex.source.resource as HTMLCanvasElement;
+  ctx.drawImage(srcCanvas, 0, 0);
+
+  // Subtle bevel highlight on front lip
+  ctx.beginPath();
+  ctx.moveTo(cx - hw + 2, cy + 1);
+  ctx.lineTo(cx, cy + hh - 0.5);
+  ctx.lineTo(cx + hw - 2, cy + 1);
+  ctx.strokeStyle = `rgba(255, 255, 255, ${0.08 + rng() * 0.04})`;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  return Texture.from(canvas);
+}
+
 export function getRegionTextureAtlas(region: RegionDefinition): RegionTextureAtlas {
   const cached = atlasCache.get(region.id);
   if (cached) return cached;
@@ -880,6 +1054,34 @@ export function getRegionTextureAtlas(region: RegionDefinition): RegionTextureAt
 
   const aoShadow = buildAoShadowTexture();
 
+  const dirs: EdgeDir[] = ['n', 'e', 's', 'w'];
+  const roundedEdges = {
+    floor: Object.fromEntries(
+      dirs.map((d, i) => [d, buildRoundedEdgeTexture(pal.floorTop, pal.floorAlt, d, false, baseSeed + 2100 + i * 17)]),
+    ) as Record<EdgeDir, Texture>,
+    path: Object.fromEntries(
+      dirs.map((d, i) => [d, buildRoundedEdgeTexture(pal.pathTop, pal.pathAlt, d, false, baseSeed + 2200 + i * 19)]),
+    ) as Record<EdgeDir, Texture>,
+    contour: Object.fromEntries(
+      dirs.map((d, i) => [d, buildRoundedEdgeTexture(0, 0, d, true, baseSeed + 2300 + i * 23)]),
+    ) as Record<EdgeDir, Texture>,
+  };
+
+  const stepLines = Object.fromEntries(
+    dirs.map((d) => [d, buildStepLineTexture(d)]),
+  ) as Record<EdgeDir, Texture>;
+
+  const terraceFloor = [1, 2, 3].map((elev) =>
+    Array.from({ length: 3 }, (_, v) =>
+      buildTerraceTileTexture(pal, elev, false, v, baseSeed + 2500 + elev * 100 + v * 31),
+    ),
+  );
+  const terracePath = [1, 2, 3].map((elev) =>
+    Array.from({ length: 2 }, (_, v) =>
+      buildTerraceTileTexture(pal, elev, true, v, baseSeed + 2900 + elev * 100 + v * 37),
+    ),
+  );
+
   const atlas: RegionTextureAtlas = {
     floorVariants,
     pathVariants,
@@ -891,6 +1093,10 @@ export function getRegionTextureAtlas(region: RegionDefinition): RegionTextureAt
     brazierBase,
     decals,
     aoShadow,
+    roundedEdges,
+    stepLines,
+    terraceFloor,
+    terracePath,
   };
 
   atlasCache.set(region.id, atlas);
