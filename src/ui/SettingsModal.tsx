@@ -331,6 +331,24 @@ export function SettingsModal({
                   {settings.floatingDamageNumbers ? 'On' : 'Off'}
                 </button>
               </div>
+
+              <div className="setting-row">
+                <div className="setting-info">
+                  <strong>FPS &amp; Performance Overlay</strong>
+                  <span>Show live FPS, average frame work time, and spike ms in the HUD.</span>
+                </div>
+                <button
+                  type="button"
+                  className={`toggle-pill ${settings.showFpsCounter ? 'on' : ''}`}
+                  onClick={() =>
+                    onUpdateSettings({
+                      showFpsCounter: !settings.showFpsCounter,
+                    })
+                  }
+                >
+                  {settings.showFpsCounter ? 'On' : 'Off'}
+                </button>
+              </div>
             </div>
           )}
 

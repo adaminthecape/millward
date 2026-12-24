@@ -137,6 +137,8 @@ export function GameHud({
 }: GameHudProps) {
   const isGamepad = snapshot.inputMode === 'gamepad';
   const touchControlsSetting = useGameStore((s) => s.appSettings.touchControls);
+  const showFpsCounter = useGameStore((s) => s.appSettings.showFpsCounter);
+  const perfMetrics = useGameStore((s) => s.perfMetrics);
   const isTouchDevice =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -692,6 +694,20 @@ export function GameHud({
           {isGamepad ? 'Xbox / Controller' : 'Mouse & Keyboard'} ·{' '}
           <kbd>{isGamepad ? 'D-Pad ↕' : 'Scroll'}</kbd> Zoom
         </div>
+        {showFpsCounter && perfMetrics && (
+          <div className="hud-perf-overlay" aria-label="Performance Metrics">
+            <span
+              className={`perf-fps ${
+                perfMetrics.fps >= 50 ? 'good' : perfMetrics.fps >= 30 ? 'warn' : 'low'
+              }`}
+            >
+              {perfMetrics.fps} FPS
+            </span>
+            <span className="perf-sep">·</span>
+            <span>{perfMetrics.frameMs.toFixed(1)}ms</span>
+            <span className="perf-max">max {perfMetrics.maxMs.toFixed(1)}ms</span>
+          </div>
+        )}
       </div>
 
       {/* Interact Prompt (Sanctuary Station -> NPC -> Overworld Dungeon Entrance -> Loot -> Chest -> NW Portal) */}

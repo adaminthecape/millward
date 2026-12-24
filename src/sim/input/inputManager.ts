@@ -332,6 +332,7 @@ export class InputManager {
       clickMoveJustPressed: this.mouseLeftJustPressed && !standStill,
       aimStickVector,
       mouseWorldPos,
+      touchActive: touchInputBridge.active,
       standStill,
       skillsPressed,
       interactPressed,

@@ -131,15 +131,23 @@ export function App() {
           );
         };
 
+        let perfWindowStart = performance.now();
+        let perfFrames = 0;
+        let perfWorkSumMs = 0;
+        let perfWorkMaxMs = 0;
+
         const loop = (now: number) => {
           if (disposed) return;
-          const cap = useGameStore.getState().appSettings.fpsCap;
+          const storeState = useGameStore.getState();
+          const cap = storeState.appSettings.fpsCap;
           const minIntervalMs = cap === '30' ? 1000 / 30 : cap === '60' ? 1000 / 60 : 0;
           const elapsedMs = now - lastTime;
           if (minIntervalMs > 0 && elapsedMs < minIntervalMs - 1) {
             rafId = requestAnimationFrame(loop);
             return;
           }
+          const trackPerf = storeState.appSettings.showFpsCounter;
+          const workStart = trackPerf ? performance.now() : 0;
           const dt = Math.min(elapsedMs / 1000, 0.1);
           lastTime = now;
 
@@ -322,6 +330,27 @@ export function App() {
           renderer.setTargetZoom(useGameStore.getState().cameraZoom);
           renderer.render(gameEngine, dt);
         }
+
+        if (trackPerf) {
+          const workMs = performance.now() - workStart;
+          perfFrames += 1;
+          perfWorkSumMs += workMs;
+          if (workMs > perfWorkMaxMs) perfWorkMaxMs = workMs;
+          const windowMs = now - perfWindowStart;
+          if (windowMs >= 500) {
+            const fps = Math.round((perfFrames * 1000) / windowMs);
+            const frameMs = Number((perfWorkSumMs / perfFrames).toFixed(1));
+            const maxMs = Number(perfWorkMaxMs.toFixed(1));
+            useGameStore.getState().setPerfMetrics({ fps, frameMs, maxMs });
+            perfWindowStart = now;
+            perfFrames = 0;
+            perfWorkSumMs = 0;
+            perfWorkMaxMs = 0;
+          }
+        } else if (storeState.perfMetrics !== null) {
+          storeState.setPerfMetrics(null);
+        }
+
         rafId = requestAnimationFrame(loop);
       };
 

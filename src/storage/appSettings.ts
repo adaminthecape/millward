@@ -13,6 +13,7 @@ export interface AppSettings {
   combatParticles: CombatParticlesSetting;
   screenShake: boolean;
   floatingDamageNumbers: boolean;
+  showFpsCounter: boolean;
   fpsCap: FpsCapSetting;
 
   // Audio
@@ -38,6 +39,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   combatParticles: 'full',
   screenShake: true,
   floatingDamageNumbers: true,
+  showFpsCounter: false,
   fpsCap: 'uncapped',
   soundEnabled: true,
   masterVolume: 80,
@@ -68,6 +70,7 @@ export const HIGH_QUALITY_GRAPHICS_PRESET: Partial<AppSettings> = {
   combatParticles: 'full',
   screenShake: true,
   floatingDamageNumbers: true,
+  showFpsCounter: false,
   fpsCap: 'uncapped',
 };
 
@@ -106,6 +109,10 @@ function sanitizeSettings(raw: unknown): AppSettings {
       typeof r.floatingDamageNumbers === 'boolean'
         ? r.floatingDamageNumbers
         : DEFAULT_APP_SETTINGS.floatingDamageNumbers,
+    showFpsCounter:
+      typeof r.showFpsCounter === 'boolean'
+        ? r.showFpsCounter
+        : DEFAULT_APP_SETTINGS.showFpsCounter,
     fpsCap:
       r.fpsCap === 'uncapped' || r.fpsCap === '60' || r.fpsCap === '30'
         ? r.fpsCap

@@ -847,6 +847,8 @@ export interface InputIntent {
   aimStickVector: Vec2 | null;
   /** Mouse cursor position in tile-space (null if outside canvas) */
   mouseWorldPos: Vec2 | null;
+  /** True when virtual touch controls are the active input source */
+  touchActive?: boolean;
   standStill: boolean;
   skillsPressed: Record<SkillSlotKey, boolean>;
   interactPressed: boolean;

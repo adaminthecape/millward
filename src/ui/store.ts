@@ -104,6 +104,12 @@ export const MAX_CAMERA_ZOOM = 1.8;
 export const DEFAULT_CAMERA_ZOOM = 1.0;
 const CAMERA_ZOOM_STEP = 0.15;
 
+export interface PerfMetrics {
+  fps: number;
+  frameMs: number;
+  maxMs: number;
+}
+
 interface GameStore {
   snapshot: UiSnapshot;
   savedRuns: RunSaveData[];
@@ -116,6 +122,8 @@ interface GameStore {
   tabPaused: boolean;
   confirmDialogOpen: boolean;
   cameraZoom: number;
+  perfMetrics: PerfMetrics | null;
+  setPerfMetrics: (metrics: PerfMetrics | null) => void;
   setSnapshot: (snapshot: UiSnapshot) => void;
   setSavedRuns: (saves: RunSaveData[]) => void;
   upsertSavedRun: (save: RunSaveData) => void;
@@ -204,6 +212,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   tabPaused: false,
   confirmDialogOpen: false,
   cameraZoom: DEFAULT_CAMERA_ZOOM,
+  perfMetrics: null,
+  setPerfMetrics: (perfMetrics) => set({ perfMetrics }),
   setSnapshot: (snapshot) => set({ snapshot }),
   setSavedRuns: (savedRuns) => set({ savedRuns }),
   upsertSavedRun: (save) =>

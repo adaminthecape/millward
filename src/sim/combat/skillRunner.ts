@@ -57,6 +57,7 @@ export function resolveAim(
   player: PlayerState,
   enemies: EnemyState[],
   intent: InputIntent,
+  slot?: SkillSlotKey,
 ): { angle: number; targetPos: Vec2 } {
   if (intent.mode === 'keyboard' && intent.mouseWorldPos) {
     const dx = intent.mouseWorldPos.x - player.pos.x;
@@ -73,9 +74,12 @@ export function resolveAim(
     };
   }
 
-  // Controller aim: Right Stick if tilted, otherwise facingAngle
+  // Controller / Touch aim: Right Stick if tilted, 360° nearest-enemy auto-aim on Touch (except Dash),
+  // or forward-cone (±50°) soft auto-target on Gamepad left-stick only
+  const useTouch360 = Boolean(intent.touchActive) && !intent.aimStickVector && slot !== 'dash';
   let baseAngle = player.facingAngle;
-  let coneHalf = Math.PI * 0.28; // ±50° soft assist when using Left Stick only
+  let coneHalf = useTouch360 ? Math.PI : Math.PI * 0.28;
+  const maxRange = useTouch360 ? 10.5 : 9.5;
   if (intent.aimStickVector) {
     baseAngle = Math.atan2(intent.aimStickVector.y, intent.aimStickVector.x);
     coneHalf = Math.PI * 0.12; // ±21° light magnetism when twin-stick aiming
@@ -88,13 +92,13 @@ export function resolveAim(
     const dx = enemy.pos.x - player.pos.x;
     const dy = enemy.pos.y - player.pos.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > 9.5 || dist < 0.05) continue;
+    if (dist > maxRange || dist < 0.05) continue;
 
     const ang = Math.atan2(dy, dx);
     const diff = Math.abs(normalizeAngleDiff(ang, baseAngle));
     if (diff <= coneHalf) {
-      // Prefer closer enemies strongly aligned with aim
-      const score = dist + diff * 3.0;
+      // Touch 360° targets nearest enemy regardless of facing; gamepad weights alignment
+      const score = useTouch360 ? dist : dist + diff * 3.0;
       if (score < bestScore) {
         bestScore = score;
         bestEnemy = enemy;
@@ -129,7 +133,7 @@ export function executeSkill(
   const skill = cls.skills[slot];
   const mods = ctx.modifiers;
   const baseDmg = ctx.player.power * mods.damageMultiplier;
-  const { angle, targetPos } = resolveAim(ctx.player, ctx.enemies, intent);
+  const { angle, targetPos } = resolveAim(ctx.player, ctx.enemies, intent, slot);
 
   ctx.player.facingAngle = angle;
 
