@@ -458,37 +458,36 @@ export function GameHud({
         <div className="hud-zone-card ornate-panel">
           <div className="hud-region">{snapshot.regionName}</div>
           <div className="hud-map-name">{snapshot.mapName}</div>
-          <div className="hud-coords">
-            Lv.{snapshot.playerLevel} {snapshot.playerName} ({snapshot.playerXp}/
-            {snapshot.playerXpToNext} XP)
-            {snapshot.mapMode === 'sanctuary' ? (
-              <>
-                {' '}
-                · Fragments:{' '}
-                <strong>
-                  ♛{snapshot.bossFragments.emberCrown} ◈{snapshot.bossFragments.abyssalCore} ⚷
-                  {snapshot.bossFragments.voidKey}
-                </strong>
-              </>
-            ) : snapshot.mapMode === 'overworld' ? (
-              <>
-                {' '}
-                · Overworld · Nearby Foes: <strong>{snapshot.enemiesRemaining}</strong>
-              </>
-            ) : (
-              <>
-                {' '}
-                · Foes:{' '}
-                <strong>
-                  {snapshot.enemiesRemaining}/{snapshot.enemiesTotal}
-                </strong>{' '}
-                · Caches:{' '}
-                <strong>
-                  {snapshot.chestsOpened}/{snapshot.chestsTotal}
-                </strong>
-              </>
-            )}
-          </div>
+          {(snapshot.mapMode === 'sanctuary' ||
+            snapshot.mapMode === 'overworld' ||
+            snapshot.mapMods.length === 0) && (
+            <div className="hud-coords">
+              {snapshot.mapMode === 'sanctuary' ? (
+                <>
+                  Fragments:{' '}
+                  <strong>
+                    ♛{snapshot.bossFragments.emberCrown} ◈{snapshot.bossFragments.abyssalCore} ⚷
+                    {snapshot.bossFragments.voidKey}
+                  </strong>
+                </>
+              ) : snapshot.mapMode === 'overworld' ? (
+                <>
+                  Overworld · Nearby Foes: <strong>{snapshot.enemiesRemaining}</strong>
+                </>
+              ) : (
+                <>
+                  Foes:{' '}
+                  <strong>
+                    {snapshot.enemiesRemaining}/{snapshot.enemiesTotal}
+                  </strong>{' '}
+                  · Caches:{' '}
+                  <strong>
+                    {snapshot.chestsOpened}/{snapshot.chestsTotal}
+                  </strong>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         {/* PoE-Style Active Map Modifiers & Risk-Reward Summary */}
@@ -509,6 +508,18 @@ export function GameHud({
                 </li>
               ))}
             </ul>
+            {snapshot.mapMode !== 'sanctuary' && snapshot.mapMode !== 'overworld' && (
+              <div className="map-mods-footer">
+                Foes:{' '}
+                <strong>
+                  {snapshot.enemiesRemaining}/{snapshot.enemiesTotal}
+                </strong>{' '}
+                · Caches:{' '}
+                <strong>
+                  {snapshot.chestsOpened}/{snapshot.chestsTotal}
+                </strong>
+              </div>
+            )}
           </div>
         )}
 
@@ -658,42 +669,9 @@ export function GameHud({
         )}
       </div>
 
-      {/* Top-Right Always-Visible Minimap, Camera Zoom & Input Mode */}
+      {/* Top-Right Always-Visible Minimap & Optional Perf Overlay */}
       <div className="hud-top-right">
         <Minimap visible isGamepad={isGamepad} onOpenWorldMap={onToggleWorldMap} />
-        <div className="hud-zoom-bar" aria-label="Camera Zoom">
-          <button
-            type="button"
-            className="hud-zoom-btn"
-            onClick={onZoomOut}
-            disabled={cameraZoom <= MIN_CAMERA_ZOOM}
-            title={isGamepad ? 'Zoom Out (D-Pad Down)' : 'Zoom Out (Scroll Down / -)'}
-          >
-            −
-          </button>
-          <button
-            type="button"
-            className="hud-zoom-pct"
-            onClick={onResetZoom}
-            title="Reset Zoom to 100% (0)"
-          >
-            {Math.round(cameraZoom * 100)}%
-          </button>
-          <button
-            type="button"
-            className="hud-zoom-btn"
-            onClick={onZoomIn}
-            disabled={cameraZoom >= MAX_CAMERA_ZOOM}
-            title={isGamepad ? 'Zoom In (D-Pad Up)' : 'Zoom In (Scroll Up / +)'}
-          >
-            +
-          </button>
-        </div>
-        <div className="hud-mode-badge">
-          <span className={`mode-dot ${isGamepad ? 'pad' : 'kb'}`} />
-          {isGamepad ? 'Xbox / Controller' : 'Mouse & Keyboard'} ·{' '}
-          <kbd>{isGamepad ? 'D-Pad ↕' : 'Scroll'}</kbd> Zoom
-        </div>
         {showFpsCounter && perfMetrics && (
           <div className="hud-perf-overlay" aria-label="Performance Metrics">
             <span
@@ -969,6 +947,38 @@ export function GameHud({
                   </button>
                 </div>
               ))}
+              <div className="hud-bottom-menu-divider" />
+              <div className="hud-menu-zoom-row" aria-label="Camera Zoom">
+                <span className="hud-menu-zoom-label">Zoom</span>
+                <div className="hud-menu-zoom-controls">
+                  <button
+                    type="button"
+                    className="hud-menu-zoom-btn"
+                    onClick={onZoomOut}
+                    disabled={cameraZoom <= MIN_CAMERA_ZOOM}
+                    title={isGamepad ? 'Zoom Out (D-Pad Down)' : 'Zoom Out (Scroll Down / -)'}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    className="hud-menu-zoom-pct"
+                    onClick={onResetZoom}
+                    title="Reset Zoom to 100% (0)"
+                  >
+                    {Math.round(cameraZoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    className="hud-menu-zoom-btn"
+                    onClick={onZoomIn}
+                    disabled={cameraZoom >= MAX_CAMERA_ZOOM}
+                    title={isGamepad ? 'Zoom In (D-Pad Up)' : 'Zoom In (Scroll Up / +)'}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 

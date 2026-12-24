@@ -16,6 +16,38 @@
   user-select: none;
 }
 
+/* Stylized dark-fantasy scrollbars (Firefox via standard props, Chrome/Edge/Safari via ::-webkit-scrollbar) */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(197, 159, 99, 0.55) rgba(10, 12, 18, 0.65);
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(10, 12, 18, 0.72);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(197, 159, 99, 0.72), rgba(124, 96, 60, 0.78));
+  border: 1px solid rgba(13, 12, 14, 0.85);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(250, 204, 21, 0.85), rgba(197, 159, 99, 0.9));
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 html,
 body,
 #root,
@@ -2315,6 +2347,18 @@ kbd {
 }
 
 /* === PoE-Style Active Map Modifiers HUD === */
+.map-mods-footer {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(197, 159, 99, 0.22);
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.map-mods-footer strong {
+  color: #f8fafc;
+}
+
 .hud-map-mods {
   margin-top: 8px;
   padding: 8px 11px;
@@ -4227,12 +4271,62 @@ kbd {
   left: 0;
   bottom: calc(100% + 10px);
   min-width: 215px;
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
   padding: 8px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   z-index: 60;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72);
+}
+
+.hud-menu-zoom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+}
+
+.hud-menu-zoom-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #e2e8f0;
+}
+
+.hud-menu-zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: rgba(9, 11, 16, 0.85);
+  border: 1px solid rgba(197, 159, 99, 0.35);
+  border-radius: 6px;
+}
+
+.hud-menu-zoom-btn,
+.hud-menu-zoom-pct {
+  border: none;
+  background: transparent;
+  color: #e8dcc8;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.hud-menu-zoom-btn:hover:not(:disabled),
+.hud-menu-zoom-pct:hover {
+  background: rgba(197, 159, 99, 0.2);
+  color: #fef08a;
+}
+
+.hud-menu-zoom-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .hud-bottom-menu-item {
@@ -4924,6 +5018,57 @@ kbd {
 
   .hud-target-card .target-mods {
     display: none;
+  }
+
+  .hud-move-tip {
+    display: none;
+  }
+
+  .hud-bottom {
+    bottom: 8px;
+    gap: 4px;
+  }
+
+  .skill-bar {
+    padding: 3px 5px;
+    gap: 4px;
+    border-radius: 7px;
+  }
+
+  .skill-slot {
+    width: 36px;
+    height: 32px;
+    padding: 2px;
+    border-radius: 5px;
+  }
+
+  .skill-icon-wrap svg {
+    transform: scale(0.75);
+  }
+
+  .skill-glyph {
+    font-size: 8px;
+    padding: 0 3px;
+    top: 1px;
+    left: 2px;
+  }
+
+  .hud-portal-prompt {
+    bottom: 52px;
+    padding: 5px 12px;
+    font-size: 11.5px;
+    gap: 7px;
+  }
+
+  .right-dock-anchor {
+    z-index: 35;
+    bottom: 8px;
+    right: 8px;
+  }
+
+  .right-dock-anchor:not(.is-collapsed) .right-dock {
+    min-height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px);
   }
 
   .hud-top-left {
