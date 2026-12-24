@@ -36,6 +36,7 @@ export interface RegionTextureAtlas {
 }
 
 const atlasCache = new Map<string, RegionTextureAtlas>();
+const wallAutotileCache = new Map<string, Texture[]>();
 
 /** Simple deterministic PRNG (Mulberry32) for consistent procedural textures */
 function createRng(seed: number): () => number {
@@ -294,6 +295,7 @@ function buildFloorTileTexture(
   return Texture.from(canvas);
 }
 
+
 /** Build recessed environmental hazard tile (molten lava, crypt water, or abyssal chasm) */
 function buildHazardTileTexture(pal: RegionPalette, variant: number, seed: number): Texture {
   const W = 68;
@@ -374,6 +376,7 @@ function buildHazardTileTexture(pal: RegionPalette, variant: number, seed: numbe
   return Texture.from(canvas);
 }
 
+
 /** Build carved runic dais tile for Start or NW Exit Portal */
 function buildSpecialFloorTexture(
   pal: RegionPalette,
@@ -423,6 +426,7 @@ function buildSpecialFloorTexture(
   ctx.restore();
   return Texture.from(canvas);
 }
+
 
 function mixColorsHex(a: number, b: number, t: number): number {
   const [r1, g1, b1] = hexToRgb(a);
@@ -586,6 +590,204 @@ function buildWallTileTexture(
 
   ctx.restore();
   return Texture.from(canvas);
+}
+
+/**
+ * Build an edge-aware, uniform-height (32px) architectural wall tile for a 4-bit N/E/S/W mask.
+ * Bits: 1 = N (y-1), 2 = E (x+1), 4 = S (y+1), 8 = W (x-1).
+ * Suppresses internal seams between connected wall tiles and chamfers exposed outer corners.
+ */
+function buildAutotiledWallTileTexture(
+  pal: RegionPalette,
+  mask: number,
+  seed: number,
+): Texture {
+  const W = 68;
+  const H = 90;
+  const cx = 34;
+  const groundY = 68;
+  const elevation = 32;
+  const topY = groundY - elevation;
+  const hw = HALF_TILE_W + 0.7;
+  const hh = HALF_TILE_H + 0.4;
+  const rng = createRng(seed);
+
+  const hasN = (mask & 1) !== 0;
+  const hasE = (mask & 2) !== 0;
+  const hasS = (mask & 4) !== 0;
+  const hasW = (mask & 8) !== 0;
+
+  const [canvas, ctx] = makeCanvas(W, H);
+
+  // --- LEFT FACE (South-facing, bottom-left; skip if occluded by South wall) ---
+  if (!hasS) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx - hw, topY);
+    ctx.lineTo(cx, topY + hh);
+    ctx.lineTo(cx, groundY + hh);
+    ctx.lineTo(cx - hw, groundY);
+    ctx.closePath();
+    ctx.clip();
+
+    const leftGrad = ctx.createLinearGradient(cx - hw, topY, cx, groundY + hh);
+    leftGrad.addColorStop(0, adjustColor(pal.wallLeft, 10));
+    leftGrad.addColorStop(0.65, adjustColor(pal.wallLeft, 0));
+    leftGrad.addColorStop(1, adjustColor(pal.wallLeft, -22));
+    ctx.fillStyle = leftGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Continuous horizontal masonry courses (aligned across adjacent tiles)
+    const courses = 3;
+    for (let c = 1; c < courses; c++) {
+      const frac = c / courses;
+      const ly = topY + elevation * frac;
+      ctx.strokeStyle = adjustColor(pal.wallRight, -18, 0.52);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - hw, ly);
+      ctx.lineTo(cx, ly + hh);
+      ctx.stroke();
+
+      const jointX = cx - hw * (0.32 + (c % 2) * 0.34);
+      const jointY = ly + ((jointX - (cx - hw)) / hw) * hh;
+      ctx.beginPath();
+      ctx.moveTo(jointX, jointY);
+      ctx.lineTo(jointX, jointY + elevation / courses);
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < 16; i++) {
+      const px = cx - rng() * hw;
+      const py = topY + rng() * (elevation + hh);
+      ctx.fillStyle = adjustColor(pal.wallLeft, (rng() - 0.5) * 20, 0.2);
+      ctx.fillRect(px, py, 2 + rng() * 3, 1.5 + rng() * 2);
+    }
+    ctx.restore();
+  }
+
+  // --- RIGHT FACE (East-facing, bottom-right; skip if occluded by East wall) ---
+  if (!hasE) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx, topY + hh);
+    ctx.lineTo(cx + hw, topY);
+    ctx.lineTo(cx + hw, groundY);
+    ctx.lineTo(cx, groundY + hh);
+    ctx.closePath();
+    ctx.clip();
+
+    const rightGrad = ctx.createLinearGradient(cx, topY, cx + hw, groundY + hh);
+    rightGrad.addColorStop(0, adjustColor(pal.wallRight, 6));
+    rightGrad.addColorStop(0.65, adjustColor(pal.wallRight, -2));
+    rightGrad.addColorStop(1, adjustColor(pal.wallRight, -20));
+    ctx.fillStyle = rightGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    const courses = 3;
+    for (let c = 1; c < courses; c++) {
+      const frac = c / courses;
+      const ry = topY + elevation * frac;
+      ctx.strokeStyle = 'rgba(0,0,0,0.42)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, ry + hh);
+      ctx.lineTo(cx + hw, ry);
+      ctx.stroke();
+
+      const jointX = cx + hw * (0.32 + ((c + 1) % 2) * 0.34);
+      const jointY = ry + ((cx + hw - jointX) / hw) * hh;
+      ctx.beginPath();
+      ctx.moveTo(jointX, jointY);
+      ctx.lineTo(jointX, jointY + elevation / courses);
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < 14; i++) {
+      const px = cx + rng() * hw;
+      const py = topY + rng() * (elevation + hh);
+      ctx.fillStyle = adjustColor(pal.wallRight, (rng() - 0.5) * 18, 0.2);
+      ctx.fillRect(px, py, 2 + rng() * 3, 1.5 + rng() * 2);
+    }
+    ctx.restore();
+  }
+
+  // --- TOP CAP (seamless across connected neighbors, bevels only on exposed edges) ---
+  ctx.save();
+  traceDiamond(ctx, cx, topY, hw, hh);
+  ctx.clip();
+
+  // Gentle unified top fill so adjacent tiles merge without checkerboard seams
+  const topGrad = ctx.createLinearGradient(cx - hw, topY - hh, cx + hw, topY + hh);
+  topGrad.addColorStop(0, adjustColor(pal.wallTop, 3));
+  topGrad.addColorStop(0.5, adjustColor(pal.wallTop, 0));
+  topGrad.addColorStop(1, adjustColor(pal.wallTop, -3));
+  ctx.fillStyle = topGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  paintStoneGrain(ctx, cx, topY, hw, hh, pal.wallTop, rng, 18, 12);
+
+  // Subtle chamfered corner accents & exposed outer-edge bevels
+  const chamfer = 3.2;
+  const ptN = { x: cx, y: topY - hh };
+  const ptE = { x: cx + hw, y: topY };
+  const ptS = { x: cx, y: topY + hh };
+  const ptW = { x: cx - hw, y: topY };
+
+  if (!hasW) {
+    ctx.strokeStyle = adjustColor(pal.wallStroke, 20, 0.42);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(ptW.x + (!hasS ? chamfer : 0), ptW.y + (!hasS ? chamfer * 0.5 : 0));
+    ctx.lineTo(ptN.x - (!hasN ? chamfer : 0), ptN.y + (!hasN ? chamfer * 0.5 : 0));
+    ctx.stroke();
+  }
+
+  if (!hasN) {
+    ctx.strokeStyle = adjustColor(pal.wallStroke, 8, 0.34);
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(ptN.x + (!hasW ? chamfer : 0), ptN.y + (!hasW ? chamfer * 0.5 : 0));
+    ctx.lineTo(ptE.x - (!hasE ? chamfer : 0), ptE.y - (!hasE ? chamfer * 0.5 : 0));
+    ctx.stroke();
+  }
+
+  if (!hasS) {
+    ctx.strokeStyle = adjustColor(pal.wallStroke, 24, 0.48);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ptW.x + (!hasW ? chamfer : 0), ptW.y + (!hasW ? chamfer * 0.5 : 0));
+    ctx.lineTo(ptS.x - (!hasE ? chamfer : 0), ptS.y - (!hasE ? chamfer * 0.5 : 0));
+    ctx.stroke();
+  }
+
+  if (!hasE) {
+    ctx.strokeStyle = adjustColor(pal.wallStroke, 4, 0.32);
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(ptS.x + (!hasS ? chamfer : 0), ptS.y - (!hasS ? chamfer * 0.5 : 0));
+    ctx.lineTo(ptE.x - (!hasN ? chamfer : 0), ptE.y + (!hasN ? chamfer * 0.5 : 0));
+    ctx.stroke();
+  }
+
+  ctx.restore();
+  return Texture.from(canvas);
+}
+
+/**
+ * Lazily generates and caches the 16-mask (N/E/S/W) uniform-height autotiled wall textures
+ * for a region. Only called when terrainDetail is 'rounded' or 'full'.
+ */
+export function getAutotiledWallTextures(region: RegionDefinition): Texture[] {
+  const cached = wallAutotileCache.get(region.id);
+  if (cached) return cached;
+
+  const baseSeed = region.id.split('').reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 17);
+  const masks = Array.from({ length: 16 }, (_, mask) =>
+    buildAutotiledWallTileTexture(region.palette, mask, baseSeed + 4100 + mask * 19),
+  );
+  wallAutotileCache.set(region.id, masks);
+  return masks;
 }
 
 /** Build a carved ruined stone column / pillar with stepped plinth and cracked capital */
@@ -846,6 +1048,7 @@ function buildAoShadowTexture(): Texture {
   ctx.restore();
   return Texture.from(canvas);
 }
+
 
 /**
  * Returns (and lazily caches) the full procedural isometric terrain texture atlas

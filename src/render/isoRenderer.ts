@@ -51,7 +51,7 @@ import {
   getPlayerSpriteTexture,
   getSoftGlowTexture,
 } from './entityTextures';
-import { getRegionTextureAtlas, type EdgeDir } from './terrainTextures';
+import { getAutotiledWallTextures, getRegionTextureAtlas, type EdgeDir } from './terrainTextures';
 
 function tileKindToAssetId(kind: TileKind): string {
   switch (kind) {
@@ -375,6 +375,12 @@ export class IsoRenderer {
         : null;
     const atlasFor = (x: number, y: number) =>
       biomeAtlases && map.tileBiomes?.[y]?.[x] ? biomeAtlases[map.tileBiomes[y][x]] : atlas;
+    const regionFor = (x: number, y: number) =>
+      map.tileBiomes?.[y]?.[x] ? OVERWORLD_BIOMES[map.tileBiomes[y][x]] : region;
+    const isArchitecturalWall = (x: number, y: number): boolean =>
+      map.mode !== 'overworld' ||
+      map.tileBiomes?.[y]?.[x] === 'ruins' ||
+      map.biomeId === 'ruins';
 
     // Clean up previous map chunks (including detached static entities)
     for (const chunk of this.mapChunks) {
@@ -640,8 +646,28 @@ export class IsoRenderer {
             const pTex = tileAtlas.pillarVariants[h % tileAtlas.pillarVariants.length];
             wallSprite = new Sprite(pTex);
             wallSprite.anchor.set(0.5, 68 / 90);
+          } else if (kind === 'wall' && isArchitecturalWall(x, y)) {
+            if (isRounded) {
+              const autoWalls = getAutotiledWallTextures(regionFor(x, y));
+              let mask = 0;
+              if (map.tiles[y - 1]?.[x] === 'wall') mask |= 1; // N
+              if (map.tiles[y]?.[x + 1] === 'wall') mask |= 2; // E
+              if (map.tiles[y + 1]?.[x] === 'wall') mask |= 4; // S
+              if (map.tiles[y]?.[x - 1] === 'wall') mask |= 8; // W
+              wallSprite = new Sprite(autoWalls[mask]);
+              wallSprite.anchor.set(0.5, 68 / 90);
+              const wTone = Math.round(246 + (n - 0.5) * 8);
+              wallSprite.tint = (wTone << 16) | (wTone << 8) | wTone;
+            } else {
+              // Base (low-spec): uniform mid-height architectural wall with zero extra VRAM
+              const variants = tileAtlas.wallTiers[1];
+              wallSprite = new Sprite(variants[h % variants.length]);
+              wallSprite.anchor.set(0.5, 68 / 90);
+              const wTone = Math.round(242 + (n - 0.5) * 10);
+              wallSprite.tint = (wTone << 16) | (wTone << 8) | wTone;
+            }
           } else {
-            // Vary wall height organically via noise (outer cliff mass rises taller)
+            // Vary wall height organically via noise (natural cliffs / caverns & blockers)
             const tierIdx = n < 0.42 ? 0 : n < 0.64 ? 1 : 2;
             const variants = tileAtlas.wallTiers[tierIdx];
             wallSprite = new Sprite(variants[h % variants.length]);
