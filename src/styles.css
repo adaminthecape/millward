@@ -4792,3 +4792,310 @@ body,
   border-color: rgba(250, 204, 21, 0.55);
   cursor: pointer;
 }
+
+/* ---------- First-Class XP Bar & Progression Milestones ---------- */
+.hud-xp-bar-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  min-width: min(460px, 86vw);
+  background: rgba(12, 15, 22, 0.92);
+  border: 1px solid rgba(197, 159, 99, 0.38);
+  border-radius: 8px;
+}
+
+.xp-level-badge {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.xp-track {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.xp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #b45309, #f59e0b 65%, #fde047);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.45);
+  transition: width 180ms ease-out;
+}
+
+.xp-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0%,
+    transparent calc(10% - 1px),
+    rgba(0, 0, 0, 0.42) calc(10% - 1px),
+    rgba(0, 0, 0, 0.42) 10%
+  );
+}
+
+.xp-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fef3c7;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+  pointer-events: none;
+}
+
+.xp-milestone-pill {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(197, 159, 99, 0.42);
+  background: rgba(30, 24, 16, 0.9);
+  color: #e7d7b8;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.xp-milestone-pill:hover {
+  border-color: #eab308;
+  background: rgba(54, 42, 24, 0.95);
+}
+
+.xp-milestone-pill.has-points {
+  border-color: #facc15;
+  color: #fef08a;
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.35);
+}
+
+.milestone-unlock-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  padding: 10px 22px;
+  text-align: center;
+  border-color: rgba(250, 204, 21, 0.65);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.72), 0 0 20px rgba(250, 204, 21, 0.25);
+  pointer-events: none;
+}
+
+.milestone-banner-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #facc15;
+}
+
+.milestone-banner-title {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fef3c7;
+  margin-top: 2px;
+}
+
+.milestone-banner-reward {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+
+.mastery-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid rgba(197, 159, 99, 0.25);
+  padding-bottom: 8px;
+}
+
+.mastery-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 18, 28, 0.85);
+  color: #cbd5e1;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mastery-tab-btn.active {
+  border-color: #facc15;
+  color: #fef3c7;
+  background: rgba(48, 38, 22, 0.9);
+}
+
+.mastery-tab-badge {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #facc15;
+  color: #0f172a;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.mastery-tab-count {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.milestones-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.milestones-bonus-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(24, 20, 14, 0.88);
+  border: 1px solid rgba(197, 159, 99, 0.3);
+  font-size: 11.5px;
+}
+
+.milestones-bonus-label {
+  font-weight: 700;
+  color: #fbbf24;
+  letter-spacing: 0.05em;
+}
+
+.milestones-bonus-values {
+  color: #e2e8f0;
+}
+
+.milestones-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.milestones-group-title {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fde68a;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.milestones-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.milestone-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: rgba(15, 18, 28, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.milestone-card.is-unlocked {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(28, 24, 16, 0.9);
+}
+
+.milestone-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.milestone-icon {
+  font-size: 16px;
+}
+
+.milestone-title-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.milestone-title {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f5e6c8;
+}
+
+.milestone-req {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.milestone-status {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.milestone-status.done {
+  color: #4ade80;
+}
+
+.milestone-desc {
+  margin: 0;
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+.milestone-progress-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  overflow: hidden;
+}
+
+.milestone-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #d97706, #facc15);
+}
+
+.milestone-card.is-unlocked .milestone-progress-fill {
+  background: linear-gradient(90deg, #16a34a, #4ade80);
+}
+
+.milestone-reward {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fde68a;
+}
+
+@media (max-width: 640px) {
+  .milestones-list {
+    grid-template-columns: 1fr;
+  }
+}

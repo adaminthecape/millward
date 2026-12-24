@@ -43,6 +43,8 @@ export interface RunSaveData {
   discoveredWaypoints?: OverworldZoneId[];
   /** Phase 4 Mastery perk ranks (optional for backward compatibility) */
   masteryRanks?: MasteryRanks;
+  /** Persistent progression milestones claimed on this character */
+  claimedMilestones?: string[];
   /** Phase D Handcrafted mini-quest progress */
   questProgress?: QuestProgressMap;
   /** Phase E Skilling-lite supplies & gathering progression */

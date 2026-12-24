@@ -954,6 +954,8 @@ export interface UiSnapshot {
   questProgress: QuestProgressMap;
   masteryRanks: MasteryRanks;
   unspentMasteryPoints: number;
+  claimedMilestones: string[];
+  milestoneBanner: { id: string; title: string; rewardSummary: string; seq: number } | null;
   critChance: number;
   critMultiplier: number;
   activeNpc: WorldNpc | null;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PROGRESSION_MILESTONES } from '../sim/data/milestones';
 import type { CurrencyId, EquipSlot, MasteryId, OverworldZoneId, QuestId, UiSnapshot } from '../sim/types';
 import { MasteryModal } from './MasteryModal';
 import { NoticeBoardModal } from './NoticeBoardModal';
@@ -159,6 +160,8 @@ export function GameHud({
 
   const [dismissedToastSeq, setDismissedToastSeq] = useState<number | null>(null);
   const [dismissedRegionSeq, setDismissedRegionSeq] = useState<number | null>(null);
+  const [dismissedMilestoneSeq, setDismissedMilestoneSeq] = useState<number | null>(null);
+  const [masteryInitialTab, setMasteryInitialTab] = useState<'masteries' | 'milestones'>('masteries');
   const [menuFocusIdx, setMenuFocusIdx] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(
     () => typeof document !== 'undefined' && Boolean(document.fullscreenElement),
@@ -390,6 +393,10 @@ export function GameHud({
     snapshot.regionBanner && snapshot.regionBanner.seq !== dismissedRegionSeq
       ? snapshot.regionBanner
       : null;
+  const activeMilestoneBanner =
+    snapshot.milestoneBanner && snapshot.milestoneBanner.seq !== dismissedMilestoneSeq
+      ? snapshot.milestoneBanner
+      : null;
 
   const activeToastSeq = activeToast?.seq ?? null;
   useEffect(() => {
@@ -408,6 +415,24 @@ export function GameHud({
     }, 3400);
     return () => window.clearTimeout(timer);
   }, [activeRegionSeq]);
+
+  const activeMilestoneSeq = activeMilestoneBanner?.seq ?? null;
+  useEffect(() => {
+    if (activeMilestoneSeq === null) return;
+    const timer = window.setTimeout(() => {
+      setDismissedMilestoneSeq((cur) => (cur === activeMilestoneSeq ? cur : activeMilestoneSeq));
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [activeMilestoneSeq]);
+
+  const xpPct = Math.max(
+    0,
+    Math.min(100, Math.round((snapshot.playerXp / Math.max(1, snapshot.playerXpToNext)) * 100)),
+  );
+  const claimedSet = new Set(snapshot.claimedMilestones);
+  const nextLevelMilestone = PROGRESSION_MILESTONES.find(
+    (m) => m.category === 'level' && !claimedSet.has(m.id),
+  );
 
   return (
     <div
@@ -528,6 +553,15 @@ export function GameHud({
           <div className="region-entry-eyebrow">{activeRegionBanner.tierLabel}</div>
           <div className="region-entry-name">{activeRegionBanner.name}</div>
           <div className="region-entry-sub">{activeRegionBanner.subtitle}</div>
+        </div>
+      )}
+
+      {/* Progression Milestone Unlocked Banner */}
+      {activeMilestoneBanner && !activeRegionBanner && !snapshot.playerDead && !target && (
+        <div key={activeMilestoneBanner.seq} className="milestone-unlock-banner ornate-panel">
+          <div className="milestone-banner-eyebrow">MILESTONE UNLOCKED</div>
+          <div className="milestone-banner-title">{activeMilestoneBanner.title}</div>
+          <div className="milestone-banner-reward">{activeMilestoneBanner.rewardSummary}</div>
         </div>
       )}
 
@@ -906,6 +940,45 @@ export function GameHud({
               </span>
             </div>
           )}
+        {/* First-Class Bottom XP Progress Bar */}
+        <div className="hud-xp-bar-wrap ornate-panel">
+          <span className="xp-level-badge">LV.{snapshot.playerLevel}</span>
+          <div
+            className="xp-track"
+            title={`${snapshot.playerXp.toLocaleString()} / ${snapshot.playerXpToNext.toLocaleString()} XP (${xpPct}%)${
+              nextLevelMilestone
+                ? ` · Next Milestone: Lv.${nextLevelMilestone.levelReq} (${nextLevelMilestone.rewardSummary})`
+                : ''
+            }`}
+          >
+            <div className="xp-fill" style={{ width: `${xpPct}%` }} />
+            <div className="xp-ticks" aria-hidden="true" />
+            <span className="xp-label">
+              {snapshot.playerXp.toLocaleString()} / {snapshot.playerXpToNext.toLocaleString()} XP (
+              {xpPct}%)
+            </span>
+          </div>
+          <button
+            type="button"
+            className={`xp-milestone-pill ${snapshot.unspentMasteryPoints > 0 ? 'has-points' : ''}`}
+            onClick={() => {
+              setMasteryInitialTab(snapshot.unspentMasteryPoints > 0 ? 'masteries' : 'milestones');
+              if (!snapshot.showMastery) onToggleMastery();
+            }}
+            title={
+              snapshot.unspentMasteryPoints > 0
+                ? 'Open Masteries to spend Mastery Points (K)'
+                : 'View Progression Milestones (K)'
+            }
+          >
+            {snapshot.unspentMasteryPoints > 0
+              ? `+${snapshot.unspentMasteryPoints} Mastery`
+              : nextLevelMilestone
+                ? `Next: Lv.${nextLevelMilestone.levelReq}`
+                : `Milestones ${claimedSet.size}/${PROGRESSION_MILESTONES.length}`}
+          </button>
+        </div>
+
         <div className="skill-bar ornate-panel">
           {snapshot.skills.map((skill) => {
             const onCd = skill.remainingCooldown > 0.01;
@@ -1039,8 +1112,12 @@ export function GameHud({
       {snapshot.showMastery && !snapshot.playerDead && (
         <MasteryModal
           snapshot={snapshot}
+          initialTab={masteryInitialTab}
           onAllocate={onAllocateMastery}
-          onClose={onCloseMastery}
+          onClose={() => {
+            setMasteryInitialTab('masteries');
+            onCloseMastery();
+          }}
         />
       )}
 

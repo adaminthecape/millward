@@ -13,6 +13,7 @@ import {
 } from './combat/skillRunner';
 import { CLASS_BY_ID } from './data/classes';
 import { MASTERY_BY_ID } from './data/masteries';
+import { aggregateMilestoneBonuses, PROGRESSION_MILESTONES } from './data/milestones';
 import { getRegionForMapIndex } from './data/regions';
 import { BOUNTY_WAYFINDING, QUEST_BY_ID, QUEST_LIST, QUEST_WAYFINDING } from './quests/quests';
 import { updateEnemies } from './entities/enemyAi';
@@ -226,6 +227,10 @@ export class GameEngine {
   private claimedBounties = new Set<string>();
   private questProgress: QuestProgressMap = {};
   private masteryRanks: MasteryRanks = {};
+  private claimedMilestones = new Set<string>();
+  private milestoneBanner: { id: string; title: string; rewardSummary: string; seq: number } | null =
+    null;
+  private milestoneBannerSeq = 1;
   private critChance = 0.1;
   private critMultiplier = 1.75;
   private hitStopTimer = 0;
@@ -452,6 +457,7 @@ export class GameEngine {
       discoveredOverworldZones: Array.from(this.discoveredOverworldZones),
       discoveredWaypoints: Array.from(this.discoveredWaypoints),
       masteryRanks: { ...this.masteryRanks },
+      claimedMilestones: Array.from(this.claimedMilestones),
       questProgress: structuredClone(this.questProgress),
       supplies: { ...this.supplies },
       gatheringLevel: this.gatheringLevel,
@@ -546,6 +552,8 @@ export class GameEngine {
         : ['havenbrook'],
     );
     this.masteryRanks = save.masteryRanks ? { ...save.masteryRanks } : {};
+    this.claimedMilestones = new Set<string>(save.claimedMilestones ?? []);
+    this.milestoneBanner = null;
     this.showMastery = false;
     this.questProgress = save.questProgress ? structuredClone(save.questProgress) : {};
     this.showQuestJournal = false;
@@ -571,6 +579,7 @@ export class GameEngine {
       : createLegacyCompletedOnboarding();
     this.player.level = Math.max(1, save.level ?? 1);
     this.player.xp = Math.max(0, save.xp ?? 0);
+    this.evaluateMilestones(true);
     if (save.currentOverworldZoneId && OVERWORLD_ZONES[save.currentOverworldZoneId]) {
       this.enterOverworldZone(save.currentOverworldZoneId, undefined, true);
     } else {
@@ -630,6 +639,8 @@ export class GameEngine {
       this.discoveredOverworldZones = new Set<OverworldZoneId>(['havenbrook']);
       this.discoveredWaypoints = new Set<OverworldZoneId>(['havenbrook']);
       this.masteryRanks = {};
+      this.claimedMilestones.clear();
+      this.milestoneBanner = null;
       this.showMastery = false;
       this.questProgress = {};
       this.showQuestJournal = false;
@@ -724,6 +735,7 @@ export class GameEngine {
     this.campRespawnTimers.clear();
     this.map = buildContinuousOverworld(zoneId);
     this.discoveredOverworldZones.add(zoneId);
+    this.evaluateMilestones();
     if (!this.onboarding.steps.enterFrontier) {
       this.onboarding.steps.enterFrontier = true;
     }
@@ -1202,6 +1214,7 @@ export class GameEngine {
     } else if (this.map.mode === 'pinnacle') {
       this.pinnacleClears += 1;
     }
+    this.evaluateMilestones();
   }
 
   advanceToNextMap(): void {
@@ -1356,6 +1369,30 @@ export class GameEngine {
     }
     if (rElemental >= 2) {
       this.modifiers.hitsApplyChill = true;
+    }
+
+    // Layer permanent Progression Milestone bonuses
+    const mBonus = aggregateMilestoneBonuses(this.claimedMilestones);
+    if (mBonus.maxHpPct > 0) {
+      maxHp = Math.round(maxHp * (1 + mBonus.maxHpPct / 100));
+    }
+    if (mBonus.armorPct > 0) {
+      armor = Math.round(armor * (1 + mBonus.armorPct / 100));
+    }
+    if (mBonus.powerPct > 0) {
+      power = Math.round(power * (1 + mBonus.powerPct / 100));
+    }
+    if (mBonus.moveSpeedPct > 0) {
+      moveSpeed *= 1 + mBonus.moveSpeedPct / 100;
+    }
+    if (mBonus.critChancePct > 0) {
+      this.critChance += mBonus.critChancePct / 100;
+    }
+    if (mBonus.lootRarityBonus > 0) {
+      this.modifiers.lootRarityBonus += mBonus.lootRarityBonus;
+    }
+    if (mBonus.cooldownReductionPct > 0) {
+      this.modifiers.cooldownMultiplier *= Math.max(0.5, 1 - mBonus.cooldownReductionPct / 100);
     }
 
     // Layer active Herbal Tonic buff (+15% Power & +15% Move Speed)
@@ -2982,6 +3019,7 @@ export class GameEngine {
       leveledUp = true;
     }
     if (leveledUp) {
+      this.evaluateMilestones(false, true);
       this.recomputePlayerStats(true);
       sfx.playLevelUp();
       this.particles.push(...createBurstParticles(this.player.pos, 0xfacc15, 28, 4.6));
@@ -2995,6 +3033,53 @@ export class GameEngine {
         scale: 1.35,
       });
       this.schedulePersist();
+    }
+  }
+
+  private evaluateMilestones(silent = false, skipSfx = false): void {
+    const ctx = {
+      level: this.player.level,
+      discoveredZones: this.discoveredOverworldZones.size,
+      claimedBounties: this.claimedBounties.size,
+      campaignCleared: this.campaignCleared,
+      highestWaystoneTier: this.highestWaystoneTier,
+      pinnacleClears: this.pinnacleClears,
+    };
+
+    let unlockedAny = false;
+    let latestUnlocked: { id: string; title: string; rewardSummary: string } | null = null;
+
+    for (const m of PROGRESSION_MILESTONES) {
+      if (this.claimedMilestones.has(m.id)) continue;
+      if (m.getProgress(ctx) < m.targetValue) continue;
+
+      this.claimedMilestones.add(m.id);
+      unlockedAny = true;
+      latestUnlocked = m;
+
+      if (!silent && m.currencyRewards) {
+        for (const [cid, amt] of Object.entries(m.currencyRewards)) {
+          if (!amt) continue;
+          const key = cid as keyof typeof this.currencies;
+          this.currencies[key] = Math.min(CURRENCY_MAX_STACK, (this.currencies[key] ?? 0) + amt);
+        }
+      }
+    }
+
+    if (unlockedAny) {
+      this.recomputePlayerStats(false);
+      if (!silent && latestUnlocked) {
+        this.milestoneBanner = {
+          id: latestUnlocked.id,
+          title: latestUnlocked.title,
+          rewardSummary: latestUnlocked.rewardSummary,
+          seq: this.milestoneBannerSeq++,
+        };
+        if (!skipSfx) {
+          sfx.playLevelUp();
+        }
+        this.schedulePersist();
+      }
     }
   }
 
@@ -3552,6 +3637,7 @@ export class GameEngine {
     this.map.biomeId = region.biomeId;
     this.map.regionIndex = region.regionIndex;
     this.discoveredOverworldZones.add(region.id);
+    this.evaluateMilestones();
 
     if (changed && showBannerOnChange) {
       this.regionBanner = {
@@ -4430,6 +4516,7 @@ export class GameEngine {
   claimBounty(bountyId: string): void {
     if (!this.slainBounties.has(bountyId) || this.claimedBounties.has(bountyId)) return;
     this.claimedBounties.add(bountyId);
+    this.evaluateMilestones();
     this.currencies.spiritStone = Math.min(CURRENCY_MAX_STACK, this.currencies.spiritStone + 2);
     this.currencies.transmutationStone = Math.min(
       CURRENCY_MAX_STACK,
@@ -4533,6 +4620,8 @@ export class GameEngine {
       questProgress: structuredClone(this.questProgress),
       masteryRanks: { ...this.masteryRanks },
       unspentMasteryPoints: this.getUnspentMasteryPoints(),
+      claimedMilestones: Array.from(this.claimedMilestones),
+      milestoneBanner: this.milestoneBanner,
       critChance: this.critChance,
       critMultiplier: this.critMultiplier,
       activeNpc: this.activeNpc,
