@@ -25,6 +25,12 @@ const RARE_SECOND = ['Fang', 'Bane', 'Crest', 'Veil', 'Ward', 'Grasp', 'Stride',
  */
 export const HIDDEN_GLOBAL_DROPRATE_TUNING = 0.2;
 
+/**
+ * Hidden currency droprate tuning multiplier applied on top of the user-facing
+ * currency droprate setting. Never exposed in the UI or editable by players.
+ */
+export const HIDDEN_CURRENCY_DROPRATE_TUNING = 1.0;
+
 let nextItemUid = 1;
 const recentUniqueNames: string[] = [];
 

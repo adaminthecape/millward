@@ -361,7 +361,7 @@ export function SettingsModal({
               <div className="setting-row">
                 <div className="setting-info">
                   <strong>Global Droprate ({settings.globalDropRate.toFixed(2)}×)</strong>
-                  <span>Scale item, currency, and waystone drop frequency (0.25× to 4.00×).</span>
+                  <span>Scale equipment &amp; waystone drop frequency (0.25× to 4.00×).</span>
                 </div>
                 <div className="setting-slider-wrap">
                   <input
@@ -381,6 +381,36 @@ export function SettingsModal({
                       type="button"
                       className="hud-small-btn"
                       onClick={() => onUpdateSettings({ globalDropRate: 1 })}
+                    >
+                      1.00×
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-info">
+                  <strong>Currency Droprate ({settings.currencyDropRate.toFixed(2)}×)</strong>
+                  <span>Scale crafting stone &amp; currency drop frequency (0.25× to 4.00×).</span>
+                </div>
+                <div className="setting-slider-wrap">
+                  <input
+                    type="range"
+                    min={0.25}
+                    max={4}
+                    step={0.25}
+                    value={settings.currencyDropRate}
+                    onChange={(e) =>
+                      onUpdateSettings({ currencyDropRate: Number(e.target.value) })
+                    }
+                    className="settings-slider"
+                    aria-label="Currency Droprate"
+                  />
+                  {settings.currencyDropRate !== 1 && (
+                    <button
+                      type="button"
+                      className="hud-small-btn"
+                      onClick={() => onUpdateSettings({ currencyDropRate: 1 })}
                     >
                       1.00×
                     </button>

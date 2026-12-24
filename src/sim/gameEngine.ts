@@ -26,6 +26,7 @@ import {
   createStarterWeapon,
   generateEquipmentItem,
   getSalvageYield,
+  HIDDEN_CURRENCY_DROPRATE_TUNING,
   HIDDEN_GLOBAL_DROPRATE_TUNING,
   rollRandomCurrency,
 } from './items/lootGenerator';
@@ -257,6 +258,7 @@ export class GameEngine {
   private saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSaveId: string | null = null;
   private globalDropRateMult = 1.0;
+  private currencyDropRateMult = 1.0;
   private activeCharacterName = '';
   private activeSaveCreatedAt = 0;
   private onSaveUpdated: ((save: RunSaveData) => void) | null = null;
@@ -2667,8 +2669,17 @@ export class GameEngine {
     this.globalDropRateMult = clamped;
   }
 
+  setCurrencyDropRate(mult: number): void {
+    const clamped = Math.max(0.25, Math.min(4, Math.round(mult * 4) / 4));
+    this.currencyDropRateMult = clamped;
+  }
+
   private getEffectiveDropRateMult(): number {
     return this.globalDropRateMult * HIDDEN_GLOBAL_DROPRATE_TUNING;
+  }
+
+  private getEffectiveCurrencyDropRateMult(): number {
+    return this.currencyDropRateMult * HIDDEN_CURRENCY_DROPRATE_TUNING;
   }
 
   private rollDropCount(expected: number): number {
@@ -2680,9 +2691,9 @@ export class GameEngine {
 
   private rollEnemyDrops(enemy: EnemyState): void {
     const rb = this.modifiers.lootRarityBonus;
-    const dropRate = this.getEffectiveDropRateMult();
-    const qtyMult = (1 + this.map.modSummary.quantityBonus / 100) * dropRate;
-    const curMult = (1 + this.map.modSummary.currencyBonus / 100) * dropRate;
+    const qtyMult = (1 + this.map.modSummary.quantityBonus / 100) * this.getEffectiveDropRateMult();
+    const curMult =
+      (1 + this.map.modSummary.currencyBonus / 100) * this.getEffectiveCurrencyDropRateMult();
 
     if (enemy.tier === 'boss') {
       // Pinnacle Sovereign: guaranteed Unique + high-tier Waystone + Currency shower!
@@ -2870,9 +2881,9 @@ export class GameEngine {
       ),
     );
     const rb = this.modifiers.lootRarityBonus;
-    const dropRate = this.getEffectiveDropRateMult();
-    const qtyMult = (1 + this.map.modSummary.quantityBonus / 100) * dropRate;
-    const curMult = (1 + this.map.modSummary.currencyBonus / 100) * dropRate;
+    const qtyMult = (1 + this.map.modSummary.quantityBonus / 100) * this.getEffectiveDropRateMult();
+    const curMult =
+      (1 + this.map.modSummary.currencyBonus / 100) * this.getEffectiveCurrencyDropRateMult();
     if (chest.tier === 'ornate') {
       // Ornate Cache: Rare item (~6% Unique) + Currency
       const ornateUnique = 0.06 + rb * 0.001;

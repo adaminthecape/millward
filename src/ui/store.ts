@@ -189,6 +189,7 @@ const initialAppSettings = loadAppSettings();
 sfx.muted = !initialAppSettings.soundEnabled;
 sfx.masterVolume = initialAppSettings.masterVolume / 100;
 gameEngine.setGlobalDropRate(initialAppSettings.globalDropRate);
+gameEngine.setCurrencyDropRate(initialAppSettings.currencyDropRate);
 
 export const useGameStore = create<GameStore>((set, get) => ({
   snapshot: gameEngine.getSnapshot(),
@@ -249,6 +250,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.muted = !next.soundEnabled;
       sfx.masterVolume = next.masterVolume / 100;
       gameEngine.setGlobalDropRate(next.globalDropRate);
+      gameEngine.setCurrencyDropRate(next.currencyDropRate);
       gameEngine.refreshSnapshot();
       return { appSettings: next };
     }),
@@ -258,6 +260,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.muted = !next.soundEnabled;
     sfx.masterVolume = next.masterVolume / 100;
     gameEngine.setGlobalDropRate(next.globalDropRate);
+    gameEngine.setCurrencyDropRate(next.currencyDropRate);
     gameEngine.refreshSnapshot();
     set({ appSettings: next });
   },
@@ -268,6 +271,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.muted = !nextSettings.soundEnabled;
     sfx.masterVolume = nextSettings.masterVolume / 100;
     gameEngine.setGlobalDropRate(nextSettings.globalDropRate);
+    gameEngine.setCurrencyDropRate(nextSettings.currencyDropRate);
     gameEngine.resetAllAccountData();
     set({
       savedRuns: [],

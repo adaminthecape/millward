@@ -20,6 +20,7 @@ export interface AppSettings {
   autoPauseOnBlur: boolean;
   showControlHints: boolean;
   globalDropRate: number; // 0.25 .. 4.00 in 0.25 steps
+  currencyDropRate: number; // 0.25 .. 4.00 in 0.25 steps
 }
 
 const SETTINGS_STORAGE_KEY = 'millward-app-settings-v1';
@@ -37,6 +38,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   autoPauseOnBlur: true,
   showControlHints: true,
   globalDropRate: 1,
+  currencyDropRate: 1,
 };
 
 export const LOW_SPEC_GRAPHICS_PRESET: Partial<AppSettings> = {
@@ -58,6 +60,11 @@ export const HIGH_QUALITY_GRAPHICS_PRESET: Partial<AppSettings> = {
   floatingDamageNumbers: true,
   fpsCap: 'uncapped',
 };
+
+function sanitizeDropRate(val: unknown, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(0.25, Math.min(4, Math.round(val * 4) / 4));
+}
 
 function sanitizeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_APP_SETTINGS };
@@ -103,10 +110,8 @@ function sanitizeSettings(raw: unknown): AppSettings {
       typeof r.showControlHints === 'boolean'
         ? r.showControlHints
         : DEFAULT_APP_SETTINGS.showControlHints,
-    globalDropRate:
-      typeof r.globalDropRate === 'number' && Number.isFinite(r.globalDropRate)
-        ? Math.max(0.25, Math.min(4, Math.round(r.globalDropRate * 4) / 4))
-        : DEFAULT_APP_SETTINGS.globalDropRate,
+    globalDropRate: sanitizeDropRate(r.globalDropRate, DEFAULT_APP_SETTINGS.globalDropRate),
+    currencyDropRate: sanitizeDropRate(r.currencyDropRate, DEFAULT_APP_SETTINGS.currencyDropRate),
   };
 }
 
