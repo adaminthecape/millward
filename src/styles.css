@@ -1298,10 +1298,6 @@ kbd {
   font-size: 10.5px;
 }
 
-.dock-options-tab-btn {
-  flex: 0 0 36px;
-}
-
 .dock-options-tab-btn.has-alert {
   color: #fde047;
   background: rgba(64, 48, 20, 0.65);

@@ -588,11 +588,11 @@ export function RightDock({
               type="button"
               role="tab"
               aria-selected={!snapshot.dockCollapsed && activeTab === 'options'}
-              aria-label="Settings"
+              aria-label="Options"
               title={
                 isGamepad
-                  ? 'Settings & Menu (LT)'
-                  : 'Settings & Menu — Mastery, Quests, Settings & Controls'
+                  ? 'Options (LT) — Mastery, Quests, Settings & Controls'
+                  : 'Options — Mastery, Quests, Settings & Controls'
               }
               className={`dock-tab-btn dock-options-tab-btn ${
                 !snapshot.dockCollapsed && activeTab === 'options' ? 'active' : ''
@@ -606,6 +606,7 @@ export function RightDock({
               <span className="dock-tab-icon" aria-hidden="true">
                 ⚙
               </span>
+              {!snapshot.dockCollapsed && activeTab === 'options' && <span>Options</span>}
             </button>
 
             <button
