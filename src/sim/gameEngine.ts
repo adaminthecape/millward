@@ -1550,6 +1550,20 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
+  resetAllAccountData(): void {
+    this.activeSaveId = null;
+    this.currentMapRun = null;
+    this.stashTabs = [[], [], []];
+    this.screen = 'class-select';
+    this.player.path = [];
+    this.player.vel = { x: 0, y: 0 };
+    this.emitSnapshot();
+  }
+
+  refreshSnapshot(): void {
+    this.emitSnapshot();
+  }
+
   setInputMeta(mode: InputMode, gamepadConnected: boolean, gamepadName: string | null): void {
     if (
       mode !== this.inputMode ||

@@ -5,6 +5,7 @@ import { ClassSelect } from './ui/ClassSelect';
 import { ControlsModal } from './ui/ControlsModal';
 import { GameHud } from './ui/GameHud';
 import { MapStatsModal } from './ui/MapStatsModal';
+import { SettingsModal } from './ui/SettingsModal';
 import { ViewportNotice } from './ui/ViewportNotice';
 import {
   dispatchClassSelectNav,
@@ -19,6 +20,7 @@ import {
 
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<IsoRenderer | null>(null);
   const [rendererError, setRendererError] = useState<string | null>(null);
   const snapshot = useGameStore((s) => s.snapshot);
   const savedRuns = useGameStore((s) => s.savedRuns);
@@ -27,6 +29,12 @@ export function App() {
   const setShowMapStats = useGameStore((s) => s.setShowMapStats);
   const showControls = useGameStore((s) => s.showControls);
   const setShowControls = useGameStore((s) => s.setShowControls);
+  const showSettings = useGameStore((s) => s.showSettings);
+  const setShowSettings = useGameStore((s) => s.setShowSettings);
+  const appSettings = useGameStore((s) => s.appSettings);
+  const updateAppSettings = useGameStore((s) => s.updateAppSettings);
+  const resetAppSettings = useGameStore((s) => s.resetAppSettings);
+  const deleteAllAppData = useGameStore((s) => s.deleteAllAppData);
   const tabPaused = useGameStore((s) => s.tabPaused);
   const setTabPaused = useGameStore((s) => s.setTabPaused);
   const importSavedRuns = useGameStore((s) => s.importSavedRuns);
@@ -90,6 +98,8 @@ export function App() {
     if (!host) return;
 
     const renderer = new IsoRenderer();
+    rendererRef.current = renderer;
+    renderer.applySettings(useGameStore.getState().appSettings);
     const input = new InputManager();
     let rafId = 0;
     let disposed = false;
@@ -107,10 +117,22 @@ export function App() {
 
         const loop = (now: number) => {
           if (disposed) return;
-          const dt = Math.min((now - lastTime) / 1000, 0.1);
+          const cap = useGameStore.getState().appSettings.fpsCap;
+          const minIntervalMs = cap === '30' ? 1000 / 30 : cap === '60' ? 1000 / 60 : 0;
+          const elapsedMs = now - lastTime;
+          if (minIntervalMs > 0 && elapsedMs < minIntervalMs - 1) {
+            rafId = requestAnimationFrame(loop);
+            return;
+          }
+          const dt = Math.min(elapsedMs / 1000, 0.1);
           lastTime = now;
 
-          if (useGameStore.getState().showControls) {
+          if (useGameStore.getState().showSettings) {
+            const nav = input.pollMenuNav(dt);
+            if (nav.cancel) {
+              useGameStore.getState().setShowSettings(false);
+            }
+          } else if (useGameStore.getState().showControls) {
             const nav = input.pollMenuNav(dt);
             if (nav.cancel) {
               useGameStore.getState().setShowControls(false);
@@ -288,12 +310,21 @@ export function App() {
       cancelAnimationFrame(rafId);
       input.detach();
       renderer.destroy();
+      if (rendererRef.current === renderer) {
+        rendererRef.current = null;
+      }
     };
   }, []);
+
+  // Push graphics setting updates into the active PixiJS renderer
+  useEffect(() => {
+    rendererRef.current?.applySettings(appSettings);
+  }, [appSettings]);
 
   // Auto-pause active gameplay when switching browser tabs or losing window focus
   useEffect(() => {
     const pauseIfPlaying = () => {
+      if (!useGameStore.getState().appSettings.autoPauseOnBlur) return;
       if (
         gameEngine.screen === 'playing' &&
         !gameEngine.player.isDead &&
@@ -395,12 +426,14 @@ export function App() {
           onImportSaves={importSavedRuns}
           onOpenMapStats={() => setShowMapStats(true)}
           onOpenControls={() => setShowControls(true)}
+          onOpenSettings={() => setShowSettings(true)}
         />
       ) : (
         <GameHud
           snapshot={snapshot}
           mapRunsCount={mapRuns.length}
           cameraZoom={cameraZoom}
+          showControlHints={appSettings.showControlHints}
           onZoomIn={() => adjustCameraZoom(1)}
           onZoomOut={() => adjustCameraZoom(-1)}
           onResetZoom={resetCameraZoom}
@@ -409,6 +442,7 @@ export function App() {
           onToggleMute={toggleMute}
           onOpenMapStats={() => setShowMapStats(true)}
           onOpenControls={() => setShowControls(true)}
+          onOpenSettings={() => setShowSettings(true)}
           onChangeClass={returnToClassSelect}
           onToggleDockCollapsed={toggleDockCollapsed}
           onSetDockCollapsed={setDockCollapsed}
@@ -454,7 +488,7 @@ export function App() {
         />
       )}
 
-      {tabPaused && snapshot.screen === 'playing' && !showControls && !showMapStats && (
+      {tabPaused && snapshot.screen === 'playing' && !showControls && !showMapStats && !showSettings && (
         <div
           className="stats-backdrop"
           role="dialog"
@@ -508,6 +542,20 @@ export function App() {
           isGamepad={snapshot.inputMode === 'gamepad'}
           onClose={() => setShowMapStats(false)}
           onClear={clearMapRuns}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsModal
+          settings={appSettings}
+          isGamepad={snapshot.inputMode === 'gamepad'}
+          savedRuns={savedRuns}
+          mapRunsCount={mapRuns.length}
+          stashItemCount={snapshot.stashTabs.reduce((sum, tab) => sum + tab.length, 0)}
+          onUpdateSettings={updateAppSettings}
+          onResetSettings={resetAppSettings}
+          onDeleteAllData={deleteAllAppData}
+          onClose={() => setShowSettings(false)}
         />
       )}
     </div>

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { sfx } from '../audio/sfx';
 import { GameEngine } from '../sim/gameEngine';
 import type { MenuNavEvents } from '../sim/input/inputManager';
 import type {
@@ -12,6 +13,14 @@ import type {
   UiSnapshot,
 } from '../sim/types';
 import {
+  clearAppSettingsStorage,
+  DEFAULT_APP_SETTINGS,
+  loadAppSettings,
+  saveAppSettings,
+  type AppSettings,
+} from '../storage/appSettings';
+import {
+  clearAllAppDataFromDb,
   clearMapRunsFromDb,
   createSaveId,
   deleteRunFromDb,
@@ -92,6 +101,8 @@ interface GameStore {
   mapRuns: MapRunRecord[];
   showMapStats: boolean;
   showControls: boolean;
+  showSettings: boolean;
+  appSettings: AppSettings;
   tabPaused: boolean;
   confirmDialogOpen: boolean;
   cameraZoom: number;
@@ -103,6 +114,10 @@ interface GameStore {
   upsertMapRun: (run: MapRunRecord) => void;
   setShowMapStats: (show: boolean) => void;
   setShowControls: (show: boolean) => void;
+  setShowSettings: (show: boolean) => void;
+  updateAppSettings: (patch: Partial<AppSettings>) => void;
+  resetAppSettings: () => void;
+  deleteAllAppData: () => Promise<void>;
   setTabPaused: (paused: boolean) => void;
   setConfirmDialogOpen: (open: boolean) => void;
   adjustCameraZoom: (steps: number) => void;
@@ -159,12 +174,18 @@ interface GameStore {
   dismissOnboardingTracker: () => void;
 }
 
+const initialAppSettings = loadAppSettings();
+sfx.muted = !initialAppSettings.soundEnabled;
+sfx.masterVolume = initialAppSettings.masterVolume / 100;
+
 export const useGameStore = create<GameStore>((set, get) => ({
   snapshot: gameEngine.getSnapshot(),
   savedRuns: [],
   mapRuns: [],
   showMapStats: false,
   showControls: false,
+  showSettings: false,
+  appSettings: initialAppSettings,
   tabPaused: false,
   confirmDialogOpen: false,
   cameraZoom: DEFAULT_CAMERA_ZOOM,
@@ -206,6 +227,41 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }),
   setShowMapStats: (showMapStats) => set({ showMapStats }),
   setShowControls: (showControls) => set({ showControls }),
+  setShowSettings: (showSettings) => set({ showSettings }),
+  updateAppSettings: (patch) =>
+    set((state) => {
+      const next: AppSettings = { ...state.appSettings, ...patch };
+      saveAppSettings(next);
+      sfx.muted = !next.soundEnabled;
+      sfx.masterVolume = next.masterVolume / 100;
+      gameEngine.refreshSnapshot();
+      return { appSettings: next };
+    }),
+  resetAppSettings: () => {
+    const next: AppSettings = { ...DEFAULT_APP_SETTINGS };
+    saveAppSettings(next);
+    sfx.muted = !next.soundEnabled;
+    sfx.masterVolume = next.masterVolume / 100;
+    gameEngine.refreshSnapshot();
+    set({ appSettings: next });
+  },
+  deleteAllAppData: async () => {
+    await clearAllAppDataFromDb();
+    clearAppSettingsStorage();
+    const nextSettings: AppSettings = { ...DEFAULT_APP_SETTINGS };
+    sfx.muted = !nextSettings.soundEnabled;
+    sfx.masterVolume = nextSettings.masterVolume / 100;
+    gameEngine.resetAllAccountData();
+    set({
+      savedRuns: [],
+      mapRuns: [],
+      appSettings: nextSettings,
+      showSettings: false,
+      showMapStats: false,
+      showControls: false,
+      tabPaused: false,
+    });
+  },
   setTabPaused: (tabPaused) => set({ tabPaused }),
   setConfirmDialogOpen: (confirmDialogOpen) => set({ confirmDialogOpen }),
   adjustCameraZoom: (steps) =>
@@ -242,7 +298,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   respawn: () => gameEngine.respawn(),
   continueEndless: () => gameEngine.continueEndless(),
-  toggleMute: () => gameEngine.toggleMute(),
+  toggleMute: () => {
+    gameEngine.toggleMute();
+    const soundEnabled = !sfx.muted;
+    set((state) => {
+      const next = { ...state.appSettings, soundEnabled };
+      saveAppSettings(next);
+      return { appSettings: next };
+    });
+  },
   returnToClassSelect: () => gameEngine.returnToClassSelect(),
   toggleDockCollapsed: () => gameEngine.toggleDockCollapsed(),
   setDockCollapsed: (collapsed) => gameEngine.setDockCollapsed(collapsed),

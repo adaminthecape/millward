@@ -24,6 +24,7 @@ interface ClassSelectProps {
   onImportSaves: (saves: RunSaveData[]) => number;
   onOpenMapStats: () => void;
   onOpenControls: () => void;
+  onOpenSettings: () => void;
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -52,6 +53,7 @@ export function ClassSelect({
   onImportSaves,
   onOpenMapStats,
   onOpenControls,
+  onOpenSettings,
 }: ClassSelectProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [transferFeedback, setTransferFeedback] = useState<{
@@ -510,6 +512,9 @@ export function ClassSelect({
             )}
             <button type="button" className="hud-small-btn" onClick={onOpenControls}>
               Controls (?)
+            </button>
+            <button type="button" className="hud-small-btn accent-btn" onClick={onOpenSettings}>
+              Settings
             </button>
             {mapRunsCount > 0 && (
               <button type="button" className="hud-small-btn" onClick={onOpenMapStats}>

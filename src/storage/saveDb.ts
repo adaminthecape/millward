@@ -291,6 +291,31 @@ export async function clearMapRunsFromDb(): Promise<void> {
   }
 }
 
+export async function clearAllAppDataFromDb(): Promise<void> {
+  try {
+    const db = await openDb();
+    const storeNames = [
+      LEGACY_SAVES_STORE,
+      SAVE_SLOTS_STORE,
+      MAP_RUNS_STORE,
+      STASH_STORE,
+    ].filter((name) => db.objectStoreNames.contains(name));
+    if (storeNames.length > 0) {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(storeNames, 'readwrite');
+        for (const name of storeNames) {
+          tx.objectStore(name).clear();
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to clear all data.'));
+      });
+    }
+    db.close();
+  } catch {
+    // Ignore
+  }
+}
+
 export async function saveGlobalStashToDb(data: GlobalStashData): Promise<void> {
   try {
     const db = await openDb();

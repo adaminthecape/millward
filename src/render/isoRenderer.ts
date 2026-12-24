@@ -7,6 +7,7 @@ import {
 import { CLASS_BY_ID } from '../sim/data/classes';
 import { OVERWORLD_BIOMES } from '../sim/data/biomes';
 import { getRegionForMapIndex, type RegionPalette } from '../sim/data/regions';
+import { DEFAULT_APP_SETTINGS, type AppSettings, type ResolutionScaleSetting } from '../storage/appSettings';
 import type { GameEngine } from '../sim/gameEngine';
 import { CURRENCY_BY_ID } from '../sim/items/itemData';
 import { BOSS_FRAGMENTS } from '../sim/items/waystones';
@@ -154,6 +155,8 @@ export class IsoRenderer {
   private elapsed = 0;
   private initialized = false;
   private destroyed = false;
+  private graphicsSettings: AppSettings = { ...DEFAULT_APP_SETTINGS };
+  private appliedResolutionScale: ResolutionScaleSetting = DEFAULT_APP_SETTINGS.resolutionScale;
 
   constructor() {
     this.app = new Application();
@@ -188,12 +191,35 @@ export class IsoRenderer {
     }
   }
 
+  private getTargetResolution(scale: ResolutionScaleSetting): number {
+    if (scale === '0.75x') return 0.75;
+    if (scale === '1x') return 1;
+    return Math.min(window.devicePixelRatio || 1, 2);
+  }
+
+  applySettings(settings: AppSettings): void {
+    this.graphicsSettings = settings;
+    this.ambientLightLayer.visible = settings.ambientLighting;
+    if (!settings.ambientParticles) {
+      this.ambientMotesGraphics.clear();
+    }
+    if (this.initialized && !this.destroyed && settings.resolutionScale !== this.appliedResolutionScale) {
+      this.appliedResolutionScale = settings.resolutionScale;
+      const nextRes = this.getTargetResolution(settings.resolutionScale);
+      if (this.app.renderer.resolution !== nextRes) {
+        this.app.renderer.resolution = nextRes;
+        this.app.resize();
+      }
+    }
+  }
+
   async init(host: HTMLElement): Promise<HTMLCanvasElement | null> {
+    this.appliedResolutionScale = this.graphicsSettings.resolutionScale;
     await this.app.init({
       resizeTo: host,
       background: 0x0d1017,
       antialias: true,
-      resolution: Math.min(window.devicePixelRatio || 1, 2),
+      resolution: this.getTargetResolution(this.graphicsSettings.resolutionScale),
       autoDensity: true,
     });
 
@@ -1317,7 +1343,7 @@ export class IsoRenderer {
     this.cameraIso.x += (playerIso.x - this.cameraIso.x) * lerp;
     this.cameraIso.y += (playerIso.y - this.cameraIso.y) * lerp;
 
-    const shakeMag = engine.screenShake * 10;
+    const shakeMag = this.graphicsSettings.screenShake ? engine.screenShake * 10 : 0;
     const shakeX = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
     const shakeY = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
 
@@ -1911,12 +1937,16 @@ export class IsoRenderer {
         .stroke({ color: proj.color, width: 2 });
     }
 
-    for (const part of engine.particles) {
-      const pIso = tileToIso(part.pos.x, part.pos.y);
-      const alpha = Math.max(0, 1 - part.age / part.maxAge);
-      this.vfxGraphics
-        .circle(pIso.x, pIso.y - 6 - part.z, part.size * alpha)
-        .fill({ color: part.color, alpha });
+    if (this.graphicsSettings.combatParticles !== 'off') {
+      const step = this.graphicsSettings.combatParticles === 'reduced' ? 2 : 1;
+      for (let i = 0; i < engine.particles.length; i += step) {
+        const part = engine.particles[i];
+        const pIso = tileToIso(part.pos.x, part.pos.y);
+        const alpha = Math.max(0, 1 - part.age / part.maxAge);
+        this.vfxGraphics
+          .circle(pIso.x, pIso.y - 6 - part.z, part.size * alpha)
+          .fill({ color: part.color, alpha });
+      }
     }
 
     // Ground loot beams & PoE-style rarity labels
@@ -2015,28 +2045,30 @@ export class IsoRenderer {
 
     // Floating Damage Numbers
     const activeTextIds = new Set<number>();
-    for (const ft of engine.floatingTexts) {
-      activeTextIds.add(ft.id);
-      let txt = this.textNodes.get(ft.id);
-      if (!txt) {
-        txt = new Text({
-          text: ft.text,
-          style: {
-            fontFamily: 'Inter, system-ui, sans-serif',
-            fontSize: Math.round(15 * ft.scale),
-            fontWeight: '800',
-            fill: ft.color,
-            stroke: { color: 0x090d16, width: 3 },
-          },
-        });
-        txt.anchor.set(0.5);
-        this.textLayer.addChild(txt);
-        this.textNodes.set(ft.id, txt);
+    if (this.graphicsSettings.floatingDamageNumbers) {
+      for (const ft of engine.floatingTexts) {
+        activeTextIds.add(ft.id);
+        let txt = this.textNodes.get(ft.id);
+        if (!txt) {
+          txt = new Text({
+            text: ft.text,
+            style: {
+              fontFamily: 'Inter, system-ui, sans-serif',
+              fontSize: Math.round(15 * ft.scale),
+              fontWeight: '800',
+              fill: ft.color,
+              stroke: { color: 0x090d16, width: 3 },
+            },
+          });
+          txt.anchor.set(0.5);
+          this.textLayer.addChild(txt);
+          this.textNodes.set(ft.id, txt);
+        }
+        const fIso = tileToIso(ft.pos.x, ft.pos.y);
+        const progress = ft.age / ft.maxAge;
+        txt.position.set(fIso.x, fIso.y - 38 - progress * 28);
+        txt.alpha = progress > 0.65 ? Math.max(0, 1 - (progress - 0.65) / 0.35) : 1;
       }
-      const fIso = tileToIso(ft.pos.x, ft.pos.y);
-      const progress = ft.age / ft.maxAge;
-      txt.position.set(fIso.x, fIso.y - 38 - progress * 28);
-      txt.alpha = progress > 0.65 ? Math.max(0, 1 - (progress - 0.65) / 0.35) : 1;
     }
 
     for (const [id, txt] of this.textNodes) {
@@ -2048,7 +2080,11 @@ export class IsoRenderer {
     }
 
     // Screen-space biome ambient particles (embers, marsh spores, sunlit pollen, ruin dust)
-    this.renderAmbientMotes(dt, screenW, screenH);
+    if (this.graphicsSettings.ambientParticles) {
+      this.renderAmbientMotes(dt, screenW, screenH);
+    } else {
+      this.ambientMotesGraphics.clear();
+    }
   }
 
   private renderAmbientMotes(dt: number, screenW: number, screenH: number): void {
@@ -2234,12 +2270,14 @@ export class IsoRenderer {
       g.circle(-10.5, -8.5, 1.8).fill(isOrnate ? 0xef4444 : 0x1c140d);
 
       // Subtle rising golden sparkles on unopened chests
-      for (let i = 0; i < 2; i++) {
-        const phase = (this.elapsed * 0.9 + chest.id * 0.7 + i * 0.5) % 1;
-        const sx = (i === 0 ? -9 : 8) + Math.sin(this.elapsed * 2.5 + i * 3) * 3;
-        const sy = -22 - phase * 24;
-        const sa = Math.sin(phase * Math.PI) * (isHovered ? 0.95 : 0.75);
-        g.circle(sx, sy, isOrnate ? 2.2 : 1.7).fill({ color: 0xfef08a, alpha: sa });
+      if (this.graphicsSettings.combatParticles === 'full') {
+        for (let i = 0; i < 2; i++) {
+          const phase = (this.elapsed * 0.9 + chest.id * 0.7 + i * 0.5) % 1;
+          const sx = (i === 0 ? -9 : 8) + Math.sin(this.elapsed * 2.5 + i * 3) * 3;
+          const sy = -22 - phase * 24;
+          const sa = Math.sin(phase * Math.PI) * (isHovered ? 0.95 : 0.75);
+          g.circle(sx, sy, isOrnate ? 2.2 : 1.7).fill({ color: 0xfef08a, alpha: sa });
+        }
       }
     }
   }

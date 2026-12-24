@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CurrencyId, EquipSlot, MasteryId, OverworldZoneId, QuestId, UiSnapshot } from '../sim/types';
 import { MasteryModal } from './MasteryModal';
 import { NoticeBoardModal } from './NoticeBoardModal';
@@ -17,6 +17,7 @@ interface GameHudProps {
   snapshot: UiSnapshot;
   mapRunsCount: number;
   cameraZoom: number;
+  showControlHints: boolean;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetZoom: () => void;
@@ -25,6 +26,7 @@ interface GameHudProps {
   onToggleMute: () => void;
   onOpenMapStats: () => void;
   onOpenControls: () => void;
+  onOpenSettings: () => void;
   onChangeClass: () => void;
   onToggleDockCollapsed: () => void;
   onSetDockCollapsed: (collapsed: boolean) => void;
@@ -73,6 +75,7 @@ export function GameHud({
   snapshot,
   mapRunsCount,
   cameraZoom,
+  showControlHints,
   onZoomIn,
   onZoomOut,
   onResetZoom,
@@ -81,6 +84,7 @@ export function GameHud({
   onToggleMute,
   onOpenMapStats,
   onOpenControls,
+  onOpenSettings,
   onChangeClass,
   onToggleDockCollapsed,
   onSetDockCollapsed,
@@ -130,6 +134,28 @@ export function GameHud({
 
   const [dismissedToastSeq, setDismissedToastSeq] = useState<number | null>(null);
   const [dismissedRegionSeq, setDismissedRegionSeq] = useState<number | null>(null);
+  const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
+  const optionsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!optionsMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (optionsMenuRef.current && !optionsMenuRef.current.contains(e.target as Node)) {
+        setOptionsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        setOptionsMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [optionsMenuOpen]);
   const activeToast =
     snapshot.craftFeedback && snapshot.craftFeedback.seq !== dismissedToastSeq
       ? snapshot.craftFeedback
@@ -247,18 +273,6 @@ export function GameHud({
           </button>
           <button type="button" className="hud-small-btn" onClick={onToggleDockCollapsed}>
             {snapshot.dockCollapsed ? 'Show Dock' : 'Hide Dock'} ({isGamepad ? 'Menu' : 'I'})
-          </button>
-          <button type="button" className="hud-small-btn" onClick={onOpenMapStats}>
-            Map Log ({mapRunsCount})
-          </button>
-          <button type="button" className="hud-small-btn" onClick={onToggleMute}>
-            {snapshot.sfxMuted ? 'SFX: Off' : 'SFX: On'}
-          </button>
-          <button type="button" className="hud-small-btn" onClick={onOpenControls}>
-            Controls (?)
-          </button>
-          <button type="button" className="hud-small-btn" onClick={onChangeClass}>
-            Characters
           </button>
         </div>
 
@@ -565,6 +579,115 @@ export function GameHud({
             Gather Lv.{snapshot.gatheringLevel} · Ore {snapshot.supplies.oreShards}/4
           </div>
         </div>
+
+        {/* Collapsible Quick Options Menu (to the right of the HP + Supplies stack) */}
+        <div className="hud-bottom-menu-wrap" ref={optionsMenuRef}>
+          {optionsMenuOpen && (
+            <div
+              className="hud-bottom-menu-popover ornate-panel"
+              role="menu"
+              aria-label="Game Options Menu"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                className="hud-bottom-menu-item accent"
+                onClick={() => {
+                  setOptionsMenuOpen(false);
+                  onOpenSettings();
+                }}
+              >
+                <span>Settings</span>
+                <span className="menu-item-meta">App</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="hud-bottom-menu-item"
+                onClick={() => {
+                  setOptionsMenuOpen(false);
+                  onOpenControls();
+                }}
+              >
+                <span>Controls</span>
+                <span className="menu-item-meta">?</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="hud-bottom-menu-item"
+                onClick={() => {
+                  setOptionsMenuOpen(false);
+                  onToggleWorldMap();
+                }}
+              >
+                <span>World Map</span>
+                <span className="menu-item-meta">M</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="hud-bottom-menu-item"
+                onClick={() => {
+                  setOptionsMenuOpen(false);
+                  onOpenMapStats();
+                }}
+              >
+                <span>Map Log</span>
+                <span className="menu-item-meta">{mapRunsCount}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="hud-bottom-menu-item"
+                onClick={onToggleMute}
+              >
+                <span>Sound Effects</span>
+                <span className={`menu-item-meta ${snapshot.sfxMuted ? 'muted' : 'on'}`}>
+                  {snapshot.sfxMuted ? 'Off' : 'On'}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="hud-bottom-menu-item"
+                onClick={() => {
+                  setOptionsMenuOpen(false);
+                  onToggleDockCollapsed();
+                }}
+              >
+                <span>{snapshot.dockCollapsed ? 'Show Gear Dock' : 'Hide Gear Dock'}</span>
+                <span className="menu-item-meta">{isGamepad ? 'Menu' : 'I'}</span>
+              </button>
+              <div className="hud-bottom-menu-divider" />
+              <button
+                type="button"
+                role="menuitem"
+                className="hud-bottom-menu-item"
+                onClick={() => {
+                  setOptionsMenuOpen(false);
+                  onChangeClass();
+                }}
+              >
+                <span>Characters / Title</span>
+                <span className="menu-item-meta">Exit</span>
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className={`hud-bottom-menu-btn ornate-panel ${optionsMenuOpen ? 'open' : ''}`}
+            aria-expanded={optionsMenuOpen}
+            aria-haspopup="menu"
+            onClick={() => setOptionsMenuOpen((prev) => !prev)}
+            title="Game Options, Settings, Controls & Log"
+          >
+            <span className="menu-btn-gear">⚙</span>
+            <span>Options</span>
+            <span className="menu-btn-caret">{optionsMenuOpen ? '▾' : '▴'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Bottom-Center Ornate Skill Bar */}
@@ -596,19 +719,21 @@ export function GameHud({
           })}
         </div>
 
-        <div className="hud-move-tip">
-          {isGamepad ? (
-            <>
-              <kbd>LS</kbd> Move · <kbd>X/Y/RB</kbd> Skills · <kbd>B</kbd> Dash ·{' '}
-              <kbd>A</kbd> Loot · <kbd>Menu</kbd> Gear
-            </>
-          ) : (
-            <>
-              <kbd>LMB</kbd> Move · <kbd>Q/W/E</kbd> Skills · <kbd>Space</kbd> Dash ·{' '}
-              <kbd>F</kbd> Loot · <kbd>I</kbd> Gear
-            </>
-          )}
-        </div>
+        {showControlHints && (
+          <div className="hud-move-tip">
+            {isGamepad ? (
+              <>
+                <kbd>LS</kbd> Move · <kbd>X/Y/RB</kbd> Skills · <kbd>B</kbd> Dash ·{' '}
+                <kbd>A</kbd> Loot · <kbd>Menu</kbd> Gear
+              </>
+            ) : (
+              <>
+                <kbd>LMB</kbd> Move · <kbd>Q/W/E</kbd> Skills · <kbd>Space</kbd> Dash ·{' '}
+                <kbd>F</kbd> Loot · <kbd>I</kbd> Gear
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Bottom-Right OSRS-Style Tabbed Backpack, Worn Gear & Currency Dock */}
