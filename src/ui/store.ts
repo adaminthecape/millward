@@ -190,6 +190,7 @@ sfx.muted = !initialAppSettings.soundEnabled;
 sfx.masterVolume = initialAppSettings.masterVolume / 100;
 gameEngine.setGlobalDropRate(initialAppSettings.globalDropRate);
 gameEngine.setCurrencyDropRate(initialAppSettings.currencyDropRate);
+gameEngine.setDifficultyMult(initialAppSettings.difficultyMult);
 
 export const useGameStore = create<GameStore>((set, get) => ({
   snapshot: gameEngine.getSnapshot(),
@@ -251,6 +252,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sfx.masterVolume = next.masterVolume / 100;
       gameEngine.setGlobalDropRate(next.globalDropRate);
       gameEngine.setCurrencyDropRate(next.currencyDropRate);
+      gameEngine.setDifficultyMult(next.difficultyMult);
       gameEngine.refreshSnapshot();
       return { appSettings: next };
     }),
@@ -261,6 +263,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.masterVolume = next.masterVolume / 100;
     gameEngine.setGlobalDropRate(next.globalDropRate);
     gameEngine.setCurrencyDropRate(next.currencyDropRate);
+    gameEngine.setDifficultyMult(next.difficultyMult);
     gameEngine.refreshSnapshot();
     set({ appSettings: next });
   },
@@ -272,6 +275,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     sfx.masterVolume = nextSettings.masterVolume / 100;
     gameEngine.setGlobalDropRate(nextSettings.globalDropRate);
     gameEngine.setCurrencyDropRate(nextSettings.currencyDropRate);
+    gameEngine.setDifficultyMult(nextSettings.difficultyMult);
     gameEngine.resetAllAccountData();
     set({
       savedRuns: [],

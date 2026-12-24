@@ -1,4 +1,5 @@
 import { getRegionForMapIndex } from '../data/regions';
+import { computeDifficultyScaling } from './difficultyTuning';
 import type {
   ChestState,
   EnemyArchetype,
@@ -186,7 +187,10 @@ export function createEnemy(
  * - NW Exit sector spawns a Rare Portal Guardian.
  * - Main path & loop sectors spend a scaling Threat Budget on mixed tiers.
  */
-export function spawnMapEncounters(map: WorldMap): {
+export function spawnMapEncounters(
+  map: WorldMap,
+  userDifficultyMult = 1.0,
+): {
   enemies: EnemyState[];
   chests: ChestState[];
 } {
@@ -202,16 +206,17 @@ export function spawnMapEncounters(map: WorldMap): {
 
   // Pinnacle Encounter: The Ashen Sovereign + 2 Honor Guards in the Crucible
   if (map.mode === 'pinnacle') {
+    const diff = computeDifficultyScaling(userDifficultyMult);
     const center = { x: map.width / 2, y: map.height / 2 };
     const sovereign = createEnemy('boss', 'boss', center, ['nova', 'barrage', 'swift']);
     sovereign.name = 'The Ashen Sovereign';
     const depth = Math.max(7, map.mapIndex - 1);
-    const hpScale = Math.pow(1.16, depth) * 2.2;
-    const dmgScale = Math.pow(1.075, depth) * 1.45;
+    const hpScale = Math.pow(1.16, depth) * 2.2 * diff.hpMult;
+    const dmgScale = Math.pow(1.075, depth) * 1.45 * diff.dmgMult;
     sovereign.maxHp = Math.round(sovereign.maxHp * hpScale);
     sovereign.hp = sovereign.maxHp;
     sovereign.damage = Math.round(sovereign.damage * dmgScale);
-    sovereign.damageReduction = 0.28;
+    sovereign.damageReduction = Math.min(0.58, 0.28 + diff.extraDr);
     sovereign.aggroRange = 11.5;
     enemies.push(sovereign);
 
@@ -223,10 +228,10 @@ export function spawnMapEncounters(map: WorldMap): {
       const gPos = { x: center.x + ox, y: center.y + oy };
       const guard = createEnemy('brute', 'rare', gPos, ['nova', 'juggernaut']);
       guard.name = 'Sovereign Oathguard';
-      guard.maxHp = Math.round(guard.maxHp * Math.pow(1.16, depth) * 1.35);
+      guard.maxHp = Math.round(guard.maxHp * Math.pow(1.16, depth) * 1.35 * diff.hpMult);
       guard.hp = guard.maxHp;
-      guard.damage = Math.round(guard.damage * Math.pow(1.075, depth) * 1.15);
-      guard.damageReduction = 0.18;
+      guard.damage = Math.round(guard.damage * Math.pow(1.075, depth) * 1.15 * diff.dmgMult);
+      guard.damageReduction = Math.min(0.58, 0.18 + diff.extraDr);
       enemies.push(guard);
     }
 
@@ -253,10 +258,12 @@ export function spawnMapEncounters(map: WorldMap): {
   const depth = Math.max(0, (map.mode === 'descent' ? (map.descentDepth ?? map.mapIndex) : map.mapIndex) - 1);
   const mod = map.modSummary;
   const modeScaling = getModeScaling(map, depth);
+  const waystoneTier = map.mode === 'waystone' ? (map.waystoneTier ?? map.mapIndex) : undefined;
+  const diff = computeDifficultyScaling(userDifficultyMult, waystoneTier);
 
-  const hpScale = modeScaling.hpScale * mod.enemyHpMult;
-  const dmgScale = modeScaling.dmgScale * mod.enemyDamageMult;
-  const totalDr = Math.min(0.55, modeScaling.baseDr + mod.enemyDamageReduction);
+  const hpScale = modeScaling.hpScale * mod.enemyHpMult * diff.hpMult;
+  const dmgScale = modeScaling.dmgScale * mod.enemyDamageMult * diff.dmgMult;
+  const totalDr = Math.min(0.55, modeScaling.baseDr + mod.enemyDamageReduction + diff.extraDr);
   const packMult = 1 + mod.packSizeBonus / 100;
 
   // Helper to roll extra modifiers for Rare elites at deeper floors
@@ -531,10 +538,12 @@ export function spawnOverworldCamp(
   map: WorldMap,
   camp: OverworldCampDef,
   existingEnemies: EnemyState[],
+  userDifficultyMult = 1.0,
 ): EnemyState[] {
   const spawned: EnemyState[] = [];
   const all = [...existingEnemies];
-  const tierScale = 1 + (camp.difficultyTier - 1) * 0.25;
+  const diff = computeDifficultyScaling(userDifficultyMult);
+  const tierScale = (1 + (camp.difficultyTier - 1) * 0.25) * diff.hpMult;
 
   const campThemes: EnemyArchetype[][] =
     camp.difficultyTier >= 2
@@ -576,7 +585,7 @@ export function spawnOverworldCamp(
     }
     enemy.maxHp = Math.round(enemy.maxHp * tierScale);
     enemy.hp = enemy.maxHp;
-    enemy.damage = Math.round(enemy.damage * (1 + (camp.difficultyTier - 1) * 0.16));
+    enemy.damage = Math.round(enemy.damage * (1 + (camp.difficultyTier - 1) * 0.16) * diff.dmgMult);
     enemy.campId = camp.id;
     spawned.push(enemy);
     all.push(enemy);

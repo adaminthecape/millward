@@ -16,6 +16,7 @@ import { MASTERY_BY_ID } from './data/masteries';
 import { getRegionForMapIndex } from './data/regions';
 import { QUEST_BY_ID } from './quests/quests';
 import { updateEnemies } from './entities/enemyAi';
+import { computeDifficultyScaling } from './entities/difficultyTuning';
 import { createEnemy, spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
 import { spawnOverworldWildlife, updateWildlife } from './entities/wildlife';
 import { applyCurrencyToItem } from './items/crafting';
@@ -259,6 +260,7 @@ export class GameEngine {
   private activeSaveId: string | null = null;
   private globalDropRateMult = 1.0;
   private currencyDropRateMult = 1.0;
+  private difficultyMult = 1.0;
   private activeCharacterName = '';
   private activeSaveCreatedAt = 0;
   private onSaveUpdated: ((save: RunSaveData) => void) | null = null;
@@ -708,7 +710,7 @@ export class GameEngine {
 
     this.enemies = [];
     for (const camp of this.map.overworldCamps ?? []) {
-      this.enemies.push(...spawnOverworldCamp(this.map, camp, this.enemies));
+      this.enemies.push(...spawnOverworldCamp(this.map, camp, this.enemies, this.difficultyMult));
     }
     this.chests = (this.map.overworldCaches ?? []).map((c) => ({
       id: this.allocateId(),
@@ -757,7 +759,7 @@ export class GameEngine {
     this.player = this.createPlayer(this.selectedClassId, this.player.level, this.player.xp);
     this.recomputePlayerStats(true);
 
-    const encounters = spawnMapEncounters(this.map);
+    const encounters = spawnMapEncounters(this.map, this.difficultyMult);
     this.enemies = encounters.enemies;
     this.chests = encounters.chests;
     this.initMapPois();
@@ -2674,6 +2676,11 @@ export class GameEngine {
     this.currencyDropRateMult = clamped;
   }
 
+  setDifficultyMult(mult: number): void {
+    const clamped = Math.max(0.25, Math.min(4, Math.round(mult * 4) / 4));
+    this.difficultyMult = clamped;
+  }
+
   private getEffectiveDropRateMult(): number {
     return this.globalDropRateMult * HIDDEN_GLOBAL_DROPRATE_TUNING;
   }
@@ -3067,7 +3074,7 @@ export class GameEngine {
           this.player.pos.y - camp.pos.y,
         );
         if (dist >= 7.0) {
-          const fresh = spawnOverworldCamp(this.map, camp, this.enemies);
+          const fresh = spawnOverworldCamp(this.map, camp, this.enemies, this.difficultyMult);
           this.enemies.push(...fresh);
           this.enemiesTotal = this.enemies.length;
           this.campRespawnTimers.delete(camp.id);
@@ -3442,8 +3449,11 @@ export class GameEngine {
 
   private spawnObeliskWave(obelisk: ObeliskState, wave: 1 | 2): void {
     const depth = Math.max(0, this.map.mapIndex - 1);
-    const hpScale = Math.pow(1.14, depth);
-    const dmgScale = Math.pow(1.07, depth);
+    const waystoneTier =
+      this.map.mode === 'waystone' ? (this.map.waystoneTier ?? this.map.mapIndex) : undefined;
+    const diff = computeDifficultyScaling(this.difficultyMult, waystoneTier);
+    const hpScale = Math.pow(1.14, depth) * diff.hpMult;
+    const dmgScale = Math.pow(1.07, depth) * diff.dmgMult;
     const pool: EnemyArchetype[] =
       this.map.regionIndex === 2
         ? ['hound', 'cultist', 'brute']

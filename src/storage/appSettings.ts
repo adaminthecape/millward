@@ -21,6 +21,7 @@ export interface AppSettings {
   showControlHints: boolean;
   globalDropRate: number; // 0.25 .. 4.00 in 0.25 steps
   currencyDropRate: number; // 0.25 .. 4.00 in 0.25 steps
+  difficultyMult: number; // 0.25 .. 4.00 in 0.25 steps
 }
 
 const SETTINGS_STORAGE_KEY = 'millward-app-settings-v1';
@@ -39,6 +40,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   showControlHints: true,
   globalDropRate: 1,
   currencyDropRate: 1,
+  difficultyMult: 1,
 };
 
 export const LOW_SPEC_GRAPHICS_PRESET: Partial<AppSettings> = {
@@ -112,6 +114,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
         : DEFAULT_APP_SETTINGS.showControlHints,
     globalDropRate: sanitizeDropRate(r.globalDropRate, DEFAULT_APP_SETTINGS.globalDropRate),
     currencyDropRate: sanitizeDropRate(r.currencyDropRate, DEFAULT_APP_SETTINGS.currencyDropRate),
+    difficultyMult: sanitizeDropRate(r.difficultyMult, DEFAULT_APP_SETTINGS.difficultyMult),
   };
 }
 

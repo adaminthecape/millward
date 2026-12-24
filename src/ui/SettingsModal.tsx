@@ -417,6 +417,39 @@ export function SettingsModal({
                   )}
                 </div>
               </div>
+
+              <div className="setting-row">
+                <div className="setting-info">
+                  <strong>Monster Difficulty ({settings.difficultyMult.toFixed(2)}×)</strong>
+                  <span>
+                    Scale monster HP &amp; toughness (0.25× to 4.00×) with gentle damage scaling.
+                    Applies to newly spawned areas.
+                  </span>
+                </div>
+                <div className="setting-slider-wrap">
+                  <input
+                    type="range"
+                    min={0.25}
+                    max={4}
+                    step={0.25}
+                    value={settings.difficultyMult}
+                    onChange={(e) =>
+                      onUpdateSettings({ difficultyMult: Number(e.target.value) })
+                    }
+                    className="settings-slider"
+                    aria-label="Monster Difficulty"
+                  />
+                  {settings.difficultyMult !== 1 && (
+                    <button
+                      type="button"
+                      className="hud-small-btn"
+                      onClick={() => onUpdateSettings({ difficultyMult: 1 })}
+                    >
+                      1.00×
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
