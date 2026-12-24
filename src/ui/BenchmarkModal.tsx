@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { IsoRenderer } from '../render/isoRenderer';
+import type { IsoRenderer } from '../render/isoRenderer';
 import { GameEngine } from '../sim/gameEngine';
 import type { InputIntent } from '../sim/types';
 import {
@@ -35,6 +35,7 @@ interface LiveStats {
 interface BenchmarkSummary {
   avgFps: number;
   low1Fps: number;
+  estMaxFps: number;
   avgFrameMs: number;
   p95FrameMs: number;
   avgSimMs: number;
@@ -65,12 +66,16 @@ function formatSettingsLabel(s: AppSettings): string {
 
 interface BenchmarkModalProps {
   initialSettings: AppSettings;
+  renderer: IsoRenderer | null;
+  onActiveChange?: (active: boolean) => void;
   onApplySettings: (patch: Partial<AppSettings>) => void;
   onClose: () => void;
 }
 
 export function BenchmarkModal({
   initialSettings,
+  renderer,
+  onActiveChange,
   onApplySettings,
   onClose,
 }: BenchmarkModalProps) {
@@ -92,7 +97,7 @@ export function BenchmarkModal({
   const [history, setHistory] = useState<BenchmarkRunRecord[]>(() => [...benchmarkHistory]);
   const [baselineId, setBaselineId] = useState<number | null>(() => benchmarkHistory[0]?.id ?? null);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -106,13 +111,17 @@ export function BenchmarkModal({
   }, [onClose]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const host = hostRef.current;
+    if (!host || !renderer) return;
 
     let cancelled = false;
     let rafId = 0;
 
-    const renderer = new IsoRenderer();
+    onActiveChange?.(true);
+    renderer.attachToHost(host);
+    renderer.applySettings({ ...benchSettings, soundEnabled: false });
+    renderer.forceRebuildMap();
+
     const engine = new GameEngine();
     engine.setupBenchmarkScene();
 
@@ -122,172 +131,166 @@ export function BenchmarkModal({
     const startHeapMb = readJsHeapMb();
     let peakHeapMb = startHeapMb;
 
-    const startBenchmarkLoop = async () => {
-      await renderer.init(canvas);
-      if (cancelled) {
-        renderer.destroy();
+    let lastTs = performance.now();
+    let elapsed = 0;
+    let uiEmitAccum = 0;
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      const rawDtMs = now - lastTs;
+      lastTs = now;
+      const clampedDt = Math.min(0.05, Math.max(0.001, rawDtMs / 1000));
+      elapsed += clampedDt;
+
+      // Scripted combat & traversal intent
+      engine.player.hp = engine.player.maxHp;
+      let nearest = engine.enemies[0] ?? null;
+      let bestDist = Infinity;
+      for (const e of engine.enemies) {
+        const d = Math.hypot(e.pos.x - engine.player.pos.x, e.pos.y - engine.player.pos.y);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = e;
+        }
+      }
+      const orbitAngle = elapsed * 1.15;
+      const moveVec = nearest && bestDist > 5.5
+        ? {
+            x: (nearest.pos.x - engine.player.pos.x) / Math.max(0.01, bestDist),
+            y: (nearest.pos.y - engine.player.pos.y) / Math.max(0.01, bestDist),
+          }
+        : { x: Math.cos(orbitAngle), y: Math.sin(orbitAngle) };
+
+      const aimTarget = nearest ? nearest.pos : { x: engine.player.pos.x + 3, y: engine.player.pos.y };
+      const intent: InputIntent = {
+        mode: 'keyboard',
+        gamepadConnected: false,
+        gamepadName: null,
+        moveVector: moveVec,
+        clickMoveWorldPos: null,
+        clickMoveJustPressed: false,
+        aimStickVector: null,
+        mouseWorldPos: aimTarget,
+        standStill: false,
+        skillsPressed: {
+          primary: true,
+          secondary: Math.floor(elapsed * 2) % 3 === 0,
+          heavy: Math.floor(elapsed) % 2 === 1,
+          dash: Math.floor(elapsed * 1.5) % 4 === 2,
+        },
+        interactPressed: false,
+        interactHeld: false,
+        portalEnterPressed: false,
+        returnToSanctuaryPressed: false,
+        toggleInventoryPressed: false,
+        toggleMinimapPressed: false,
+        toggleOptionsMenuPressed: false,
+        zoomDelta: 0,
+        zoomReset: false,
+      };
+
+      const tSim0 = performance.now();
+      engine.step(clampedDt, intent);
+      const simMs = performance.now() - tSim0;
+
+      const tRen0 = performance.now();
+      renderer.render(engine, clampedDt);
+      renderer.renderFrameNow();
+      const renderCpuMs = performance.now() - tRen0;
+
+      if (rawDtMs > 0 && rawDtMs < 250) {
+        frameTimes.push(rawDtMs);
+        simTimes.push(simMs);
+        renderCpuTimes.push(renderCpuMs);
+      }
+
+      const curHeap = readJsHeapMb();
+      if (curHeap !== null && (peakHeapMb === null || curHeap > peakHeapMb)) {
+        peakHeapMb = curHeap;
+      }
+
+      uiEmitAccum += clampedDt;
+      if (uiEmitAccum >= 0.1 || elapsed >= BENCHMARK_DURATION_SEC) {
+        uiEmitAccum = 0;
+        const recent = frameTimes.slice(-12);
+        const avgRecentMs =
+          recent.length > 0 ? recent.reduce((a, b) => a + b, 0) / recent.length : rawDtMs;
+        const cpuMs = simMs + renderCpuMs;
+        setLive({
+          elapsed: Math.min(BENCHMARK_DURATION_SEC, elapsed),
+          fps: avgRecentMs > 0 ? Math.round(1000 / avgRecentMs) : 0,
+          frameMs: avgRecentMs,
+          simMs,
+          renderCpuMs,
+          cpuBudgetPct: (cpuMs / 16.667) * 100,
+          heapMb: curHeap,
+        });
+      }
+
+      if (elapsed >= BENCHMARK_DURATION_SEC) {
+        const n = Math.max(1, frameTimes.length);
+        const avgFrameMs = frameTimes.reduce((a, b) => a + b, 0) / n;
+        const avgSimMs = simTimes.reduce((a, b) => a + b, 0) / n;
+        const avgRenderCpuMs = renderCpuTimes.reduce((a, b) => a + b, 0) / n;
+        const sorted = [...frameTimes].sort((a, b) => a - b);
+        const p95FrameMs = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? avgFrameMs;
+        const p99FrameMs = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] ?? p95FrameMs;
+        const avgFps = avgFrameMs > 0 ? 1000 / avgFrameMs : 0;
+        const low1Fps = p99FrameMs > 0 ? 1000 / p99FrameMs : 0;
+        const cpuTotal = avgSimMs + avgRenderCpuMs;
+        const cpuBudgetPct = (cpuTotal / 16.667) * 100;
+
+        const bottleneck: BenchmarkSummary['bottleneck'] =
+          avgFps >= 55
+            ? 'Smooth (60+ FPS)'
+            : cpuTotal / Math.max(0.01, avgFrameMs) > 0.65
+              ? 'CPU-Bound (Sim / Draw Prep)'
+              : 'GPU / Fillrate-Bound';
+
+        const nextSummary: BenchmarkSummary = {
+          avgFps: Math.round(avgFps),
+          low1Fps: Math.round(low1Fps),
+          estMaxFps: Math.round(1000 / Math.max(0.05, cpuTotal)),
+          avgFrameMs,
+          p95FrameMs,
+          avgSimMs,
+          avgRenderCpuMs,
+          cpuBudgetPct,
+          heapPeakMb: peakHeapMb,
+          heapDeltaMb:
+            peakHeapMb !== null && startHeapMb !== null ? Math.max(0, peakHeapMb - startHeapMb) : null,
+          bottleneck,
+          frameCount: frameTimes.length,
+        };
+        const record: BenchmarkRunRecord = {
+          id: nextBenchRunId++,
+          label: formatSettingsLabel(benchSettings),
+          settings: { ...benchSettings },
+          summary: nextSummary,
+        };
+        benchmarkHistory.unshift(record);
+        if (benchmarkHistory.length > 8) benchmarkHistory.pop();
+        setHistory([...benchmarkHistory]);
+        setBaselineId((prev) => prev ?? record.id);
+        setSummary(nextSummary);
+        setPhase('done');
         return;
       }
-      renderer.applySettings({ ...benchSettings, soundEnabled: false });
-
-      let lastTs = performance.now();
-      let elapsed = 0;
-      let uiEmitAccum = 0;
-
-      const tick = (now: number) => {
-        if (cancelled) return;
-        const rawDtMs = now - lastTs;
-        lastTs = now;
-        const clampedDt = Math.min(0.05, Math.max(0.001, rawDtMs / 1000));
-        elapsed += clampedDt;
-
-        // Scripted combat & traversal intent
-        engine.player.hp = engine.player.maxHp;
-        let nearest = engine.enemies[0] ?? null;
-        let bestDist = Infinity;
-        for (const e of engine.enemies) {
-          const d = Math.hypot(e.pos.x - engine.player.pos.x, e.pos.y - engine.player.pos.y);
-          if (d < bestDist) {
-            bestDist = d;
-            nearest = e;
-          }
-        }
-        const orbitAngle = elapsed * 1.15;
-        const moveVec = nearest && bestDist > 5.5
-          ? {
-              x: (nearest.pos.x - engine.player.pos.x) / Math.max(0.01, bestDist),
-              y: (nearest.pos.y - engine.player.pos.y) / Math.max(0.01, bestDist),
-            }
-          : { x: Math.cos(orbitAngle), y: Math.sin(orbitAngle) };
-
-        const aimTarget = nearest ? nearest.pos : { x: engine.player.pos.x + 3, y: engine.player.pos.y };
-        const intent: InputIntent = {
-          mode: 'keyboard',
-          gamepadConnected: false,
-          gamepadName: null,
-          moveVector: moveVec,
-          clickMoveWorldPos: null,
-          clickMoveJustPressed: false,
-          aimStickVector: null,
-          mouseWorldPos: aimTarget,
-          standStill: false,
-          skillsPressed: {
-            primary: true,
-            secondary: Math.floor(elapsed * 2) % 3 === 0,
-            heavy: Math.floor(elapsed) % 2 === 1,
-            dash: Math.floor(elapsed * 1.5) % 4 === 2,
-          },
-          interactPressed: false,
-          interactHeld: false,
-          portalEnterPressed: false,
-          returnToSanctuaryPressed: false,
-          toggleInventoryPressed: false,
-          toggleMinimapPressed: false,
-          toggleOptionsMenuPressed: false,
-          zoomDelta: 0,
-          zoomReset: false,
-        };
-
-        const tSim0 = performance.now();
-        engine.step(clampedDt, intent);
-        const simMs = performance.now() - tSim0;
-
-        const tRen0 = performance.now();
-        renderer.render(engine, clampedDt);
-        const renderCpuMs = performance.now() - tRen0;
-
-        if (rawDtMs > 0 && rawDtMs < 250) {
-          frameTimes.push(rawDtMs);
-          simTimes.push(simMs);
-          renderCpuTimes.push(renderCpuMs);
-        }
-
-        const curHeap = readJsHeapMb();
-        if (curHeap !== null && (peakHeapMb === null || curHeap > peakHeapMb)) {
-          peakHeapMb = curHeap;
-        }
-
-        uiEmitAccum += clampedDt;
-        if (uiEmitAccum >= 0.1 || elapsed >= BENCHMARK_DURATION_SEC) {
-          uiEmitAccum = 0;
-          const recent = frameTimes.slice(-12);
-          const avgRecentMs =
-            recent.length > 0 ? recent.reduce((a, b) => a + b, 0) / recent.length : rawDtMs;
-          const cpuMs = simMs + renderCpuMs;
-          setLive({
-            elapsed: Math.min(BENCHMARK_DURATION_SEC, elapsed),
-            fps: avgRecentMs > 0 ? Math.round(1000 / avgRecentMs) : 0,
-            frameMs: avgRecentMs,
-            simMs,
-            renderCpuMs,
-            cpuBudgetPct: (cpuMs / 16.667) * 100,
-            heapMb: curHeap,
-          });
-        }
-
-        if (elapsed >= BENCHMARK_DURATION_SEC) {
-          const n = Math.max(1, frameTimes.length);
-          const avgFrameMs = frameTimes.reduce((a, b) => a + b, 0) / n;
-          const avgSimMs = simTimes.reduce((a, b) => a + b, 0) / n;
-          const avgRenderCpuMs = renderCpuTimes.reduce((a, b) => a + b, 0) / n;
-          const sorted = [...frameTimes].sort((a, b) => a - b);
-          const p95FrameMs = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? avgFrameMs;
-          const p99FrameMs = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] ?? p95FrameMs;
-          const avgFps = avgFrameMs > 0 ? 1000 / avgFrameMs : 0;
-          const low1Fps = p99FrameMs > 0 ? 1000 / p99FrameMs : 0;
-          const cpuTotal = avgSimMs + avgRenderCpuMs;
-          const cpuBudgetPct = (cpuTotal / 16.667) * 100;
-
-          const bottleneck: BenchmarkSummary['bottleneck'] =
-            avgFps >= 55
-              ? 'Smooth (60+ FPS)'
-              : cpuTotal / Math.max(0.01, avgFrameMs) > 0.65
-                ? 'CPU-Bound (Sim / Draw Prep)'
-                : 'GPU / Fillrate-Bound';
-
-          const nextSummary: BenchmarkSummary = {
-            avgFps: Math.round(avgFps),
-            low1Fps: Math.round(low1Fps),
-            avgFrameMs,
-            p95FrameMs,
-            avgSimMs,
-            avgRenderCpuMs,
-            cpuBudgetPct,
-            heapPeakMb: peakHeapMb,
-            heapDeltaMb:
-              peakHeapMb !== null && startHeapMb !== null ? Math.max(0, peakHeapMb - startHeapMb) : null,
-            bottleneck,
-            frameCount: frameTimes.length,
-          };
-          const record: BenchmarkRunRecord = {
-            id: nextBenchRunId++,
-            label: formatSettingsLabel(benchSettings),
-            settings: { ...benchSettings },
-            summary: nextSummary,
-          };
-          benchmarkHistory.unshift(record);
-          if (benchmarkHistory.length > 8) benchmarkHistory.pop();
-          setHistory([...benchmarkHistory]);
-          setBaselineId((prev) => prev ?? record.id);
-          setSummary(nextSummary);
-          setPhase('done');
-          return;
-        }
-
-        rafId = requestAnimationFrame(tick);
-      };
 
       rafId = requestAnimationFrame(tick);
     };
 
-    void startBenchmarkLoop();
+    rafId = requestAnimationFrame(tick);
 
     return () => {
       cancelled = true;
       if (rafId) cancelAnimationFrame(rafId);
-      renderer.destroy();
+      renderer.applySettings(initialSettings);
+      renderer.forceRebuildMap();
+      renderer.restoreMainHost();
+      onActiveChange?.(false);
     };
-  }, [runKey, benchSettings]);
+  }, [runKey, benchSettings, renderer, initialSettings, onActiveChange]);
 
   const restartWith = (patch: Partial<AppSettings>) => {
     setBenchSettings((prev) => ({ ...prev, ...patch }));
@@ -426,9 +429,10 @@ export function BenchmarkModal({
             background: '#090b10',
           }}
         >
-          <canvas
-            ref={canvasRef}
-            style={{ width: '100%', height: '100%', display: 'block' }}
+          <div
+            ref={hostRef}
+            className="canvas-host"
+            style={{ width: '100%', height: '100%', position: 'relative' }}
           />
 
           {/* Live HUD Readout */}
@@ -524,15 +528,15 @@ export function BenchmarkModal({
               }}
             >
               <div>
-                <div style={{ opacity: 0.7, fontSize: '11px' }}>Average / 1% Low FPS</div>
+                <div style={{ opacity: 0.7, fontSize: '11px' }}>Display / Est. Max FPS</div>
                 <strong>
-                  {summary.avgFps} / {summary.low1Fps} FPS
+                  {summary.avgFps} (1% Low {summary.low1Fps}) / ~{summary.estMaxFps}
                 </strong>
               </div>
               <div>
-                <div style={{ opacity: 0.7, fontSize: '11px' }}>Frame Time (Avg / P95)</div>
+                <div style={{ opacity: 0.7, fontSize: '11px' }}>Frame / CPU Work (Sim + Draw)</div>
                 <strong>
-                  {summary.avgFrameMs.toFixed(1)} / {summary.p95FrameMs.toFixed(1)} ms
+                  {summary.avgFrameMs.toFixed(1)} ms ({(summary.avgSimMs + summary.avgRenderCpuMs).toFixed(2)} ms CPU)
                 </strong>
               </div>
               <div>
@@ -609,8 +613,9 @@ export function BenchmarkModal({
                   <tr style={{ opacity: 0.7, borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
                     <th style={{ padding: '4px 6px' }}>Run</th>
                     <th style={{ padding: '4px 6px' }}>Settings</th>
-                    <th style={{ padding: '4px 6px' }}>Avg / 1% Low</th>
-                    <th style={{ padding: '4px 6px' }}>Frame ms</th>
+                    <th style={{ padding: '4px 6px' }}>Display FPS</th>
+                    <th style={{ padding: '4px 6px' }}>Est. Max</th>
+                    <th style={{ padding: '4px 6px' }}>CPU ms</th>
                     <th style={{ padding: '4px 6px' }}>CPU %</th>
                     <th style={{ padding: '4px 6px' }}>Heap</th>
                     <th style={{ padding: '4px 6px', textAlign: 'right' }}>Actions</th>
@@ -621,10 +626,13 @@ export function BenchmarkModal({
                     const isBase = baselineRun?.id === run.id;
                     const fpsDelta =
                       baselineRun && !isBase ? run.summary.avgFps - baselineRun.summary.avgFps : 0;
-                    const msDelta =
-                      baselineRun && !isBase
-                        ? run.summary.avgFrameMs - baselineRun.summary.avgFrameMs
-                        : 0;
+                    const cpuMs = run.summary.avgSimMs + run.summary.avgRenderCpuMs;
+                    const baseCpuMs = baselineRun
+                      ? baselineRun.summary.avgSimMs + baselineRun.summary.avgRenderCpuMs
+                      : cpuMs;
+                    const msDelta = baselineRun && !isBase ? cpuMs - baseCpuMs : 0;
+                    const estDelta =
+                      baselineRun && !isBase ? run.summary.estMaxFps - baselineRun.summary.estMaxFps : 0;
                     const cpuDelta =
                       baselineRun && !isBase
                         ? run.summary.cpuBudgetPct - baselineRun.summary.cpuBudgetPct
@@ -655,15 +663,28 @@ export function BenchmarkModal({
                           )}
                         </td>
                         <td style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}>
-                          {run.summary.avgFrameMs.toFixed(1)}
-                          {!isBase && baselineRun && Math.abs(msDelta) >= 0.1 && (
+                          ~{run.summary.estMaxFps}
+                          {!isBase && baselineRun && estDelta !== 0 && (
+                            <span
+                              style={{
+                                marginLeft: '5px',
+                                color: estDelta > 0 ? '#4ade80' : '#f87171',
+                              }}
+                            >
+                              ({estDelta > 0 ? `+${estDelta}` : estDelta})
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}>
+                          {cpuMs.toFixed(2)}
+                          {!isBase && baselineRun && Math.abs(msDelta) >= 0.05 && (
                             <span
                               style={{
                                 marginLeft: '5px',
                                 color: msDelta < 0 ? '#4ade80' : '#f87171',
                               }}
                             >
-                              ({msDelta > 0 ? `+${msDelta.toFixed(1)}` : msDelta.toFixed(1)})
+                              ({msDelta > 0 ? `+${msDelta.toFixed(2)}` : msDelta.toFixed(2)})
                             </span>
                           )}
                         </td>

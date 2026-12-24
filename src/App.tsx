@@ -22,6 +22,7 @@ import {
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<IsoRenderer | null>(null);
+  const benchmarkActiveRef = useRef(false);
   const [rendererError, setRendererError] = useState<string | null>(null);
   const snapshot = useGameStore((s) => s.snapshot);
   const savedRuns = useGameStore((s) => s.savedRuns);
@@ -301,8 +302,10 @@ export function App() {
           }
         }
 
-        renderer.setTargetZoom(useGameStore.getState().cameraZoom);
-        renderer.render(gameEngine, dt);
+        if (!benchmarkActiveRef.current) {
+          renderer.setTargetZoom(useGameStore.getState().cameraZoom);
+          renderer.render(gameEngine, dt);
+        }
         rafId = requestAnimationFrame(loop);
       };
 
@@ -562,6 +565,10 @@ export function App() {
       {showSettings && (
         <SettingsModal
           settings={appSettings}
+          renderer={rendererRef.current}
+          onBenchmarkActiveChange={(active) => {
+            benchmarkActiveRef.current = active;
+          }}
           isGamepad={snapshot.inputMode === 'gamepad'}
           savedRuns={savedRuns}
           mapRunsCount={mapRuns.length}

@@ -167,6 +167,7 @@ export class IsoRenderer {
   private elapsed = 0;
   private initialized = false;
   private destroyed = false;
+  private hostElement: HTMLElement | null = null;
   private graphicsSettings: AppSettings = { ...DEFAULT_APP_SETTINGS };
   private appliedResolutionScale: ResolutionScaleSetting = DEFAULT_APP_SETTINGS.resolutionScale;
 
@@ -230,6 +231,7 @@ export class IsoRenderer {
   }
 
   async init(host: HTMLElement): Promise<HTMLCanvasElement | null> {
+    this.hostElement = host;
     this.appliedResolutionScale = this.graphicsSettings.resolutionScale;
     await this.app.init({
       resizeTo: host,
@@ -273,6 +275,29 @@ export class IsoRenderer {
     this.app.stage.addChild(this.ambientMotesGraphics);
 
     return this.app.canvas;
+  }
+
+  attachToHost(nextHost: HTMLElement): void {
+    if (!this.initialized || this.destroyed) return;
+    nextHost.appendChild(this.app.canvas);
+    this.app.resizeTo = nextHost;
+    this.app.resize();
+  }
+
+  restoreMainHost(): void {
+    if (this.hostElement) {
+      this.attachToHost(this.hostElement);
+    }
+  }
+
+  forceRebuildMap(): void {
+    this.builtMapId = null;
+  }
+
+  renderFrameNow(): void {
+    if (this.initialized && !this.destroyed) {
+      this.app.render();
+    }
   }
 
   destroy(): void {

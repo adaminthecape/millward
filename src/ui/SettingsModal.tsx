@@ -23,11 +23,14 @@ import {
 } from '../storage/saveDb';
 import { ConfirmDialog } from './ConfirmDialog';
 import { BenchmarkModal } from './BenchmarkModal';
+import type { IsoRenderer } from '../render/isoRenderer';
 
 type SettingsTab = 'graphics' | 'audio' | 'gameplay' | 'account';
 
 interface SettingsModalProps {
   settings: AppSettings;
+  renderer: IsoRenderer | null;
+  onBenchmarkActiveChange?: (active: boolean) => void;
   isGamepad: boolean;
   savedRuns: RunSaveData[];
   mapRunsCount: number;
@@ -40,6 +43,8 @@ interface SettingsModalProps {
 
 export function SettingsModal({
   settings,
+  renderer,
+  onBenchmarkActiveChange,
   isGamepad,
   savedRuns,
   mapRunsCount,
@@ -682,6 +687,8 @@ export function SettingsModal({
       {showBenchmark && (
         <BenchmarkModal
           initialSettings={settings}
+          renderer={renderer}
+          onActiveChange={onBenchmarkActiveChange}
           onApplySettings={(patch) => {
             onUpdateSettings(patch);
             setFeedback('Benchmark graphics settings applied.');
