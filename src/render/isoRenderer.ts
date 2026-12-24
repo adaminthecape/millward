@@ -2659,7 +2659,13 @@ export class IsoRenderer {
     g.clear();
     const isActive = obelisk.status === 'active';
     const isDone = obelisk.status === 'completed';
-    const runeColor = isDone ? 0x94a3b8 : isActive ? 0xfb923c : 0xef4444;
+    const rarityColor =
+      obelisk.rarity === 'unique'
+        ? 0xf97316
+        : obelisk.rarity === 'rare'
+          ? 0xfacc15
+          : 0x60a5fa;
+    const runeColor = isDone ? 0x94a3b8 : isActive ? 0xef4444 : rarityColor;
     const pulse = 0.85 + Math.sin(this.elapsed * (isActive ? 8.5 : 3.2) + obelisk.id) * 0.18;
 
     g.ellipse(0, 4, 24, 12).fill({ color: 0x000000, alpha: 0.5 });

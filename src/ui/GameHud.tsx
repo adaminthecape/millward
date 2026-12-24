@@ -617,6 +617,12 @@ export function GameHud({
           snapshot.nearChest ||
           snapshot.nearPortal) &&
         (() => {
+          const isObeliskPrompt =
+            !snapshot.nearStation &&
+            !snapshot.nearNpc &&
+            !snapshot.nearDungeonEntrance &&
+            !snapshot.nearShrine &&
+            Boolean(snapshot.nearObelisk);
           const isPortalPrompt =
             !snapshot.nearStation &&
             !snapshot.nearNpc &&
@@ -641,9 +647,13 @@ export function GameHud({
                     : isGamepad
                       ? 'Hold A'
                       : 'G'
-                  : isGamepad
-                    ? 'A'
-                    : 'F'}
+                  : isObeliskPrompt
+                    ? isGamepad
+                      ? 'Hold A'
+                      : 'Hold F'
+                    : isGamepad
+                      ? 'A'
+                      : 'F'}
               </span>
               <span className="portal-prompt-text">
                 {snapshot.nearStation
@@ -655,7 +665,7 @@ export function GameHud({
                       : snapshot.nearShrine
                         ? `Claim ${snapshot.nearShrine.name} (or click)`
                         : snapshot.nearObelisk
-                          ? 'Activate Cursed Obelisk (Ambush Event · Rare Loot)'
+                          ? `Activate ${snapshot.nearObelisk.name} (+${snapshot.nearObelisk.lootRarityBonus}% Rarity)`
                           : snapshot.nearWaypoint
                             ? `Open Waypoint Map · ${snapshot.nearWaypoint.name}`
                             : snapshot.nearResourceNode
@@ -675,6 +685,14 @@ export function GameHud({
                                     : snapshot.portalLockReason
                                       ? snapshot.portalLockReason
                                       : `${snapshot.portalLabel}${isGamepad ? '' : ' (or Hold F)'}`}
+                {isObeliskPrompt && snapshot.obeliskHoldProgress > 0 && (
+                  <span className="portal-hold-track">
+                    <span
+                      className="portal-hold-fill obelisk-hold-fill"
+                      style={{ width: `${Math.round(snapshot.obeliskHoldProgress * 100)}%` }}
+                    />
+                  </span>
+                )}
                 {isPortalPrompt && !portalLocked && snapshot.portalHoldProgress > 0 && (
                   <span className="portal-hold-track">
                     <span
@@ -697,6 +715,46 @@ export function GameHud({
             </div>
           );
         })()}
+
+      {(() => {
+        const displayObelisk = snapshot.hoveredObelisk ?? snapshot.nearObelisk;
+        if (!displayObelisk) return null;
+        const rarityLabel =
+          displayObelisk.rarity === 'unique'
+            ? 'Unique'
+            : displayObelisk.rarity === 'rare'
+              ? 'Rare'
+              : 'Magic';
+        return (
+          <div className={`poe-tooltip obelisk-poe-card rarity-${displayObelisk.rarity}`}>
+            <div className="tt-banner">
+              <div className="tt-name">{displayObelisk.name}</div>
+              <div className="tt-basetype">
+                {rarityLabel} · {displayObelisk.spawnMult}x Enemies · +
+                {displayObelisk.lootRarityBonus}% Loot Rarity
+              </div>
+            </div>
+            <div className="tt-body">
+              <div className="tt-mods">
+                {displayObelisk.modifiers.map((mod) => (
+                  <div key={mod} className="tt-mod">
+                    {mod}
+                  </div>
+                ))}
+              </div>
+              <div className="obelisk-hover-hint">
+                {snapshot.nearObelisk?.id === displayObelisk.id
+                  ? isGamepad
+                    ? 'Hold A to Activate'
+                    : 'Hold F or Hold Click to Activate'
+                  : isGamepad
+                    ? 'Approach & Hold A to Activate'
+                    : 'Approach & Hold F or Hold Click to Activate'}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Active Gathering Channeling Progress Bar */}
       {snapshot.activeGather && !snapshot.playerDead && (

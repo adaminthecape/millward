@@ -17,7 +17,7 @@ import { getRegionForMapIndex } from './data/regions';
 import { BOUNTY_WAYFINDING, QUEST_BY_ID, QUEST_LIST, QUEST_WAYFINDING } from './quests/quests';
 import { updateEnemies } from './entities/enemyAi';
 import { computeDifficultyScaling } from './entities/difficultyTuning';
-import { createEnemy, spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
+import { createEnemy, rollObeliskModifiers, spawnMapEncounters, spawnOverworldCamp } from './entities/enemySpawner';
 import { spawnOverworldWildlife, updateWildlife } from './entities/wildlife';
 import { applyCurrencyToItem } from './items/crafting';
 import {
@@ -55,6 +55,7 @@ import type {
   CurrencyPouch,
   DungeonEntrance,
   EnemyArchetype,
+  EnemyModifier,
   EnemyState,
   EntityAnimName,
   EquipmentItem,
@@ -176,9 +177,11 @@ export class GameEngine {
   enemiesTotal = 0;
   chests: ChestState[] = [];
   hoveredChestId: number | null = null;
+  hoveredObeliskId: number | null = null;
   private pendingChestId: number | null = null;
   private portalUnlockTimer = 0;
   private portalHoldTimer = 0;
+  private obeliskHoldTimer = 0;
   shrines: ShrineState[] = [];
   obelisks: ObeliskState[] = [];
   resourceNodes: ResourceNodeState[] = [];
@@ -1770,6 +1773,13 @@ export class GameEngine {
       this.hoveredChestId = intent.mouseWorldPos
         ? (this.findChestAtWorldPos(intent.mouseWorldPos)?.id ?? null)
         : null;
+      this.hoveredObeliskId = intent.mouseWorldPos
+        ? (this.obelisks.find(
+            (o) =>
+              o.status === 'idle' &&
+              Math.hypot(o.pos.x - intent.mouseWorldPos!.x, o.pos.y - intent.mouseWorldPos!.y) < 1.6,
+          )?.id ?? null)
+        : null;
 
       // Update end-of-area exit portal stabilization timer
       if (this.map.mode !== 'sanctuary' && this.map.mode !== 'overworld') {
@@ -1828,8 +1838,42 @@ export class GameEngine {
         this.portalHoldTimer = 0;
       }
 
-      // Interact: Sanctuary stations -> NPCs -> Overworld dungeon entrances -> Shrines -> Obelisks -> Waypoint -> ground loot -> chest
-      // (End-of-area Exit Portals deliberately require G or Hold F/A once stabilized so tapping F never exits accidentally)
+      // Hold-to-open Cursed Obelisk: hold F/A nearby or hold LMB directly on an idle obelisk
+      const hasHigherPriorityThanObelisk = Boolean(
+        this.findNearestStation(2.6) ||
+          this.findNearestNpc(2.6) ||
+          this.findNearestDungeonEntrance(2.6) ||
+          this.findNearestUnusedShrine(2.6),
+      );
+      const nearIdleObelisk = !hasHigherPriorityThanObelisk
+        ? this.findNearestIdleObelisk(2.8)
+        : null;
+      const heldClickObelisk =
+        intent.clickMoveWorldPos !== null
+          ? this.obelisks.find(
+              (o) =>
+                o.status === 'idle' &&
+                Math.hypot(
+                  o.pos.x - intent.clickMoveWorldPos!.x,
+                  o.pos.y - intent.clickMoveWorldPos!.y,
+                ) < 1.6 &&
+                Math.hypot(o.pos.x - this.player.pos.x, o.pos.y - this.player.pos.y) < 3.8,
+            ) ?? null
+          : null;
+      const targetHoldObelisk = heldClickObelisk ?? (intent.interactHeld ? nearIdleObelisk : null);
+      if (targetHoldObelisk) {
+        this.obeliskHoldTimer += clampedDt;
+        if (this.obeliskHoldTimer >= 0.65) {
+          this.obeliskHoldTimer = 0;
+          this.activateObelisk(targetHoldObelisk);
+          return;
+        }
+      } else {
+        this.obeliskHoldTimer = 0;
+      }
+
+      // Interact: Sanctuary stations -> NPCs -> Overworld dungeon entrances -> Shrines -> Waypoint -> ground loot -> chest
+      // (End-of-area Exit Portals and Cursed Obelisks deliberately require holding so tapping never triggers accidentally)
       if (intent.interactPressed) {
         const station = this.findNearestStation(2.6);
         if (station) {
@@ -1849,11 +1893,6 @@ export class GameEngine {
         const shrine = this.findNearestUnusedShrine(2.6);
         if (shrine) {
           this.activateShrine(shrine);
-          return;
-        }
-        const obelisk = this.findNearestIdleObelisk(2.8);
-        if (obelisk) {
-          this.activateObelisk(obelisk);
           return;
         }
         if (this.isNearWaypoint(2.8)) {
@@ -1925,17 +1964,6 @@ export class GameEngine {
         );
         if (clickedShrine) {
           this.activateShrine(clickedShrine);
-          return;
-        }
-        const clickedObelisk = this.obelisks.find(
-          (o) =>
-            o.status === 'idle' &&
-            Math.hypot(o.pos.x - intent.clickMoveWorldPos!.x, o.pos.y - intent.clickMoveWorldPos!.y) <
-              1.6 &&
-            Math.hypot(o.pos.x - this.player.pos.x, o.pos.y - this.player.pos.y) < 3.8,
-        );
-        if (clickedObelisk) {
-          this.activateObelisk(clickedObelisk);
           return;
         }
         const clickedWaypoint = this.getMapWaypoints().find(
@@ -3334,8 +3362,10 @@ export class GameEngine {
 
   private initMapPois(): void {
     this.hoveredChestId = null;
+    this.hoveredObeliskId = null;
     this.pendingChestId = null;
     this.portalHoldTimer = 0;
+    this.obeliskHoldTimer = 0;
     this.portalUnlockTimer =
       this.map.mode === 'sanctuary' || this.map.mode === 'overworld' ? 0 : 2.5;
     this.shrines = (this.map.shrines ?? []).map((s) => ({
@@ -3345,14 +3375,22 @@ export class GameEngine {
       pos: { x: s.pos.x, y: s.pos.y },
       used: false,
     }));
-    this.obelisks = (this.map.obelisks ?? []).map((o) => ({
-      id: this.allocateId(),
-      pos: { x: o.pos.x, y: o.pos.y },
-      status: 'idle',
-      elapsed: 0,
-      wave2Spawned: false,
-      enemyIds: [],
-    }));
+    this.obelisks = (this.map.obelisks ?? []).map((o) => {
+      const rolled = rollObeliskModifiers(this.map.mapIndex);
+      return {
+        id: this.allocateId(),
+        name: rolled.name,
+        rarity: rolled.rarity,
+        spawnMult: rolled.spawnMult,
+        pos: { x: o.pos.x, y: o.pos.y },
+        status: 'idle',
+        elapsed: 0,
+        wave2Spawned: false,
+        enemyIds: [],
+        modifiers: rolled.modifiers,
+        lootRarityBonus: rolled.lootRarityBonus,
+      };
+    });
     this.resourceNodes = (this.map.resourceNodes ?? []).map((r) => ({
       id: this.allocateId(),
       kind: r.kind,
@@ -3596,10 +3634,30 @@ export class GameEngine {
           ? ['skitter', 'cultist', 'golem']
           : ['shambler', 'archer', 'hound'];
 
-    const count = wave === 1 ? 4 : 4;
+    let obHpMult = 1.0;
+    let obDmgMult = 1.0;
+    let obSpeedMult = 1.0;
+    let obExtraDr = 0;
+    let obExtraCount = 0;
+    const obGrantedMods: EnemyModifier[] = [];
+    for (const m of obelisk.modifiers) {
+      if (m.hpMult) obHpMult *= m.hpMult;
+      if (m.dmgMult) obDmgMult *= m.dmgMult;
+      if (m.speedMult) obSpeedMult *= m.speedMult;
+      if (m.extraDr) obExtraDr += m.extraDr;
+      if (m.extraEnemies) obExtraCount += m.extraEnemies;
+      if (m.grantMods) {
+        for (const gm of m.grantMods) {
+          if (!obGrantedMods.includes(gm)) obGrantedMods.push(gm);
+        }
+      }
+    }
+
+    const baseCount = (wave === 1 ? 4 : 4) + obExtraCount;
+    const count = Math.max(1, Math.round(baseCount * (obelisk.spawnMult ?? 1.5)));
     for (let i = 0; i < count; i++) {
       const ang = (i / count) * Math.PI * 2 + (wave === 2 ? 0.5 : 0);
-      const dist = 3.2 + (i % 2) * 1.1;
+      const dist = 2.8 + (i % 4) * 1.1;
       let sx = obelisk.pos.x + Math.cos(ang) * dist;
       let sy = obelisk.pos.y + Math.sin(ang) * dist;
       if (!isCellWalkable(this.map, Math.floor(sx), Math.floor(sy))) {
@@ -3609,14 +3667,17 @@ export class GameEngine {
       const isRare = wave === 2 && i === 0;
       const arch = isRare ? pool[pool.length - 1] : pool[i % pool.length];
       const tier = isRare ? 'rare' : wave === 2 && i === 1 ? 'magic' : 'normal';
-      const mods = isRare ? (['swift', 'nova'] as const) : [];
-      const enemy = createEnemy(arch, tier, { x: sx, y: sy }, [...mods]);
+      const baseMods: EnemyModifier[] = isRare ? ['swift', 'nova'] : [];
+      const combinedMods = Array.from(new Set([...baseMods, ...obGrantedMods]));
+      const enemy = createEnemy(arch, tier, { x: sx, y: sy }, combinedMods);
       if (isRare) {
         enemy.name = `Obelisk Warden`;
       }
-      enemy.maxHp = Math.round(enemy.maxHp * hpScale);
+      enemy.maxHp = Math.round(enemy.maxHp * hpScale * obHpMult);
       enemy.hp = enemy.maxHp;
-      enemy.damage = Math.round(enemy.damage * dmgScale);
+      enemy.damage = Math.round(enemy.damage * dmgScale * obDmgMult);
+      enemy.moveSpeed *= obSpeedMult;
+      enemy.damageReduction = Math.min(0.65, (enemy.damageReduction ?? 0) + obExtraDr);
       enemy.alerted = true;
       this.enemies.push(enemy);
       this.enemiesTotal += 1;
@@ -3735,8 +3796,13 @@ export class GameEngine {
         });
         sfx.playLootDrop(true);
 
-        // Reward shower: 2-3 currencies + guaranteed Rare/Unique gear
-        const curDrops = 2 + (Math.random() < 0.45 ? 1 : 0);
+        // Reward shower scaled by obelisk rarity & modifiers
+        const curDrops =
+          obelisk.rarity === 'unique'
+            ? 5 + (Math.random() < 0.5 ? 1 : 0)
+            : obelisk.rarity === 'rare'
+              ? 3 + (Math.random() < 0.5 ? 1 : 0)
+              : 2 + (Math.random() < 0.45 ? 1 : 0);
         for (let i = 0; i < curDrops; i++) {
           const ang = (i / curDrops) * Math.PI * 2;
           const curId = rollRandomCurrency();
@@ -3752,10 +3818,16 @@ export class GameEngine {
             age: 0,
           });
         }
+        const uniqueChance =
+          obelisk.rarity === 'unique'
+            ? 1.0
+            : obelisk.rarity === 'rare'
+              ? 0.25 + obelisk.lootRarityBonus * 0.001
+              : 0.08 + obelisk.lootRarityBonus * 0.0008;
         const gear = generateEquipmentItem(
-          this.map.mapIndex + 1,
-          Math.random() < 0.14 ? 'unique' : 'rare',
-          this.modifiers.lootRarityBonus + 80,
+          this.map.mapIndex + (obelisk.rarity === 'unique' ? 2 : 1),
+          Math.random() < uniqueChance ? 'unique' : 'rare',
+          this.modifiers.lootRarityBonus + obelisk.lootRarityBonus,
         );
         this.groundLoot.push({
           id: this.allocateId(),
@@ -3764,6 +3836,19 @@ export class GameEngine {
           item: gear,
           age: 0,
         });
+        if (obelisk.rarity === 'unique') {
+          this.groundLoot.push({
+            id: this.allocateId(),
+            pos: { x: obelisk.pos.x - 0.5, y: obelisk.pos.y + 0.9 },
+            kind: 'equipment',
+            item: generateEquipmentItem(
+              this.map.mapIndex + 2,
+              'rare',
+              this.modifiers.lootRarityBonus + obelisk.lootRarityBonus,
+            ),
+            age: 0,
+          });
+        }
         this.emitSnapshot();
       }
     }
@@ -4463,8 +4548,32 @@ export class GameEngine {
       })(),
       nearObelisk: (() => {
         const o = this.findNearestIdleObelisk(2.8);
-        return o ? { id: o.id } : null;
+        return o
+          ? {
+              id: o.id,
+              name: o.name,
+              rarity: o.rarity,
+              spawnMult: o.spawnMult,
+              modifiers: o.modifiers.map((m) => m.label),
+              lootRarityBonus: o.lootRarityBonus,
+            }
+          : null;
       })(),
+      hoveredObelisk: (() => {
+        if (this.hoveredObeliskId === null) return null;
+        const o = this.obelisks.find((ob) => ob.id === this.hoveredObeliskId && ob.status === 'idle');
+        return o
+          ? {
+              id: o.id,
+              name: o.name,
+              rarity: o.rarity,
+              spawnMult: o.spawnMult,
+              modifiers: o.modifiers.map((m) => m.label),
+              lootRarityBonus: o.lootRarityBonus,
+            }
+          : null;
+      })(),
+      obeliskHoldProgress: Math.max(0, Math.min(1, this.obeliskHoldTimer / 0.65)),
       nearWaypoint: (() => {
         const wp = this.findNearestWaypoint(2.8);
         if (!wp) return null;

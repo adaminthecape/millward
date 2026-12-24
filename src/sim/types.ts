@@ -357,13 +357,42 @@ export interface ActiveBuff {
   duration: number;
 }
 
+export type ObeliskModId =
+  | 'frenzied'
+  | 'deadly'
+  | 'fortified'
+  | 'volatile'
+  | 'swarming'
+  | 'warded'
+  | 'bloodthirsty'
+  | 'relentless';
+
+export type ObeliskRarity = 'magic' | 'rare' | 'unique';
+
+export interface ObeliskModifier {
+  id: ObeliskModId;
+  label: string;
+  rarityBonus: number;
+  hpMult?: number;
+  dmgMult?: number;
+  speedMult?: number;
+  extraDr?: number;
+  extraEnemies?: number;
+  grantMods?: EnemyModifier[];
+}
+
 export interface ObeliskState {
   id: number;
+  name: string;
+  rarity: ObeliskRarity;
+  spawnMult: number;
   pos: Vec2;
   status: 'idle' | 'active' | 'completed';
   elapsed: number;
   wave2Spawned: boolean;
   enemyIds: number[];
+  modifiers: ObeliskModifier[];
+  lootRarityBonus: number;
 }
 
 export interface WaypointDef {
@@ -931,7 +960,23 @@ export interface UiSnapshot {
   discoveredWaypoints: OverworldZoneId[];
   activeBuffs: ActiveBuff[];
   nearShrine: { id: number; kind: ShrineKind; name: string } | null;
-  nearObelisk: { id: number } | null;
+  nearObelisk: {
+    id: number;
+    name: string;
+    rarity: ObeliskRarity;
+    spawnMult: number;
+    modifiers: string[];
+    lootRarityBonus: number;
+  } | null;
+  hoveredObelisk: {
+    id: number;
+    name: string;
+    rarity: ObeliskRarity;
+    spawnMult: number;
+    modifiers: string[];
+    lootRarityBonus: number;
+  } | null;
+  obeliskHoldProgress: number;
   nearWaypoint: { zoneId: OverworldZoneId; name: string; discovered: boolean } | null;
   nearResourceNode: { id: number; kind: ResourceNodeKind; name: string } | null;
   activeGather: ActiveGatherState | null;

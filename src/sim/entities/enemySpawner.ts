@@ -11,6 +11,8 @@ import type {
   EnemyModifier,
   EnemyState,
   EnemyTier,
+  ObeliskModifier,
+  ObeliskRarity,
   OverworldCampDef,
   Vec2,
   WorldMap,
@@ -122,6 +124,96 @@ const ARCHETYPES: Record<EnemyArchetype, ArchetypeTemplate> = {
 
 const RARE_PREFIXES = ['Dread', 'Cinder', 'Ruin', 'Ashen', 'Grim', 'Hollow'];
 const RARE_SUFFIXES = ['Warden', 'Reaver', 'Herald', 'Breaker', 'Stalker'];
+
+export const OBELISK_MODIFIER_POOL: ObeliskModifier[] = [
+  {
+    id: 'frenzied',
+    label: 'Frenzied (+25% Speed, Swift)',
+    rarityBonus: 35,
+    speedMult: 1.25,
+    grantMods: ['swift'],
+  },
+  {
+    id: 'deadly',
+    label: 'Deadly (+30% Damage)',
+    rarityBonus: 45,
+    dmgMult: 1.3,
+  },
+  {
+    id: 'fortified',
+    label: 'Fortified (+45% HP, +15% Armor)',
+    rarityBonus: 40,
+    hpMult: 1.45,
+    extraDr: 0.15,
+  },
+  {
+    id: 'volatile',
+    label: 'Volatile (Nova & Volley)',
+    rarityBonus: 55,
+    grantMods: ['nova', 'volley'],
+  },
+  {
+    id: 'swarming',
+    label: 'Swarming (+2 Enemies / Wave)',
+    rarityBonus: 45,
+    extraEnemies: 2,
+  },
+  {
+    id: 'warded',
+    label: 'Juggernaut (+35% HP, Unstoppable)',
+    rarityBonus: 40,
+    hpMult: 1.35,
+    grantMods: ['juggernaut'],
+  },
+  {
+    id: 'bloodthirsty',
+    label: 'Bloodthirsty (+35% Damage, +15% Speed)',
+    rarityBonus: 50,
+    dmgMult: 1.35,
+    speedMult: 1.15,
+  },
+  {
+    id: 'relentless',
+    label: 'Relentless (+25% HP, +20% Speed)',
+    rarityBonus: 40,
+    hpMult: 1.25,
+    speedMult: 1.2,
+  },
+];
+
+export function rollObeliskModifiers(mapIndex = 1): {
+  name: string;
+  rarity: ObeliskRarity;
+  spawnMult: number;
+  modifiers: ObeliskModifier[];
+  lootRarityBonus: number;
+} {
+  const r = Math.random();
+  const uniqueChance = Math.min(0.18, 0.08 + mapIndex * 0.01);
+  const rareChance = Math.min(0.45, 0.3 + mapIndex * 0.02);
+  const rarity: ObeliskRarity =
+    r < uniqueChance ? 'unique' : r < uniqueChance + rareChance ? 'rare' : 'magic';
+
+  const modCount = rarity === 'unique' ? 6 : rarity === 'rare' ? 4 : 2;
+  const spawnMult = rarity === 'unique' ? 6 : rarity === 'rare' ? 3 : 1.5;
+  const name =
+    rarity === 'unique'
+      ? 'Sovereign Cursed Obelisk'
+      : rarity === 'rare'
+        ? 'Dreadbound Obelisk'
+        : 'Cursed Obelisk';
+
+  const pool = [...OBELISK_MODIFIER_POOL];
+  const modifiers: ObeliskModifier[] = [];
+  for (let i = 0; i < modCount && pool.length > 0; i++) {
+    const idx = Math.floor(Math.random() * pool.length);
+    modifiers.push(pool.splice(idx, 1)[0]);
+  }
+  const lootRarityBonus =
+    modifiers.reduce((sum, m) => sum + m.rarityBonus, 0) +
+    (rarity === 'unique' ? 120 : rarity === 'rare' ? 40 : 0);
+  return { name, rarity, spawnMult, modifiers, lootRarityBonus };
+}
 
 let nextEnemyId = 1;
 

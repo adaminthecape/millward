@@ -557,7 +557,7 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
   };
 
   const targetShrines = Math.min(3, Math.max(2, Math.floor(interiorNodes.length / 4)));
-  const targetObelisks = Math.min(2, Math.max(1, Math.floor(interiorNodes.length / 6)));
+  const targetObelisks = Math.min(4, Math.max(2, Math.floor(interiorNodes.length / 3)));
   let nodeCursor = 0;
 
   for (let i = 0; i < targetShrines && nodeCursor < shuffledInterior.length; i++, nodeCursor++) {
@@ -567,12 +567,18 @@ export function generateNorthwestMap(mapIndex = 1, options: MapGenOptions = {}):
       shrines.push({ kind: shrineKinds[i % shrineKinds.length], pos: spot });
     }
   }
-  for (let i = 0; i < targetObelisks && nodeCursor < shuffledInterior.length; i++, nodeCursor++) {
-    const node = shuffledInterior[nodeCursor];
-    const spot = pickWalkableNear(node.cx, node.cy);
-    if (spot) {
-      obelisks.push({ pos: spot });
-    }
+  for (let attempt = 0; attempt < targetObelisks * 40 && obelisks.length < targetObelisks; attempt++) {
+    const rx = 3 + Math.floor(Math.random() * Math.max(1, width - 6));
+    const ry = 3 + Math.floor(Math.random() * Math.max(1, height - 6));
+    if (!isTileWalkable(tiles[ry]?.[rx])) continue;
+    const spot = { x: rx + 0.5, y: ry + 0.5 };
+    if (Math.hypot(spot.x - (startTile.x + 0.5), spot.y - (startTile.y + 0.5)) < 6.5) continue;
+    if (Math.hypot(spot.x - (exitTile.x + 0.5), spot.y - (exitTile.y + 0.5)) < 6.5) continue;
+    const tooCloseToPoi =
+      shrines.some((s) => Math.hypot(s.pos.x - spot.x, s.pos.y - spot.y) < 5.5) ||
+      obelisks.some((o) => Math.hypot(o.pos.x - spot.x, o.pos.y - spot.y) < 7.0);
+    if (tooCloseToPoi) continue;
+    obelisks.push({ pos: spot });
   }
 
   // 10. Compute BFS sector distances for enemySpawner.ts
