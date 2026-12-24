@@ -160,7 +160,39 @@ export function GameHud({
   const [dismissedToastSeq, setDismissedToastSeq] = useState<number | null>(null);
   const [dismissedRegionSeq, setDismissedRegionSeq] = useState<number | null>(null);
   const [menuFocusIdx, setMenuFocusIdx] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(
+    () => typeof document !== 'undefined' && Boolean(document.fullscreenElement),
+  );
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const canFullscreen =
+    typeof document !== 'undefined' &&
+    Boolean(document.documentElement?.requestFullscreen);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    if (!canFullscreen) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+        if (isTouchDevice) {
+          const ori = screen.orientation as ScreenOrientation & {
+            lock?: (orientation: string) => Promise<void>;
+          };
+          await ori?.lock?.('landscape').catch(() => undefined);
+        }
+      }
+    } catch {
+      // Ignore browser fullscreen/orientation restrictions
+    }
+  };
 
   const hasReadyQuest = Object.values(snapshot.questProgress).some((q) => q?.status === 'ready');
   const hasMenuAlert = snapshot.unspentMasteryPoints > 0 || hasReadyQuest;
@@ -252,6 +284,17 @@ export function GameHud({
       keepOpen: true,
       action: onToggleMute,
     },
+    ...(canFullscreen
+      ? [
+          {
+            id: 'fullscreen',
+            label: isFullscreen ? 'Exit Fullscreen' : 'Fullscreen',
+            meta: isFullscreen ? 'On' : '⛶',
+            keepOpen: true,
+            action: () => void toggleFullscreen(),
+          },
+        ]
+      : []),
     {
       id: 'dock',
       label: snapshot.dockCollapsed ? 'Show Gear Dock' : 'Hide Gear Dock',
@@ -348,6 +391,15 @@ export function GameHud({
       <div className="viewport-vignette" aria-hidden="true" />
       {/* Top-Left Region & Floor Info */}
       <div className="hud-top-left">
+        {isTouchDevice && canFullscreen && !isFullscreen && (
+          <button
+            type="button"
+            className="mobile-fullscreen-btn ornate-panel"
+            onClick={() => void toggleFullscreen()}
+          >
+            ⛶ Fullscreen
+          </button>
+        )}
         <div className="hud-zone-card ornate-panel">
           <div className="hud-region">{snapshot.regionName}</div>
           <div className="hud-map-name">{snapshot.mapName}</div>
