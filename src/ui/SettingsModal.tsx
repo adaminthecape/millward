@@ -10,6 +10,12 @@ import {
   type TouchControlsSetting,
 } from '../storage/appSettings';
 import {
+  clearOfflineCache,
+  enableOfflineCache,
+  getOfflineCacheStatus,
+  type OfflineCacheStatus,
+} from '../storage/offlineCache';
+import {
   buildSaveExportBundle,
   loadGlobalStashFromDb,
   type RunSaveData,
@@ -46,6 +52,13 @@ export function SettingsModal({
   const [confirmWipeAll, setConfirmWipeAll] = useState(false);
   const [wiping, setWiping] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [offlineStatus, setOfflineStatus] = useState<OfflineCacheStatus>('uncached');
+  const [offlineBusy, setOfflineBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    void getOfflineCacheStatus().then(setOfflineStatus);
+  }, [open]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -510,6 +523,56 @@ export function SettingsModal({
                 >
                   Export Backup
                 </button>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-info">
+                  <strong>Offline Play &amp; App Cache</strong>
+                  <span>
+                    {offlineStatus === 'unsupported'
+                      ? 'Requires HTTPS or localhost in a supported browser.'
+                      : offlineStatus === 'cached'
+                        ? 'Cached locally (~410 kB) — reloads and plays with zero mobile data.'
+                        : 'Optional: cache the game locally so it can reload and play offline.'}
+                  </span>
+                </div>
+                {offlineStatus === 'cached' ? (
+                  <button
+                    type="button"
+                    className="hud-small-btn"
+                    disabled={offlineBusy}
+                    onClick={() => {
+                      setOfflineBusy(true);
+                      void clearOfflineCache().then(() => {
+                        setOfflineStatus('uncached');
+                        setOfflineBusy(false);
+                        setFeedback('Offline cache cleared.');
+                      });
+                    }}
+                  >
+                    {offlineBusy ? 'Clearing...' : 'Clear Cache'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="hud-small-btn"
+                    disabled={offlineBusy || offlineStatus === 'unsupported'}
+                    onClick={() => {
+                      setOfflineBusy(true);
+                      void enableOfflineCache().then((ok) => {
+                        setOfflineStatus(ok ? 'cached' : 'uncached');
+                        setOfflineBusy(false);
+                        setFeedback(
+                          ok
+                            ? 'Cached for offline play (~410 kB).'
+                            : 'Could not enable offline cache.',
+                        );
+                      });
+                    }}
+                  >
+                    {offlineBusy ? 'Caching...' : 'Cache for Offline'}
+                  </button>
+                )}
               </div>
 
               <div className="setting-row">
