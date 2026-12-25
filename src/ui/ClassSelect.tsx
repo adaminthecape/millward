@@ -7,8 +7,10 @@ import {
   parseSaveImportJson,
   type RunSaveData,
 } from '../storage/saveDb';
+import { ClassPreviewScene } from './ClassPreviewScene';
 import { ConfirmDialog } from './ConfirmDialog';
 import { registerClassSelectNavHandler } from './store';
+import { useTinyScreen } from './useTinyScreen';
 
 interface ClassSelectProps {
   selectedClassId: ClassId;
@@ -71,6 +73,7 @@ export function ClassSelect({
   const prevSavesCountRef = useRef(savedRuns.length);
   const selectedSaveRowRef = useRef<HTMLDivElement | null>(null);
 
+  const isTiny = useTinyScreen();
   const isGamepad = inputMode === 'gamepad';
   const hasSaves = savedRuns.length > 0;
   const clampedSaveIndex = hasSaves ? Math.min(selectedSaveIndex, savedRuns.length - 1) : 0;
@@ -228,6 +231,347 @@ export function ClassSelect({
   const selectedClassDef = CLASS_LIST.find((c) => c.id === selectedClassId) ?? CLASS_LIST[0];
   const selectedSave = hasSaves ? savedRuns[clampedSaveIndex] : null;
   const selectedSaveCls = selectedSave ? CLASS_BY_ID[selectedSave.classId] : null;
+
+  if (isTiny) {
+    return (
+      <div className="class-select-backdrop class-select-tiny-backdrop">
+        <div className="class-select-tiny-panel">
+          <header className="tiny-cs-topbar">
+            <div className="tiny-cs-brand">
+              <h1>Millward</h1>
+              {hasSaves && (
+                <div className="tiny-cs-tabs" role="tablist" aria-label="Character Screen">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={resolvedTab === 'saves'}
+                    className={`tiny-cs-tab ${resolvedTab === 'saves' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('saves')}
+                  >
+                    Saves ({savedRuns.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={resolvedTab === 'new-char'}
+                    className={`tiny-cs-tab ${resolvedTab === 'new-char' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('new-char')}
+                  >
+                    + New
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="tiny-cs-utils">
+              {!hasSaves && (
+                <button
+                  type="button"
+                  className="hud-small-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Import
+                </button>
+              )}
+              <button type="button" className="hud-small-btn" onClick={onOpenControls}>
+                Controls
+              </button>
+              <button type="button" className="hud-small-btn accent-btn" onClick={onOpenSettings}>
+                Settings
+              </button>
+              {mapRunsCount > 0 && (
+                <button type="button" className="hud-small-btn" onClick={onOpenMapStats}>
+                  Log ({mapRunsCount})
+                </button>
+              )}
+            </div>
+          </header>
+
+          {transferFeedback && (
+            <div className={`save-transfer-feedback ${transferFeedback.kind}`} role="status">
+              <span>{transferFeedback.text}</span>
+              <button
+                type="button"
+                className="hud-small-btn"
+                onClick={() => setTransferFeedback(null)}
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0] ?? null;
+              void handleImportFile(file);
+              e.target.value = '';
+            }}
+          />
+
+          <div className="tiny-cs-body">
+            {hasSaves && resolvedTab === 'saves' && (
+              <section className="tiny-cs-saves" aria-label="Saved Characters">
+                <div className="tiny-cs-saves-bar">
+                  <span className="saved-run-eyebrow">
+                    SAVED ({savedRuns.length}) · LOCAL
+                  </span>
+                  <div className="tiny-cs-saves-tools">
+                    <button
+                      type="button"
+                      className="hud-small-btn"
+                      onClick={() => void handleExportAll()}
+                    >
+                      Export All
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-small-btn"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      Import
+                    </button>
+                  </div>
+                </div>
+
+                <div className="tiny-cs-saves-list" role="listbox" aria-label="Saved Characters">
+                  {savedRuns.map((save, idx) => {
+                    const cls = CLASS_BY_ID[save.classId];
+                    if (!cls) return null;
+                    const equipCount = Object.values(save.equipped).filter(Boolean).length;
+                    const isSelected = idx === clampedSaveIndex;
+                    const isRenaming = renamingSaveId === save.id;
+
+                    return (
+                      <div
+                        key={save.id}
+                        ref={isSelected ? selectedSaveRowRef : null}
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`tiny-cs-save-row ${isSelected ? 'selected' : ''}`}
+                        style={{ '--accent': cls.accentColor } as React.CSSProperties}
+                        onClick={() => setSelectedSaveIndex(idx)}
+                      >
+                        <div className="tiny-cs-save-main">
+                          <span className="saved-run-dot" style={{ background: cls.accentColor }} />
+                          {isRenaming ? (
+                            <input
+                              type="text"
+                              className="saved-run-rename-input"
+                              value={renameDraft}
+                              maxLength={24}
+                              autoFocus
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              onBlur={() => commitRename(save.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  commitRename(save.id);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setRenamingSaveId(null);
+                                }
+                              }}
+                            />
+                          ) : (
+                            <strong className="tiny-cs-save-name">{save.name || cls.name}</strong>
+                          )}
+                          <span className="saved-run-class-tag" style={{ color: cls.accentColor }}>
+                            Lv.{save.level ?? 1} {cls.name}
+                          </span>
+                          <span className="tiny-cs-save-meta">
+                            {save.mapName} · Fl.{save.mapIndex} · {equipCount} Gear ·{' '}
+                            {formatRelativeTime(save.savedAt)}
+                          </span>
+                        </div>
+                        <div className="tiny-cs-save-actions" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="primary-btn tiny-cs-row-play"
+                            onClick={() => onContinueSave(save.id)}
+                          >
+                            Play
+                          </button>
+                          <button
+                            type="button"
+                            className="hud-small-btn"
+                            onClick={() => {
+                              setRenamingSaveId(save.id);
+                              setRenameDraft(save.name || cls.name);
+                            }}
+                          >
+                            Rename
+                          </button>
+                          <button
+                            type="button"
+                            className="hud-small-btn"
+                            onClick={() => handleExportSingle(save)}
+                          >
+                            Export
+                          </button>
+                          <button
+                            type="button"
+                            className="hud-small-btn saved-run-delete-btn"
+                            onClick={() => setPendingDeleteSave(save)}
+                          >
+                            Del
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {resolvedTab === 'new-char' && (
+              <section className="tiny-cs-new" aria-label="New Character">
+                <div className="tiny-cs-selector-row">
+                  <div className="tiny-cs-class-pills" role="radiogroup" aria-label="Choose Class">
+                    {CLASS_LIST.map((cls) => {
+                      const isSelected = cls.id === selectedClassId;
+                      return (
+                        <button
+                          key={cls.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          className={`tiny-cs-class-pill ${isSelected ? 'selected' : ''}`}
+                          style={{ '--accent': cls.accentColor } as React.CSSProperties}
+                          onClick={() => onSelect(cls.id)}
+                        >
+                          <span className="tiny-cs-pill-dot" style={{ background: cls.accentColor }} />
+                          <span className="tiny-cs-pill-name">{cls.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <input
+                    type="text"
+                    aria-label="Character Name"
+                    className="char-name-input tiny-cs-name-input"
+                    maxLength={24}
+                    placeholder={`Name (${selectedClassDef.name})`}
+                    value={newCharName}
+                    onChange={(e) => setNewCharName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        startNewCharacter(selectedClassId);
+                      }
+                    }}
+                  />
+                </div>
+
+                <div
+                  className="tiny-cs-detail-card"
+                  style={{ '--accent': selectedClassDef.accentColor } as React.CSSProperties}
+                >
+                  <ClassPreviewScene
+                    classId={selectedClassDef.id}
+                    accentColor={selectedClassDef.accentColor}
+                  />
+
+                  <div className="tiny-cs-detail-overlay">
+                    <div className="tiny-cs-detail-info">
+                      <div className="tiny-cs-detail-title">
+                        <span
+                          className="tiny-cs-detail-bar"
+                          style={{ background: selectedClassDef.accentColor }}
+                        />
+                        <div>
+                          <h2>{selectedClassDef.name}</h2>
+                          <span className="class-title">{selectedClassDef.title}</span>
+                        </div>
+                      </div>
+
+                      <div className="tiny-cs-stats">
+                        <div>
+                          <span>HP</span>
+                          <strong>{selectedClassDef.baseStats.maxHp}</strong>
+                        </div>
+                        <div>
+                          <span>ARM</span>
+                          <strong>{selectedClassDef.baseStats.armor}</strong>
+                        </div>
+                        <div>
+                          <span>PWR</span>
+                          <strong>{selectedClassDef.baseStats.power}</strong>
+                        </div>
+                        <div>
+                          <span>SPD</span>
+                          <strong>{selectedClassDef.baseStats.moveSpeed.toFixed(1)}</strong>
+                        </div>
+                      </div>
+
+                      <p className="tiny-cs-desc">{selectedClassDef.description}</p>
+                    </div>
+
+                    <div className="tiny-cs-skills">
+                      {Object.values(selectedClassDef.skills).map((skill) => (
+                        <div key={skill.id} className="tiny-cs-skill-chip">
+                          <span className="skill-pill-name">{skill.name}</span>
+                          <span className="skill-pill-tags">{skill.tags.join(' · ')}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+          </div>
+
+          <footer className="tiny-cs-footer">
+            <div className="tiny-cs-footer-meta">
+              {gamepadConnected && <span className="pad-pill">Controller Ready</span>}
+              {!gamepadConnected && (
+                <span className="tiny-cs-stash-hint">Global Stash shared across all saves</span>
+              )}
+            </div>
+
+            {resolvedTab === 'saves' && selectedSave && selectedSaveCls ? (
+              <button
+                type="button"
+                className="primary-btn tiny-cs-cta"
+                onClick={() => onContinueSave(selectedSave.id)}
+              >
+                Continue {selectedSave.name || selectedSaveCls.name}
+                {isGamepad && <span className="btn-glyph">A</span>}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="primary-btn tiny-cs-cta"
+                onClick={() => startNewCharacter(selectedClassId)}
+              >
+                Create {newCharName.trim() || selectedClassDef.name}
+                {isGamepad && <span className="btn-glyph">A</span>}
+              </button>
+            )}
+          </footer>
+        </div>
+
+        {pendingDeleteSave && CLASS_BY_ID[pendingDeleteSave.classId] && (
+          <ConfirmDialog
+            title="Delete Saved Character?"
+            message={`This will permanently delete "${pendingDeleteSave.name || CLASS_BY_ID[pendingDeleteSave.classId].name}" (Lv.${pendingDeleteSave.level ?? 1} ${CLASS_BY_ID[pendingDeleteSave.classId].name}, Floor ${pendingDeleteSave.mapIndex}), including all equipped gear, backpack items, and currencies. Your Global Stash will not be affected.`}
+            confirmLabel="Delete Save"
+            onCancel={() => setPendingDeleteSave(null)}
+            onConfirm={() => {
+              const id = pendingDeleteSave.id;
+              setPendingDeleteSave(null);
+              onDeleteSave(id);
+            }}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="class-select-backdrop">

@@ -159,6 +159,21 @@ export function getPlayerSpriteTexture(
     }
   }
 
+  const canvas = buildPlayerSpriteCanvas(classId, equipped);
+  const tex = Texture.from(canvas);
+  playerTexCache.set(gearSignature, tex);
+  return tex;
+}
+
+/**
+ * Renders the 3/4 isometric hero sprite onto a standalone 160x192 HTMLCanvasElement
+ * (foot anchor at (80, 168)). Reusable for both Pixi textures and UI preview scenes.
+ */
+export function buildPlayerSpriteCanvas(
+  classId: ClassId,
+  equipped: Record<EquipSlot, EquipmentItem | null>,
+): HTMLCanvasElement {
+
   const W = 160;
   const H = 192;
   const cx = 80;
@@ -2224,9 +2239,7 @@ export function getPlayerSpriteTexture(
   // Crisp unblurred faceted sprite on top
   finalCtx.drawImage(workCanvas, 0, 0);
 
-  const tex = Texture.from(canvas);
-  playerTexCache.set(gearSignature, tex);
-  return tex;
+  return canvas;
 }
 
 /**
