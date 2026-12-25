@@ -1,66 +1,104 @@
-# Millward
+# ⚔️ Millward
 
 A 2:1 isometric action RPG running natively in the browser, built from scratch in TypeScript with PixiJS v8, React 19, and Zustand. Zero external spritesheets or audio files—terrain, entities, gear silhouettes, and sound effects are all synthesized procedurally.
 
 <!-- Optional: add a screenshot or short gameplay GIF here once hosted -->
 <!-- ![Millward Gameplay](./docs/screenshot.png) -->
 
-## Overview
+---
 
-Millward pairs a connected frontier overworld (settlement hub, wilderness zones, persistent fog-of-war, world-space dungeon entrances) with instanced procedural dungeons and an ARPG loot/crafting loop.
+## ✨ Features
 
-- **Combat & Classes:** Three classes (*Ranger*, *Warrior*, *Mage*) with four skills each, built around a tag-based skill and modifier system (`SkillTag[]`) rather than hardcoded class branches.
-- **World & Endgame Modes:** Discrete interconnected overworld zones (`Havenbrook`, `Whispering Woods`, `Old Millwatch`, `Mistfen Bog`, and beyond) plus four procedural modes: **Campaign**, endless **Descent**, modifier-rolled **Waystones**, and **Pinnacle** boss encounters.
-- **Itemization & Crafting:** Data-driven material tiers, rarity-rolled affixes, four crafting currencies (including `+0` to `+9` enhancement curves), salvaging, side-by-side gear comparison tooltips, and a shared 3-tab Global Stash.
-- **Dual Input (M&K + Controller):** Full HTML5 Gamepad API support across combat, inventory, crafting, and modals, with live HUD glyph switching between Mouse & Keyboard and Xbox controllers.
+- **🗺️ Connected Frontier Overworld:** Explore discrete interconnected zones (*Havenbrook*, *Whispering Woods*, *Old Millwatch*, *Mistfen Bog*, and beyond) featuring a settlement hub, NPCs, notice board quests, persistent per-zone fog-of-war, respawning enemy camps, and world-space dungeon entrances.
+- **🌀 Procedural Dungeons & Endgame Modes:** Launch four distinct run types from the Waygate or overworld portals:
+  - **Campaign:** Multi-region progression through themed biomes and boss encounters.
+  - **Descent:** Endless scaling dungeon delves for pushing builds further.
+  - **Waystones:** Modifier-rolled maps with risk/reward affixes.
+  - **Pinnacle:** High-stakes boss encounters.
+- **🛡️ Three Playable Classes & Masteries:** Play as **Ranger**, **Warrior**, or **Mage**, each with four active skills built around a tag-based skill and modifier system (`SkillTag[]`), paired with a rank-based **Mastery** progression system (`damage`, `utility`, and `defense` nodes).
+- **💎 Deep Loot, Crafting & Global Stash:**
+  - Data-driven material tiers and rarity-rolled equipment affixes.
+  - Dedicated **Currency Pouch** (never consumes bag slots) with four crafting currencies, including `+0` to `+9` enhancement curves.
+  - Safe **Salvage Mode** with confirmation guards for unique and enhanced items, side-by-side gear comparison tooltips, and a shared **3-tab Global Stash**.
+- **🎮 Seamless Multi-Input Support:** Full Mouse & Keyboard, **Xbox / HTML5 Gamepad**, and **Touch** controls with dynamic HUD button glyph switching.
+- **📦 Local-First & Offline-Ready:** Automatic IndexedDB persistence for character saves, stash, fog-of-war, and dungeon run telemetry, plus optional Service Worker offline caching.
 
-## Architecture & Engineering Notes
+---
 
-The codebase enforces strict separation between simulation, rendering, persistence, and UI:
+## 🎮 Gameplay
+
+1. **Choose Your Class:** Pick **Ranger**, **Warrior**, or **Mage** to enter the frontier settlement of *Havenbrook*.
+2. **Explore & Quest:** Talk to NPCs, check the Notice Board for quests, and venture across connected overworld zones while uncovering the minimap and world map.
+3. **Delve into Dungeons:** Step into world-space dungeon entrances or open the **Waygate** to run **Campaign**, **Descent**, **Waystone**, or **Pinnacle** maps.
+4. **Gear Up & Craft:** Collect equipment, compare stats side-by-side in the collapsible bottom-right **Bag & Gear** dock, invest Mastery points, store cross-character loot in the **Global Stash**, and enhance gear up to `+9`.
+5. **Track Your Runs:** Review combat telemetry—active unpaused time, kills by tier, currency obtained, XP gained, and damage dealt/taken—in the **Map Log**.
+
+---
+
+## 🕹️ Controls
+
+| Action | Mouse & Keyboard | Xbox / Gamepad | Touch |
+| --- | --- | --- | --- |
+| **Move** | `Click / Hold` or `WASD` | Left Stick | Virtual Stick |
+| **Primary Skill** | `Q` / Left Click | `X` | Primary Skill Button |
+| **Secondary / Heavy Skill** | `W` / `E` | `Y` / `RB` | Skill Buttons |
+| **Dash / Movement Skill** | `Space` | `B` | Dash Button |
+| **Interact / Enter Portal** | `F` | `A` | Context Interact Button |
+| **Bag & Gear Dock** | `I` | `Menu` *(pauses combat)* | HUD Dock Toggle |
+| **World Map** | `M` | — | HUD Map Button |
+| **Camera Zoom** | Mouse Wheel | — | — |
+| **Cancel / Close Modal** | `Esc` | `B` | Close Button |
+
+> [!TIP]
+> On Mouse & Keyboard, interacting with the bottom-right **Bag & Gear** dock stays live so you can manage loot on the fly. Focusing the dock with a controller (`Menu`) automatically pauses combat and movement for comfortable grid navigation (`LB`/`RB` to switch tabs, `B`/`Menu` to resume).
+
+---
+
+## 🌐 Compatibility
+
+- **Desktop Browsers:** Modern Chromium-based browsers (Chrome, Edge, Brave), Firefox, and Safari with WebGL/Canvas and Web Audio API support.
+- **Mobile & Tablet:** Responsive viewport handling with an on-screen virtual joystick and contextual skill/interact touch controls (`src/ui/TouchControls.tsx`).
+- **Controllers:** Native HTML5 Gamepad API support for Xbox and standard XInput-compatible controllers, with automatic HUD glyph switching.
+- **Offline & Static Hosting:** Configured with relative asset paths (`base: './'`) for static hosts such as GitHub Pages, and includes opt-in Service Worker offline caching over HTTPS (`src/storage/offlineCache.ts`).
+- **Storage Resilience:** Uses browser IndexedDB (`ashen-path-db`) with debounced writes and graceful degradation in restricted or private-browsing contexts.
+
+---
+
+## 🛠️ Technical Details
+
+### Architecture & Layer Boundaries
+
+The codebase enforces a strict separation between simulation, rendering, persistence, and UI:
 
 ```text
 src/
 ├── sim/        # Pure TypeScript simulation (no React or PixiJS imports)
 ├── render/     # PixiJS v8 2:1 isometric renderer & procedural texture builders
 ├── ui/         # React 19 + Zustand HUD, collapsible dock, modals & tooltips
-├── storage/    # IndexedDB persistence (saves, global stash, map run telemetry)
+├── storage/    # IndexedDB persistence (saves, global stash, map run telemetry, offline cache)
 ├── audio/      # Web Audio API procedural SFX synthesizer
 └── assets/     # Central semantic asset manifest (64x32 tiles) + fallbacks
 ```
 
-Key design choices:
+### Engineering Highlights
 
-- **Headless 60 FPS Simulation:** `src/sim/gameEngine.ts` owns all game state in logical tile coordinates and pushes throttled/event-driven `UiSnapshot` objects to Zustand. React never drives the frame loop.
+- **Headless 60 FPS Simulation:** `src/sim/gameEngine.ts` owns all game state in logical tile coordinates and pushes throttled/event-driven `UiSnapshot` objects to Zustand (`src/ui/store.ts`). React never drives the frame loop.
 - **Procedural Generation & Pathfinding:** Dungeons are generated from warped chamber graphs and deterministic 2D value noise (`src/sim/world/mapGenerator.ts`) with grid-based A* pathfinding and walkable-tile snapping (`src/sim/world/pathfinding.ts`).
-- **Asset-Swappable Renderer:** All tiles, characters, enemies, and equipment register through `src/assets/manifest.ts` with standardized `64×32` isometric proportions and bottom-center foot anchors, falling back to procedural PixiJS textures so custom art can drop in without touching gameplay code.
-- **Unified Input Pipeline:** `src/sim/input/inputManager.ts` polls keyboard, pointer, and connected gamepads into a single frame intent. Inventory interaction stays live on Mouse & Keyboard, while focusing the dock on a controller automatically pauses combat for grid navigation.
-- **Local-First Persistence:** Character progress, per-zone overworld fog-of-war, a shared 3-tab equipment stash, and unpaused dungeon run statistics are persisted client-side in IndexedDB with debounced writes and graceful fallback when storage is unavailable.
-- **Zero-Dependency Procedural Audio:** `src/audio/sfx.ts` synthesizes combat hits, dashes, level-ups, and UI feedback directly via the Web Audio API, initializing lazily on first user gesture.
+- **Asset-Swappable Renderer:** All tiles, characters, enemies, and equipment register through `src/assets/manifest.ts` with standardized `64×32` 2:1 isometric proportions and bottom-center foot anchors (`{ x: 0.5, y: 0.85 }`), falling back to procedural PixiJS textures so custom art can drop in without touching gameplay code.
+- **Unified Input Pipeline:** `src/sim/input/inputManager.ts` merges keyboard, pointer, touch bridge, and connected gamepad inputs into a single frame intent.
+- **Zero-Dependency Procedural Audio:** `src/audio/sfx.ts` synthesizes combat hits, dashes, level-ups, and UI feedback directly via the Web Audio API, initializing lazily on the first user gesture.
+- **IndexedDB Persistence:** `src/storage/saveDb.ts` manages character saves, per-zone overworld fog-of-war, the 3-tab Global Stash, and unpaused dungeon run statistics.
 
-## Controls
+### Running Locally
 
-| Action | Mouse & Keyboard | Xbox / Gamepad |
-| --- | --- | --- |
-| Move | `Click / Hold` or `WASD` | Left Stick |
-| Primary Skill | `Q` / Left Click | `X` |
-| Secondary / Heavy Skill | `W` / `E` | `Y` / `RB` |
-| Dash / Movement Skill | `Space` | `B` |
-| Interact / Enter Portal | `F` | `A` |
-| Bag & Gear Dock | `I` | `Menu` (pauses combat) |
-| World Map | `M` | — |
-| Camera Zoom | Mouse Wheel | — |
-| Cancel / Close Modal | `Esc` | `B` |
-
-## Running Locally
-
-Requires Node.js 20+.
+Requires **Node.js 20+**.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Build and preview the production bundle (configured with relative paths for static hosting / GitHub Pages):
+Build and preview the production bundle:
 
 ```bash
 npm run build
@@ -73,6 +111,8 @@ Type-check only:
 npm run typecheck
 ```
 
-## License
+---
+
+## 📄 License
 
 [MIT](./LICENSE)
