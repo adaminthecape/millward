@@ -27,7 +27,7 @@ import {
   CURRENCY_MAX_STACK,
   getRequiredClassForItem,
 } from './items/itemData';
-import { computePlayerBuild } from './items/itemStats';
+import { computePlayerBuild, MAX_PLAYER_MOVE_SPEED } from './items/itemStats';
 import {
   createItemId,
   createStarterWeapon,
@@ -1437,7 +1437,7 @@ export class GameEngine {
     this.player.maxHp = maxHp;
     this.player.armor = armor;
     this.player.power = power;
-    this.player.moveSpeed = moveSpeed;
+    this.player.moveSpeed = Math.min(MAX_PLAYER_MOVE_SPEED, moveSpeed);
     if (refillHp) {
       this.player.hp = this.player.maxHp;
     } else if (this.player.maxHp > prevMaxHp) {

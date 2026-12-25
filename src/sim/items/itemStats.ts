@@ -9,6 +9,9 @@ import type {
 } from '../types';
 import { formatModifierLabel } from './itemData';
 
+/** Maximum player movement speed in tiles/second to keep endgame movement smooth. */
+export const MAX_PLAYER_MOVE_SPEED = 11.0;
+
 const BOOLEAN_MOD_KINDS = new Set<ModifierKind>([
   'fork',
   'applyBurn',
@@ -203,7 +206,10 @@ export function computePlayerBuild(
   attackSpeed = Number((attackSpeed * (1 + attackSpeedPct / 100)).toFixed(2));
   modifiers.cooldownMultiplier = Math.max(0.4, 1 / Math.max(0.8, attackSpeed));
   modifiers.dashCooldownMultiplier = Math.max(0.45, 1 - dashCdPct / 100);
-  moveSpeed = Number((moveSpeed * (1 + moveSpeedPct / 100)).toFixed(2));
+  moveSpeed = Math.min(
+    MAX_PLAYER_MOVE_SPEED,
+    Number((moveSpeed * (1 + moveSpeedPct / 100)).toFixed(2)),
+  );
 
   return {
     stats: { maxHp, armor, power, attackSpeed, moveSpeed },
